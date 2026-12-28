@@ -30,6 +30,7 @@ namespace Hypr
         public string effect = "", nextEffect = "";
         public string toolFrom;
         public double toolProgress = 1;
+        internal double beadExit;
         // Retarget from the visible blend when shortcuts interrupt a transition.
         internal const int MaxSources = 16;
         internal readonly string[] sources = new string[MaxSources];
@@ -615,6 +616,10 @@ namespace Hypr
             kind = handoff.Update(b, s, kind, sx, sy, now, dt);
             Aim(s, kind, angle, sx, sy);
             bool soft = s.reduced || !s.enabled;
+            // Keep the closing track through a reversal until both paths meet again.
+            if(soft || b.value.reaction<=0 || b.value.reaction>=1)b.beadExit=0;
+            if(!soft && kind=="dot" && b.effect=="aeResizeHorizontal" && b.beadExit==0)
+                b.beadExit=Clamp(b.value.reaction);
             double bounce = Clamp(s.spring / 100), inertia = soft ? 0 : Clamp(s.stretch / 100);
             double tempo=s.feel=="soft"?1.32:s.feel=="precise"?.67:1;
             double dot=s.dotDeform*.01;
@@ -647,11 +652,12 @@ namespace Hypr
             double elapsed = soft ? 0 : dt;
             Spring step = new Spring(elapsed, 6800 / s.duration, damping);
             // A negative pressure is clipped by the brush and looks like a pause followed by a second release.
-            Spring impact = !down && NumberTool(kind) ? new Spring(elapsed,40/tempo,1) :
+            Spring impact = !down && (NumberTool(kind) || b.beadExit>0) ? new Spring(elapsed,40/tempo,1) :
                 new Spring(elapsed,34/tempo,Math.Max(.54,damping));
             Spring elastic = new Spring(elapsed, 39/tempo, 1 - (tempo==1?.42:.23)*Math.Sqrt(bounce));
             Spring wheel = new Spring(elapsed, Clamp(8500 / s.duration, 11, 24), Math.Max(.48, damping));
             Springs v = springValues;
+            if(b.beadExit>0 && kind=="dot")v.pop=speed.pop=0;
             if(dragging && b.goal.tail!=0)v.press=speed.press=v.pop=speed.pop=0;
             if(soft || down || dot==0 || inertia==0 || s.trailSize==0)
                 v.brakeX=v.brakeY=speed.brakeX=speed.brakeY=0;

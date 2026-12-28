@@ -246,7 +246,7 @@ function drawToolCard(canvas,kind,ms=2000,previous=''){
   c.translate(canvas.width/2,canvas.height/2);c.scale(scale,scale);
   const show=previous?toolTime(previous,kind):revealTime(kind);
   const amount=clamp(ms<0?-ms/165:ms/show),press=toolPressure(ms-show-80);
-  const action=toolAction(kind,ms-show-80);
+  const action=ms<0&&kind==='aeResizeHorizontal'?{closing:true}:toolAction(kind,ms-show-80);
   drawAdobe(c,kind,3,accent,color,+$('edge').value,previous?1:amount,.72,press,
     previous||kind,previous?amount:1,action);
 }

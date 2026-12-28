@@ -11,7 +11,7 @@ namespace Hypr
         public struct Mark
         {
             public string channel;
-            public double[] track;
+            public double[] track,close;
             public double orbit,zoom;
             public bool dark,core,ellipse,solid;
         }
@@ -93,7 +93,7 @@ namespace Hypr
             // Lines use a,b for the other end. Arcs use them for radius and bearing.
             public double x,y,a,b,w,sweep,tint,angle,squash,taper;
             public bool arc,pipette;
-            public void Add(Mark m,double t,double pressure,double share,double turn,double spring,double pressTint,bool sharedCore=false,double lead=0)
+            public void Add(Mark m,double t,double pressure,double share,double turn,double spring,double pressTint,bool sharedCore=false,double lead=0,double closing=0)
             {
                 arc=m.orbit!=0;
                 if(m.ellipse)squash+=.34*share;
@@ -113,6 +113,7 @@ namespace Hypr
                     int k=n*stride+j;
                     double v=Lerp(data[k],data[k+stride],fraction);
                     if(j<(arc?3:4))v+=rebound*(v-data[down-stride+j]);
+                    if(closing>0 && m.close!=null)v=Lerp(v,Lerp(m.close[k],m.close[k+stride],fraction),closing);
                     v=(share+(j==4?0:lead))*(v+pressure*data[down+j]);
                     if(j==0){x+=v*cos;y+=v*sin;}
                     else if(j==1){y+=v*cos;x-=v*sin;}
@@ -252,6 +253,8 @@ namespace Hypr
             // Use the visible shares, including interrupted drags, rather than restarting a clip.
             double edit=number>0 && p.bar>0 ? number*Clamp(p.bar/(6.8*Math.Sqrt(settings.size/6))) : 0;
             double drag=number-slider, pinch=4*slider*drag*Smooth(t+edit)*(1-edit);
+            double closing=body.beadExit>=1 ? 1 : Smooth((body.beadExit-t)/(1-body.beadExit));
+            closing*=Smooth(drag)*(1-Smooth(edit));
             double flow=4*edit*(1-edit), spring=Math.Sqrt(body.elasticity);
             // As the button lifts, let the beads feed the rails without a second outward pull.
             double tension=pinch*pressure, pull=tension*pressure;
@@ -290,7 +293,7 @@ namespace Hypr
                     {
                         double force=mark.zoom!=0 ? contact+.7*Clamp(motion.springValues.pressure) : contact;
                         strokes[0].Add(mark,phase,force,shares[i],angle,settings.spring,pressTint,last>0,
-                            (group*offsets[i]-shares[i]*drift)*(shape.family=="resize"?leadScale:1));
+                            (group*offsets[i]-shares[i]*drift)*(shape.family=="resize"?leadScale:1),closing);
                         strokes[0].w+=.16*t*shares[i]*(1-group);
                         continue;
                     }
@@ -328,7 +331,7 @@ namespace Hypr
                         Mark part=d.marks[index];
                         double weight=shares[j]/total;
                         stroke.Add(part,phase,contact,weight,badge?0:angle,settings.spring,pressTint,false,
-                            (offsets[j]-weight*shift)*(shape.family=="resize" && !badge?leadScale:1));
+                            (offsets[j]-weight*shift)*(shape.family=="resize" && !badge?leadScale:1),closing);
                     }
                     if(number>0 && shape.family=="resize" && !badge)
                     {

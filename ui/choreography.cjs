@@ -333,6 +333,19 @@ module.exports=function animate(shape,style,kind){
     if(m.core?values.slice(0,4).some(Boolean)||values[4]!==1:values[4]!==0)
       throw Error('Broken dot at start of '+m.channel);
     m.track=values.map(v=>Math.round(v*10000)/10000);
+    if(kind==='aeResizeHorizontal'){
+      // On release the outer edge travels inward once. The core absorbs the last bit of stretch.
+      m.close=[];
+      for(let n=0;n<=keys;n++){
+        const t=n/keys,q=ease(t),merge=4*q*(1-q);
+        if(m.core)m.close.push(0,0,0,0,mix(1,m.w,q)+.08*merge);
+        else{
+          const sign=Math.sign(m.x),width=m.w*ease(t,0,.55);
+          const tip=mix(.84,Math.abs(m.x)+m.w,q)-width;
+          m.close.push(sign*(tip-.25*merge*q),0,sign*tip,0,width);
+        }
+      }
+    }
   }
   // Premiere's fist is already the fully pressed hand.
   if(style!=='fist'&&!shape.marks.some(m=>m.track.slice(m.orbit?-6:-5).some(Boolean)))

@@ -97,6 +97,7 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
       const k=n*size+i;
       let v=lerp(track[k],track[k+size],frame-n);
       if(i<(m.orbit?3:4))v+=rebound*(v-track[down-size+i]);
+      if(action?.closing&&m.close)v=lerp(m.close[k],m.close[k+size],frame-n);
       const value=(share+(i===4?0:lead))*(v+pressure*track[down+i]);
       if(turn&&i<4){
         line.values[i]+=value*Math.cos(turn);

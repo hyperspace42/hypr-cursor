@@ -728,6 +728,24 @@ namespace Hypr
                 Check(right<=edge+1 && frame[center-1]==held[center-1],"numeric release never kicks back out or flashes");
                 edge=Math.Min(edge,right);
             }
+            // Leaving the value entirely should pull both beads inward from the first third.
+            motion.Reset(0,0);
+            s.reduced=true;
+            motion.Tick(s,"aeResizeHorizontal",0,0,true,0,0,0,0,.005);
+            s.reduced=false;
+            motion.Release(s);
+            edge=80;
+            for(int ms=5;ms<=300;ms+=5)
+            {
+                motion.Tick(s,"dot",0,0,false,0,0,0,ms,.005);
+                var frame=Raster(renderer,motion,s,ms);
+                int right=79;
+                while(right>40 && frame[mid+4*right]<128)right--;
+                Check(right<=edge && frame[center]==255,"numeric beads converge without reversing");
+                if(ms==80)Check(right<65 && right>55,"numeric exit moves before the old rebound");
+                edge=right;
+            }
+            Check(edge==47 && motion.b.value.reaction==0,"numeric exit settles at the base dot radius");
         }
 
         static void RetargetTest()
