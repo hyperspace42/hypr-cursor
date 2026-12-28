@@ -1,0 +1,834 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace Hypr
+{
+    internal static class Tests
+    {
+        static void Check(bool ok,string info)
+        {
+            if (!ok) throw new Exception(info);
+        }
+        static void Wait(Func<bool> ready,string description)
+        {
+            Stopwatch timer=Stopwatch.StartNew();
+            while (!ready())
+            {
+                if (timer.ElapsedMilliseconds>18000) throw new TimeoutException(description);
+                Application.DoEvents();
+                Thread.Sleep(8);
+            }
+        }
+        static string Js(Studio window,string js)
+        {
+            var task=window.web.ExecuteScriptAsync("(()=>{"+js+"})()");
+            Wait(()=>task.IsCompleted,js);
+            return task.Result;
+        }
+        static void Ready(Studio w)
+        {
+            Wait(()=>w.ready || w.failure!=null,"WebView2 ready");
+            if (w.failure!=null) throw w.failure;
+            Wait(()=>Js(w,"return !document.querySelector('#startup').disabled")== "true","Native state");
+        }
+        static void StudioTest(Preferences storage,Startup startup,StreamWriter log)
+        {
+            using (var app=new Desktop(storage,startup,true))
+            {
+                Check(app.settings.hotkeyOn && app.settings.enabled,"default hotkey");
+                if (app.SetHotkey(true))
+                {
+                    try
+                    {
+                        Check(app.SetHotkey(true),"idempotent hotkey registration");
+                        app.settings.hotkeyKey=(int)Keys.F11;
+                        if(app.SetHotkey(true))log.WriteLine("OK reassign global shortcut");
+                        app.settings.hotkeyKey=(int)Keys.F;
+                        Check(app.SetHotkey(true),"restore default shortcut");
+                        log.WriteLine("OK Ctrl+Alt+Shift+F registered with Windows");
+                    }
+                    finally { Check(app.SetHotkey(false),"release shortcut"); }
+                }
+                else log.WriteLine("SKIP global shortcut already in use");
+                app.Hotkey();
+                Check(!app.settings.enabled,"hotkey from tray");
+                app.Hotkey();
+                Check(app.settings.enabled,"hotkey restores live cursor");
+                app.Open();
+                var w=app.window;
+                Ready(w);
+                var client=w.PointToScreen(new System.Drawing.Point(5,5));
+                Check(Engine.InsideStudio(w.Handle,w.Handle,new XY(client.X,client.Y)),"studio web content");
+                Check(!Engine.InsideStudio(w.Handle,w.Handle,new XY(client.X+100,client.Y-12)),"native title bar");
+                Check(Js(w,"return document.querySelector('#size').valueAsNumber")=="13","restore saved settings");
+                Check(Js(w,@"const switches=document.querySelectorAll('input[role=switch]');
+                    return switches.length===30 && [...switches].every(el=>{
+                        const knob=getComputedStyle(el,'::after');
+                        return knob.position==='absolute' && knob.top==='3px' && knob.bottom===knob.top;
+                    })")=="true","centered switch knobs");
+                Check(Js(w,@"const q=id=>document.getElementById(id);
+                    q('rates').firstElementChild.click();
+                    if(previewRate!==.25)return false;
+                    q('rates').lastElementChild.click();
+                    q('pair').click();q('pairFrom').value='text';q('pairTo').value='typing';
+                    q('pairTo').dispatchEvent(new Event('change'));q('playPair').click();
+                    if(previewMode!=='text'||!demoTimer)return false;
+                    q('pair').click();if(demoTimer)return false;
+                    window.hyprStudio.apply({size:11});q('compare').click();
+                    if(q('size').valueAsNumber!==13)return false;
+                    q('compare').click();if(q('size').valueAsNumber!==11)return false;
+                    q('undo').click();return q('size').valueAsNumber===13")=="true","speed, pair, compare and undo");
+                Js(w,@"const q=id=>document.getElementById(id);
+                    q('recordHotkey').click();
+                    window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyK',key:'k',ctrlKey:true,shiftKey:true}));
+                    q('openLibrary').click();q('libraryTabs').lastElementChild.click();
+                    q('exeName').value='Example';q('addExe').click();
+                    q('batterySaver').click();q('closeLibrary').click();");
+                Wait(()=>app.settings.hotkeyMods==6 && app.settings.hotkeyKey==75 && app.settings.batterySaver &&
+                    app.settings.excluded.SequenceEqual(new[]{"Example.exe"}),"record shortcut and set exclusions");
+                Check(Js(w,@"const q=id=>document.getElementById(id);
+                    for(const app of ['pr','ae']){
+                        q(app+'Mode').click();
+                        q('allCursors').click();
+                        if(!q('catalog').open || q('catalogItems').querySelectorAll('button').length!==(app==='ae'?48:75))return false;
+                        const card=q('catalogItems').children[1], icon=card.querySelector('canvas'), still=icon.toDataURL();
+                        const chosen=q('catalogItems').querySelector('[aria-pressed=true]');
+                        card.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));
+                        if(reduce.matches ? activeCard : !activeCard || !stepCard(activeCard.start) || icon.toDataURL()===still)return false;
+                        card.dispatchEvent(new PointerEvent('pointerleave'));
+                        if(activeCard || icon.toDataURL()!==still || !q('catalog').open ||
+                            chosen!==q('catalogItems').querySelector('[aria-pressed=true]'))return false;
+                        const search=q('catalogQuery');
+                        search.value=app==='ae'?'FeatherAddEdge':'RippleNA';
+                        search.dispatchEvent(new Event('input',{bubbles:true}));
+                        const matches=q('catalogItems').querySelectorAll('button:not([hidden])');
+                        if(matches.length!==1)return false;
+                        matches[0].click();
+                        if(q('catalog').open)return false;
+                        const cards=[...q('toolCards').children];
+                        if(cards.length!==7 || !cards.every(b=>b.dataset.tool.startsWith(app)&&
+                            b.querySelector('canvas').getContext('2d').getImageData(0,0,192,144).data.some(x=>x)))return false;
+                        cards[6].click();q('zoomDirection').lastElementChild.click();
+                        const wheel=new WheelEvent('wheel',{deltaY:-120,cancelable:true});
+                        if(q('zoom').dispatchEvent(wheel) || q('zoomDirection').firstElementChild.getAttribute('aria-pressed')!=='true')return false;
+                        for(const delay of [260,390,480,640]){
+                            const before=zoomStage(delay),after=zoomStage(0,before);
+                            if(after.release!==before.release||Math.abs(after.restore-before.restore)>.0001)return false;
+                            const end=zoomStage(160,before);
+                            if(end.release && end.restore!==1)return false;
+                        }
+                        q(app+'On').click();
+                    }
+                    q('bindAdobe').click();return true;")=="true","Adobe tools and hover previews");
+                Wait(()=>!app.settings.aeOn && !app.settings.prOn &&
+                    Js(w,"return document.getElementById('toolHint').dataset.status")=="\"armed\"","Adobe binding");
+                Js(w,@"const q=id=>document.getElementById(id);
+                    q('bindAdobe').click();
+                    q('toolCards').children[1].click();
+                    q('bindAdobe').click();");
+                Wait(()=>!app.settings.bindings.ContainsKey("aePen") && app.settings.bindings.ContainsKey("prSlip"),
+                    "remove binding without affecting Premiere");
+                Js(w,"document.getElementById('previewMode').click()");
+                Check(Js(w,@"document.querySelector('[data-pose=grab]').click();
+                    return document.getElementById('state').textContent==='Рука'")=="true","grab preview");
+                Check(Js(w,@"return [...document.querySelectorAll('.choices canvas,#reactions canvas,#reactionControls canvas')].every(c=>
+                    c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(x=>x>0))")=="true","preview canvas");
+                Check(Js(w,@"document.getElementById('reactionStyles').click();
+                    const buttons=[...document.querySelectorAll('#reactions [data-effect]')];
+                    return buttons.length===5 && buttons.every(b=>{
+                        b.click();return document.getElementById('state').textContent.length>0;
+                    })")=="true","reaction previews");
+                Check(Js(w,@"const q=id=>document.getElementById(id);
+                    const buttons=[...q('reactionControls').querySelectorAll('[data-reaction]')];
+                    q('idleOn').click();q('wakeOn').click();
+                    return buttons.length===5 && buttons.every(b=>{
+                        const toggle=q(b.dataset.reaction+'On');
+                        if(!toggle.checked)return false;
+                        toggle.click();b.click();
+                        const cycle=b.dataset.reaction==='sleep'&&!reduce.matches;
+                        if(toggle.checked || q('state').textContent!==(cycle?'Покой':labels[b.dataset.reaction]))return false;
+                        if(!cycle)return true;
+                        if(q('motionPanel').hidden || !q('sleepDelay').disabled)return false;
+                        if(demoPose('sleep',demoStart+2000)!=='sleep' || sample.idleMs<=5000)return false;
+                        return demoPose('sleep',demoStart+6100)==='dot' && sample.wakeAt===demoStart+6000;
+                    })")=="true","reaction demos independent of toggles");
+                Check(Js(w,@"const keys=['releaseOn','pickOn','penOn','historyOn','cutOn','sliderOn'];
+                    document.querySelector('[aria-controls=effectsPanel]').click();
+                    const ban=document.getElementById('forbidden');
+                    ban.click();
+                    if(experiment?.input!==ban || document.getElementById('forbiddenOn'))return false;
+                    for(const ms of [0,80,240,1110,1180,1480])drawExperiment(zoom.getContext('2d'),experiment.start+ms);
+                    return keys.every(key=>{
+                        const el=document.getElementById(key),row=el.closest('label');
+                        row.dispatchEvent(new Event('pointerenter'));
+                        if(experiment?.input!==el||!el.checked)return false;
+                        for(const ms of [0,80,240,450,970,1290,1980,2440])drawExperiment(zoom.getContext('2d'),experiment.start+ms);
+                        el.click();
+                        row.dispatchEvent(new Event('pointerleave'));
+                        return !experiment&&!el.checked;
+                    })")=="true","seven interactive previews");
+                Check(Js(w,@"const q=id=>document.getElementById(id);
+                    function cross(a,b){
+                        const row=q(a).closest('.toggle'),next=q(b).closest('.toggle');
+                        if(next.previousElementSibling===row && Math.abs(next.getBoundingClientRect().top-row.getBoundingClientRect().bottom)>.1)return false;
+                        row.dispatchEvent(new PointerEvent('pointerenter'));
+                        row.dispatchEvent(new PointerEvent('pointerleave',{relatedTarget:row.nextElementSibling}));
+                        if(experiment?.input!==q(a))return false;
+                        next.dispatchEvent(new PointerEvent('pointerenter'));
+                        if(experiment?.input!==q(b))return false;
+                        row.parentElement.dispatchEvent(new PointerEvent('pointerleave'));
+                        return !experiment;
+                    }
+                    return cross('cutOn','forbidden') && cross('forbidden','sliderOn') && cross('sliderOn','pickOn')")=="true","continuous hover across effects and divider");
+                Check(Js(w,@"document.getElementById('browserGroup').click();
+                    const rows=[...document.querySelectorAll('#browserEffects input')];
+                    return rows.length===6 && rows.every(el=>{
+                        const row=el.closest('label');
+                        row.dispatchEvent(new Event('pointerenter'));
+                        if(experiment?.input!==el||!el.checked||!row.offsetHeight)return false;
+                        for(const ms of [0,150,480,1000,1650])drawExperiment(zoom.getContext('2d'),experiment.start+ms);
+                        el.click();
+                        row.dispatchEvent(new Event('pointerleave'));
+                        return !experiment&&!el.checked;
+                    })")=="true","six browser previews");
+                Js(w,"document.getElementById('commonGroup').click()");
+                Js(w,@"const q=s=>document.querySelector(s);
+                    q('#native').click(); q('#theme').click(); q('#profiles button:last-child').click();
+                    q('#texts button:first-child').click();q('#typing button:last-child').click();
+                    q('#typingThreshold').value=7;q('#typingDelay').value=1550;
+                    q('#typingStartDelay').value=300;q('#sleepDelay').value=23;
+                    q('#hotkeyOn').click();
+                    const hover=q('#hoverSize');hover.value=115;hover.dispatchEvent(new Event('input',{bubbles:true}));
+                    const size=q('#size');size.value=9;size.dispatchEvent(new Event('input',{bubbles:true}));
+                    size.dispatchEvent(new Event('change',{bubbles:true}));");
+                Wait(()=>app.settings.size==9,"UI → settings");
+                Settings s=app.settings;
+                Check(!s.enabled && !s.hotkeyOn && !s.light && s.profile==1 && s.hoverSize==115 && s.textChoice==0 && s.typingChoice==2,
+                    "UI choices: "+storage.json.Serialize(s));
+                Check(s.typingThreshold==7 && s.typingDelay==1550,"typing settings");
+                app.Hotkey();
+                Check(!app.settings.enabled,"disabled hotkey");
+                Check(s.typingStartDelay==300 && !s.sleepOn && s.sleepDelay==23,"independent timings");
+                Check(!s.longPressOn && !s.busyOn && !s.workingOn &&
+                    !s.fastScrollOn && !s.wakeOn && !s.idleOn,"save reaction switches");
+                Check(!s.releaseOn && !s.pickOn && !s.penOn && !s.historyOn && !s.cutOn && !s.sliderOn &&
+                    !s.browserZoomOn,"save effect switches");
+                Check(!s.browserOpenOn && !s.browserCloseOn && !s.browserSwitchOn &&
+                    !s.browserLoadOn && !s.browserVideoOn,"save browser effects");
+                Js(w,"document.querySelector('#startup').click()");
+                Wait(()=>startup.Active,"startup on");
+                Wait(()=>Js(w,"return !document.querySelector('#startup').disabled")=="true","startup confirm");
+                Js(w,"document.querySelector('#startup').click()");
+                Wait(()=>!startup.Active,"startup off");
+                Js(w,"document.querySelector('#testMode').click();document.querySelector('#download').click()");
+                Wait(()=>w.testDownload!=null,"PNG");
+                Check(w.testDownload.Length>1000,"PNG data");
+                Check(Js(w,"return !document.querySelector('#playground').hidden")=="true","playground");
+                Wait(()=>storage.Load().size==9,"autosave");
+                Check(Js(w,@"return outline==='auto' && borderColor==='#ffffff'")=="true","initial outline");
+                Check(Js(w,@"document.querySelector('#accentPalette button:nth-child(2)').click();
+                    const c=document.createElement('canvas').getContext('2d');
+                    c.translate(10,10);c.scale(2,2);
+                    drawDrop(c,{length:0,diameter:8},false,cursorTint(.5));
+                    const p=c.getImageData(10,2,1,16).data;
+                    return borderColor==='#767676' && p[4*4]-p[11*4]>100 && Math.abs(p[4]-p[14*4])<8")=="true","white accent on a dark cursor");
+                Js(w,@"for(const id of ['context','diskOn','ripple'])document.getElementById(id).click();
+                    for(const id of ['custom','customDisk','customAccent']){
+                      const p=document.getElementById(id);p.value='#ffc64d';
+                      p.dispatchEvent(new Event('input',{bubbles:true}));p.dispatchEvent(new Event('change',{bubbles:true}));
+                    }");
+                Wait(()=>app.settings.diskColor=="#ffc64d" && app.settings.accent=="#ffc64d","color controls");
+                Check(!app.settings.context && !app.settings.ripple && !app.settings.diskOn && app.settings.color=="#ffc64d","switches");
+                Check(Js(w,@"return borderColor==='#000000'")=="true","auto outline for light colors");
+                Check(Js(w,@"const q=id=>document.getElementById(id);
+                    q('adaptiveOn').click();const first=borderColor;
+                    q('theme').click();const second=borderColor;q('theme').click();
+                    return first!==second && borderColor===first && outline==='auto';")=="true","adaptive preview contrast");
+                Js(w,@"const p=document.getElementById('customOutline');p.value='#2475ac';
+                    p.dispatchEvent(new Event('input',{bubbles:true}));");
+                Wait(()=>app.settings.outline=="#2475ac","custom outline");
+                Check(!app.settings.adaptiveOn,"manual outline takes priority");
+                w.Close();
+                Check(app.window==null,"close to tray");
+                app.Open();
+                w=app.window;
+                Ready(w);
+                Check(Js(w,"return document.querySelector('#size').valueAsNumber")=="9","reload UI");
+                Check(Js(w,"return outline==='#2475ac' && borderColor===outline && !!document.querySelector('#outlineControls .chosen')")=="true","reload outline");
+                Check(Js(w,"return reactionChecks.filter(x=>!x.checked).length")=="19","reload reactions and effects");
+                Check(Js(w,"return hotkeyMods===6 && hotkeyKey===75 && excluded[0]==='Example.exe'")=="true","reload shortcut and exclusions");
+                Check(Js(w,"return document.getElementById('typingStartDelay').valueAsNumber===300 && sleepDelay.disabled && sleepDelay.valueAsNumber===23")=="true","reload timings");
+                Check(Js(w,"return !document.getElementById('hotkeyOn').checked")=="true","reload hotkey preference");
+                Check(Js(w,"return document.getElementById('typingThreshold').valueAsNumber===7 && document.getElementById('typingDelay').valueAsNumber===1550")=="true","reload typing settings");
+                Js(w,"document.querySelector('#morph').click();document.querySelector('#reset').click()");
+                Wait(()=>app.settings.enabled && app.settings.size==6,"reset");
+                app.Flush();
+                var reset=storage.Load();
+                Check(reset.outline=="auto" && Js(w,"return borderColor==='#ffffff'")=="true","reset outline");
+                Check(reset.typingThreshold==3 && reset.typingDelay==900,"reset typing settings");
+                Check(reset.typingStartDelay==0 && reset.sleepOn && reset.sleepDelay==5,"reset timings");
+                Check(reset.longPressOn && reset.busyOn && reset.workingOn &&
+                    reset.fastScrollOn && reset.wakeOn && reset.idleOn,"reset reactions");
+                Check(reset.releaseOn && reset.pickOn && reset.penOn,"reset effects");
+                Check(reset.browserOpenOn && reset.browserCloseOn && reset.browserSwitchOn &&
+                    reset.browserLoadOn && reset.browserVideoOn,"reset browser reactions");
+                Check(reset.enabled && reset.hotkeyOn && reset.size==6 && reset.hoverSize==100 && reset.aeOn && reset.prOn &&
+                    reset.bindings.ContainsKey("prSlip"),"reset keeps custom mapping");
+                log.WriteLine("OK WebView2 bridge, themes, choices, live toggle, isolated startup, PNG, autosave, reopen, reset");
+                w.Basic(new InvalidOperationException("test renderer exit"));
+                Check(!w.ready && w.refreshBasic!=null && w.web.IsDisposed,"fallback after WebView2 failure");
+                var size=(NumericUpDown)w.Controls.Find("size",true)[0];
+                foreach(string id in new[]{"releaseOn","pickOn","penOn"})
+                    Check(((CheckBox)w.Controls.Find(id,true)[0]).Checked,"fallback "+id);
+                size.Value=12;
+                app.Hotkey();
+                app.Flush();
+                var basic=storage.Load();
+                Check(!basic.enabled && basic.size==12 && basic.bindings.ContainsKey("prSlip"),"fallback settings and hotkey");
+                log.WriteLine("OK built-in settings after WebView2 failure, preferences preserved");
+                w.Close();
+                const string browser="WEBVIEW2_BROWSER_EXECUTABLE_FOLDER";
+                string original=Environment.GetEnvironmentVariable(browser);
+                try
+                {
+                    Environment.SetEnvironmentVariable(browser,Path.Combine(storage.folder,"absent-runtime"));
+                    app.Open(); w=app.window;
+                    Wait(()=>w.refreshBasic!=null || w.ready,"missing WebView2 Runtime");
+                    Check(w.refreshBasic!=null && !w.ready && w.failure!=null && !(w.failure is TimeoutException),"missing runtime fallback");
+                    Check(((NumericUpDown)w.Controls.Find("size",true)[0]).Value==12,"basic settings persisted");
+                    log.WriteLine("OK missing runtime, native controls available ({0})",w.failure.GetType().Name);
+                }
+                finally { Environment.SetEnvironmentVariable(browser,original); }
+            }
+        }
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr handle,int message,IntPtr w,IntPtr l);
+        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr handle,int message,IntPtr w,IntPtr l);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr handle);
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr handle,int cmd);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr CreateWindowEx(int ex,string cls,string title,uint style,
+            int x,int y,int width,int height,IntPtr parent,IntPtr menu,IntPtr instance,IntPtr param);
+        [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr handle);
+        [DllImport("user32.dll",EntryPoint="CopyImage")] static extern IntPtr CopyImage(IntPtr h,int type,int w,int ht,int flags);
+        [DllImport("user32.dll")] static extern bool DestroyCursor(IntPtr h);
+        static void Displays(StreamWriter log)
+        {
+            using (var legacy=new FrameClock(false))
+            {
+                Check(!legacy.HighResolution,"legacy timer");
+                var elapsed=Stopwatch.StartNew();
+                legacy.Wait(120); legacy.Wait(240);
+                Check(elapsed.ElapsedMilliseconds>=8,"legacy timer deadlines");
+            }
+            var d=new Display();
+            foreach (int hz in new[]{24,30,50,60,75,90,100,120,144,165,170,180,200,240,250,270,300,360,480,500,540,600})
+            {
+                d.SetRate(hz-.06,hz-1,false);
+                Check(d.active>=120 && d.active%hz==0 && d.steady>=100 && d.steady%hz==0 &&
+                    d.quiet>=60 && d.quiet<=d.steady && (hz!=240 || d.quiet==60) &&
+                    (hz<60 || d.active==(hz<=250?2*hz:hz)),"rate "+hz);
+            }
+            d.SetRate(0,170,false);
+            Check(d.active==340,"integer display mode fallback");
+            d.SetRate(0,1,true);
+            Check(d.active==340,"temporary mode query failure");
+            d.SetRate(double.NaN,0,false);
+            Check(d.active==240 && d.refresh==0,"unknown display");
+            var work=new System.Drawing.Rectangle(-1280,-160,1280,720);
+            var outside=new System.Drawing.Rectangle(1920,1080,1800,1024);
+            Check(Studio.Fit(work,outside,new System.Drawing.Size(780,570))==work,"unplugged display");
+            var small=new System.Drawing.Rectangle(-2900,-1500,410,200);
+            var fitted=Studio.Fit(work,small,new System.Drawing.Size(780,570));
+            Check(work.Contains(fitted) && fitted.Width==780 && fitted.Height==570,"negative origin and minimum");
+            foreach (var screen in Screen.AllScreens)
+            {
+                var b=screen.Bounds;
+                var point=new XY(b.Left+b.Width/2,b.Top+b.Height/2);
+                d.Update(point,0,true);
+                Check(d.device==screen.DeviceName && d.scale>=1 && d.scale<=5,"monitor identity and scale");
+                log.WriteLine("OK display {0} {1}x{2} at ({3},{4}) {5:P0} {6:F3} Hz -> {7} active, {8} idle ticks/s",
+                    d.device,b.Width,b.Height,b.Left,b.Top,d.scale,d.refresh,d.active,d.quiet);
+            }
+        }
+        static void NativeTest()
+        {
+            using (var safe=new Visibility())
+            using (var input=new InputWindow())
+            using (var bar=new TrackBar())
+            {
+                var sample=new Input {kind="dot"};
+                using(var clock=new FrameClock())
+                {
+                    Application.DoEvents();
+                    Check(PostMessage(input.Handle,0x8001,IntPtr.Zero,IntPtr.Zero),"post wake-up message");
+                    var elapsed=Stopwatch.StartNew();
+                    clock.Wait(4,true);
+                    Check(elapsed.ElapsedMilliseconds<100,"queued message did not interrupt idle wait");
+                    Application.DoEvents();
+                }
+                input.Refine(ref sample,bar.Handle);
+                Check(sample.kind=="slider","Windows trackbar");
+                InteractionTests.CheckTyping(input);
+                InteractionTests.CheckEditingAndWheel(input);
+                using(var host=new Form { Width=1100,Height=760 })
+                using(var pane=new Panel { Width=600,Height=320,Parent=host })
+                using(var list=new Panel { Width=300,Height=250,Parent=host })
+                using(var field=new TextBox { Parent=host })
+                {
+                    foreach(string id in new[]{"aeTextEdit","prTextEdit","aeHorizontalText","prVerticalTextBox"})
+                    {
+                        sample.kind=id;
+                        input.Refine(ref sample,pane.Handle);
+                        Check(sample.kind==id,"keep canvas text tool");
+                        input.Refine(ref sample,field.Handle);
+                        Check(sample.kind=="text","use Windows caret in Adobe edit fields");
+                    }
+                    Check(!input.Composition(pane.Handle,host.Handle),"unnamed panel");
+                    input.RememberViewer(host.Handle,host.Handle);
+                    Check(!input.Composition(host.Handle,host.Handle),"never zoom whole host");
+                    input.RememberViewer(pane.Handle,host.Handle);
+                    Check(input.Composition(pane.Handle,host.Handle) && !input.Composition(list.Handle,host.Handle),
+                        "recognize AE zoom panel only");
+                    list.Text="Composition: Test";
+                    Check(input.Composition(list.Handle,host.Handle),"explicit composition");
+                }
+                Pointers.Info info;
+                for (int frame=0;frame<120;frame++)
+                    Check(Pointers.Read(out info),"Windows cursor query at frame "+frame);
+                safe.Cover(false);
+            }
+        }
+        static unsafe byte[] Raster(Renderer renderer,Motion motion,Settings s)
+        {
+            const int w=80;
+            var pixels=new byte[w*w*4];
+            fixed(byte* ptr=pixels)renderer.Draw((IntPtr)ptr,w,w,w*4,2,motion,s,100);
+            return pixels;
+        }
+
+        static void OutlineTest()
+        {
+            var renderer=new Renderer();
+            var motion=new Motion();
+            var s=new Settings { reduced=true,diskOn=false,color="#ff0000",accent="#0000ff",outline="#00ff00" };
+            foreach(string kind in new[]{"dot","link","text","typing","scrollY","busy","aePen","prRazorNA"})
+            {
+                motion.Reset(0,0);
+                motion.Tick(s,kind,0,0,false,0,0,1,1,.01);
+                var pixels=Raster(renderer,motion,s);
+                int above=0,below=0;
+                for(int i=0;i<pixels.Length;i+=4)
+                {
+                    // Pure RGB primaries make any stray grey or white contour measurable.
+                    if(Math.Abs(pixels[i]+pixels[i+1]+pixels[i+2]-pixels[i+3])>3)
+                        throw new Exception("Mixed outline on "+kind);
+                    if(i<pixels.Length/2)above+=pixels[i+1];else below+=pixels[i+1];
+                }
+                Check(above>255 && below>255,"missing outline on "+kind);
+            }
+            s.color="#161616";s.accent="#ffffff";s.outline="auto";
+            var automatic=Raster(renderer,motion,s);
+            s.outline="#767676";
+            Check(automatic.SequenceEqual(Raster(renderer,motion,s)),
+                "dark and light accents need a single contrasting outline");
+            s.outline="auto";
+            motion.Reset(0,0);
+            motion.Tick(s,"dot",0,0,false,0,0,0,1,.004);
+            motion.b.value.ink=.44;
+            var transition=Raster(renderer,motion,s);
+            Check(transition[(37*80+40)*4]-transition[(42*80+40)*4]>100 &&
+                  transition[(35*80+40)*4]==transition[(44*80+40)*4],"link fade vanished on grey or tinted the outline");
+            foreach(string kind in new[]{"aeSelect","prSelect","prCursorID-5"})
+            {
+                motion.Reset(0,0);
+                motion.Tick(s,kind,0,0,false,0,0,0,1,.004);
+                s.reduced=false;
+                motion.Press();
+                for(int i=1;i<=25;i++)motion.Tick(s,kind,0,0,true,0,0,0,i*4,.004);
+                var pressed=Raster(renderer,motion,s);
+                Check(pressed[(40*80+40)*4]==22,"pressed selection dot lost its colour on "+kind);
+                s.reduced=true;
+            }
+            s.edge=0;s.profile=1;
+            motion.Tick(s,"dot",0,0,false,0,0,0,1,.01);
+            motion.trail[2].x=-7;
+            var trail=Raster(renderer,motion,s);
+            s.outline="#00ff00";
+            Check(trail.SequenceEqual(Raster(renderer,motion,s)),"disabled outline on fading trail");
+            s.edge=1;s.outline="auto";s.accent="#9388ef";
+            motion.Reset(0,0);
+            motion.Tick(s,"aePick",0,0,false,0,0,0,1,.004);
+            motion.picked=0xffffff;
+            var picked=Raster(renderer,motion,s);
+            Check(renderer.Border=="#767676" && picked.Any(x=>x!=0),"white sample needs contrast");
+            s.outline="#00ff00";Raster(renderer,motion,s);
+            Check(renderer.Border==s.outline,"pick preserves manual outline");
+            s.size=8;s.color="#000000";s.accent="#ff0000";
+            foreach(string app in new[]{"ae","pr"})
+            foreach(string tool in new[]{"TextEdit","VerticalText","HorizontalText","VerticalTextBox"})
+            {
+                motion.Reset(0,0);
+                motion.Tick(s,app+tool,0,0,false,0,0,0,1,.004);
+                var text=Raster(renderer,motion,s);
+                int stride=tool.StartsWith("Vertical",StringComparison.Ordinal)?1:80;
+                foreach(int d in new[]{-18,17})
+                    Check(text[(40*80+40+d*stride)*4+2]>225,"unbroken text cap "+app+tool);
+            }
+            using(var sampler=new EyeSampler())
+                Check(sampler.Sample(IntPtr.Zero,new XY(),0,true)==-1,"unavailable sample");
+        }
+
+        static void RetargetTest()
+        {
+            var renderer=new Renderer();
+            var motion=new Motion();
+            var s=new Settings { reduced=true,diskOn=false };
+            motion.Tick(s,"aeResizeHorizontal",0,0,false,0,0,0,1,.01);
+            var b=motion.b;
+            foreach(string kind in new[]{"aeScaleTRBL","prResizeVertical","prScaleTLBR","aeResizeHorizontal",
+                "prRazor","prRazorNA","prMultiRazor","prRazorNA","prSlideNA","prExtract","prUIFInsert","prSlideNA",
+                "aeTextEdit","aeVerticalText","aeHorizontalText","aeVerticalTextBox"})
+            {
+                var before=Raster(renderer,motion,s);
+                b.nextEffect=kind;b.Retarget();
+                var after=Raster(renderer,motion,s);
+                for(int i=0;i<before.Length;i++)
+                    Check(Math.Abs(before[i]-after[i])<=1,"jump on interrupted transition to "+kind);
+                b.toolProgress=.43;
+            }
+            foreach(var pair in new[]{new[]{"aePen","aePenAdd"},new[]{"prRazor","prRazorNA"},
+                                      new[]{"aePen","aePick"},new[]{"prRazor","prSlip"}})
+            {
+                motion.Reset(0,0);
+                s.reduced=true;
+                motion.Tick(s,pair[0],0,0,false,0,0,0,0,.01);
+                s.reduced=false;
+                for(int ms=10;ms<=370;ms+=10)
+                {
+                    motion.Tick(s,pair[1],0,0,false,0,0,0,ms,.01);
+                    if(ms==160)Check(motion.b.mix>.35 && motion.b.mix<1,"tool visible mid-transition "+pair[1]);
+                    if(ms==260)Check((motion.b.toolFrom==null)==Renderer.Related(pair[0],pair[1]),
+                        "faster transition within a tool family "+pair[1]);
+                }
+                Check(motion.b.toolFrom==null && motion.b.effect==pair[1],"tool settled by 370 ms "+pair[1]);
+            }
+        }
+
+        static void OptionsTest(Preferences prefs)
+        {
+            var s=new Settings { feel="soft",dotDeform=166,otherDeform=-5,hotkeyMods=3,hotkeyKey=74,
+                excluded=new[]{"Example.exe"},hideCapture=true,adaptiveOn=true }.Validate();
+            Check(s.dotDeform==150 && s.otherDeform==0 && SystemPolicy.Matches(s.excluded,"example.EXE") &&
+                !SystemPolicy.Matches(s.excluded,"other.exe"),"deformation and app exclusions");
+            Check(SystemPolicy.Rate(240,false,false)==240 && SystemPolicy.Rate(240,true,false)==90 &&
+                SystemPolicy.Rate(60,true,false)==60 && SystemPolicy.Rate(120,true,true)==30,"battery limits");
+            var bg=new BackgroundContrast();
+            Check(bg.Blend(0,0)=="#ffffff" && bg.Blend(130,50)=="#ffffff","outline stability");
+            for(int i=1;i<=12;i++)bg.Blend(255,50+i*50);
+            Check(bg.Blend(255,700)=="#101010","outline settles on light background");
+            var library=new Presets(prefs);
+            library.Save("Test",s);
+            var path=Path.Combine(prefs.folder,"test-style.json");
+            string data=library.Export("Test");
+            Check(!data.Contains("hotkey") && !data.Contains("excluded") && !data.Contains("hideCapture") &&
+                !data.Contains("bindings"),"portable style contains no system settings");
+            Check(!data.Contains("forbiddenOn"),"no no-drop switch in new presets");
+            File.WriteAllText(path,data.Replace("\"cutOn\":","\"forbiddenOn\":false,\"cutOn\":"));
+            library.Import(path);
+            library=new Presets(prefs);
+            Check(library.items.Count==2 && library.items[0].name=="Test (2)" &&
+                (string)library.items[0].style["feel"]=="soft","preset round trip");
+            library.items[0].style["enabled"]=false;
+            File.WriteAllText(path,library.Export("Test (2)"));
+            try {library.Import(path);throw new Exception("injected preset accepted");}
+            catch(InvalidDataException){}
+            library.Remove("Test (2)");library.Remove("Test");
+            Check(new Presets(prefs).items.Count==0,"preset removal");
+            try {new Settings{hotkeyMods=0,hotkeyKey=70}.Validate();throw new Exception("bare letter accepted");}
+            catch(FormatException){}
+        }
+        [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr window,out uint flags);
+        static void SceneTest()
+        {
+            using (var scene=new Scene())
+            {
+                var s=new Settings();
+                var f=new Input {kind="dot",p=new XY(-27000,-27000),taps=2};
+                scene.Frame(f,s,0,.01,1);
+                IntPtr handle=scene.pointer.Handle;
+                if(EyeSampler.Supported)
+                {
+                    uint flags;
+                    f.taps=0;
+                    scene.Frame(f,new Settings {hideCapture=true},16,.016,1);
+                    Check(GetWindowDisplayAffinity(handle,out flags) && flags==0x11,"capture exclusion");
+                    IntPtr ring=GetWindow(handle,2);
+                    Check(GetWindowDisplayAffinity(ring,out flags) && flags==0x11,"exclude the click wave too");
+                    scene.Frame(f,s,32,.016,1);
+                    Check(GetWindowDisplayAffinity(handle,out flags) && flags==0,"capture restored");
+                    Check(GetWindowDisplayAffinity(ring,out flags) && flags==0,"restore the click wave too");
+                }
+                var routing=new ShellCursors(AdobeCatalog.Capture);
+                Check(routing.NativePanel(IntPtr.Zero,handle,f.p)==ShellCursors.Panel.Other &&
+                    routing.NativePanel(handle,handle,f.p)==ShellCursors.Panel.Desktop,
+                    "resume after leaving a system panel");
+                Check(IsWindowVisible(handle) && SendMessage(handle,0x84,IntPtr.Zero,IntPtr.Zero)==(IntPtr)(-1),"transparent layer");
+                using (var popup=new Layer())
+                using (var wave=new Layer())
+                {
+                    popup.Begin(1,80); wave.Begin(1,80);
+                    for (int i=0;i<4;i++)
+                    {
+                        popup.Present(f.p);
+                        Check(scene.pointer.EnsureAbove(popup.Handle,f.p,10+i),"raise pointer over topmost popup");
+                        wave.Present(f.p,handle);
+                        Check(GetWindow(handle,2)==wave.Handle,"wave behind cursor");
+                        IntPtr h=handle;
+                        for(int k=0;k<256 && h!=IntPtr.Zero && h!=popup.Handle;k++) h=GetWindow(h,2);
+                        Check(h==popup.Handle && !scene.pointer.IsShell(h),"popup Z order");
+                        popup.Hide(); wave.Hide();
+                    }
+                    // Windows may report the window behind a separate shell popup.
+                    popup.Present(f.p);
+                    Check(scene.pointer.EnsureAbove(popup.Handle,f.p,14),"above menu host");
+                    // This panel is transparent to hit testing and has no recognised shell class.
+                    wave.Present(f.p);
+                    Check(!scene.pointer.AboveMenu(wave.Handle) && Layer.Covers(wave.Handle,f.p),"unrelated panel above pointer");
+                    Check(scene.pointer.EnsureAbove(popup.Handle,f.p,14) && scene.pointer.AboveMenu(wave.Handle),"raise above unknown panel");
+                    wave.Hide();
+                    wave.Present(new XY(f.p.x+200,f.p.y));
+                    Check(scene.pointer.EnsureAbove(popup.Handle,f.p,14) && !scene.pointer.AboveMenu(wave.Handle),"leave distant panel alone");
+                    wave.Hide();
+                    var menu=CreateWindowEx(0x8000088,"#32768",null,0x90000000,f.p.x-10,f.p.y-10,80,80,
+                        IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
+                    Check(menu!=IntPtr.Zero,"offscreen menu");
+                    try
+                    {
+                        Check(scene.pointer.IsShell(menu) && Layer.Covers(menu,f.p) && !Layer.Covers(menu,new XY(0,0)),"menu hit test");
+                        Check(!scene.pointer.AboveMenu(menu),"native cursor needed under an unraised menu");
+                        Check(scene.pointer.EnsureAbove(popup.Handle,f.p,15),"raise above separate menu");
+                        Check(scene.pointer.AboveMenu(menu) && scene.pointer.EnsureAbove(menu,f.p,16),"cursor above separate menu");
+                    }
+                    finally { DestroyWindow(menu); }
+                }
+                f.taps=0; f.chars=3;
+                scene.Frame(f,s,16,.001,1); f.chars=0;
+                Check(scene.IsTyping(s,16),"typing before display change");
+                SendMessage(handle,0x7e,(IntPtr)32,IntPtr.Zero);
+                Check(scene.pointer.DisplayChanged && scene.pointer.NeedsRedraw,"display mode notification");
+                double now=17;
+                foreach (double scale in new[]{1,1.25,1.5,1.75,2,2.25,2.5,3,4,5,1})
+                {
+                    scene.Frame(f,s,now,.008,scale);
+                    Check(scene.pointer.width==144*scale && !scene.pointer.NeedsRedraw && scene.IsTyping(s,now),"state across DPI "+scale);
+                    Check(Layer.Covers(scene.pointer.Handle,f.p),"physical hotspot "+scale);
+                    now+=8;
+                }
+                scene.Hide();
+                f.taps=4; f.middle=true;
+                scene.Frame(f,s,16,.016,1);
+                f.taps=0; f.p.x+=50;
+                scene.Frame(f,s,32,.016,1);
+                var pointers=new Pointers();
+                IntPtr custom=CopyImage(Cursors.Arrow.Handle,2,32,32,0);
+                Check(custom!=IntPtr.Zero,"test custom cursor copy");
+                try
+                {
+                    f.kind=pointers.Identify(new Pointers.Info {cursor=custom,flags=1},out f.angle);
+                    scene.Frame(f,s,48,.016,1);
+                    Check(!IsWindowVisible(handle) && !scene.AnyVisible(),"custom cursor must clear all layers");
+                }
+                finally { DestroyCursor(custom); }
+                f.kind="text"; f.middle=false;
+                scene.Frame(f,s,64,.016,1.5);
+                Check(IsWindowVisible(handle) && scene.pointer.width==216,"return and DPI change");
+                s.enabled=false; scene.Frame(f,s,80,.016,1.5);
+                Check(!scene.AnyVisible(),"disabled");
+                s.enabled=true;
+                var tools=new Settings { reduced=true,diskOn=false };
+                Check(AdobeTools.tools.Count==123,"complete tool library");
+                foreach (string app in new[]{"ae","pr"})
+                    foreach (string name in new[]{"Move","MoveCrossArrow","DirectSelect","ObjectSelection"})
+                        Check(AdobeTools.Kind(app,name)==app+"Select","selection dot for "+app+name);
+                Check(AdobeTools.Kind("ae","DirectSelectAdd")=="aeSelect" && AdobeTools.Kind("pr","UIFOverlay")=="prSelect",
+                    "plain selection and Premiere clip movement");
+                foreach(string name in new[]{"CursorID-5","CursorID-202","DirectSelectAdd"})
+                    Check(AdobeTools.Kind("pr",name)=="prCursorID-5","add clip "+name);
+                Check(AdobeTools.Kind("ae","RotateTopLeftCorner")=="aeRotate" &&
+                    AdobeTools.Kind("pr","DirectSelectNo")=="prNo","keep rotation and unavailable actions distinct");
+                double time=80;
+                foreach(string kind in AdobeTools.tools.Keys)
+                {
+                    f.kind=kind;
+                    time+=.05;
+                    scene.Frame(f,tools,time,.001,1);
+                    int w=scene.pointer.width;
+                    Check(AdobeCatalog.Known(kind) && Marshal.ReadByte(scene.pointer.bits,(w*w/2+w/2)*4+3)>160,
+                        "Adobe tool center "+kind);
+                }
+                // Changing the modifier must preserve the blade.
+                f.kind="prRazor"; scene.Frame(f,tools,94,.001,1);
+                var grip=new byte[scene.pointer.width*scene.pointer.stride];
+                Marshal.Copy(scene.pointer.bits,grip,0,grip.Length);
+                f.kind="prMultiRazor"; scene.Frame(f,tools,95,.001,1);
+                tools.reduced=false; f.kind="prRazorNA";
+                double frameTime=Renderer.ToolSeconds("prMultiRazor",f.kind,tools.duration)/24;
+                for(int i=1;i<=12;i++)scene.Frame(f,tools,95+i*frameTime*1000,frameTime,1);
+                var mid=new byte[grip.Length];
+                Marshal.Copy(scene.pointer.bits,mid,0,mid.Length);
+                for(int i=0;i<mid.Length;i++)Check(Math.Abs(mid[i]-grip[i])<=1,"overlapping blade modifiers");
+                tools.reduced=true; f.kind="aeSlip";
+                scene.Frame(f,tools,260,.01,1,(IntPtr)1);
+                Marshal.Copy(scene.pointer.bits,grip,0,grip.Length);
+                scene.Hide(); tools.reduced=false;
+                scene.Frame(f,tools,310,.01,1,(IntPtr)1);
+                Marshal.Copy(scene.pointer.bits,mid,0,mid.Length);
+                for(int i=0;i<mid.Length;i++)Check(mid[i]==grip[i],"AE slip restarted after a short gap");
+                scene.Hide();
+                f=new Input {kind="dot",p=new XY(-27000,-27000)};
+                scene.Frame(f,s,100,.01,1);
+                byte[] dot=new byte[scene.pointer.width*scene.pointer.stride], link=new byte[dot.Length];
+                Marshal.Copy(scene.pointer.bits,dot,0,dot.Length);
+                f.kind="link";
+                for (int frame=1;frame<=60;frame++)
+                {
+                    scene.Frame(f,s,100+frame*4,.004,1);
+                    Marshal.Copy(scene.pointer.bits,link,0,link.Length);
+                    for (int a=3;a<dot.Length;a+=4)
+                        if (link[a]!=dot[a]) throw new Exception("Hover changed the dot outline");
+                }
+                int center=(scene.pointer.stride+4)*(scene.pointer.width/2);
+                Check(link[center]==0x66 && link[center+1]==0x71 && link[center+2]==0xff,"accent color on links");
+                scene.Hide();
+                f.kind="dot"; s.diskOn=false;
+                scene.Frame(f,s,400,.01,1);
+                Marshal.Copy(scene.pointer.bits,dot,0,dot.Length);
+                scene.Frame(f,s,2900,.016,1);
+                Marshal.Copy(scene.pointer.bits,link,0,link.Length);
+                for(int i=0;i<dot.Length;i++)Check(link[i]==dot[i],"idle changed the dot before sleep");
+                scene.Hide();
+                var idle=new Settings {sleepDelay=1,size=8};
+                for(int i=0;i<=240;i++)
+                {
+                    scene.Frame(f,idle,i*16,.016,1);
+                    if(i==32)Check(!scene.Animating,"settled pointer");
+                    if(i==64)Check(scene.Animating,"enter sleep at full speed");
+                }
+                Check(!scene.Animating && scene.pointer.visible,"quiet sleep");
+                Marshal.Copy(scene.pointer.bits,dot,0,dot.Length);
+                scene.Frame(f,idle,4100,.016,1);
+                Marshal.Copy(scene.pointer.bits,link,0,link.Length);
+                Check(!dot.SequenceEqual(link),"breathing stopped");
+                f.p.x+=2;
+                scene.Frame(f,idle,4102,.002,1);
+                Check(scene.Animating,"wake on first movement");
+                f.kind="busy";
+                for(int i=0;i<160;i++)scene.Frame(f,idle,4110+i*16,.016,1);
+                Check(scene.Animating,"keep busy animation at full speed");
+                scene.Hide();
+                f.kind="dot";
+                scene.Frame(f,idle,7000,.016,1);
+                Check(scene.ShrinkVideo(f.p,7100),"video shrink starts");
+                Marshal.Copy(scene.pointer.bits,dot,0,dot.Length);
+                Check(scene.ShrinkVideo(f.p,7280) && scene.Animating,"video shrink running");
+                Marshal.Copy(scene.pointer.bits,link,0,link.Length);
+                Check(dot[center+3]==255 && link[center+3]==255 && dot[center+15]>link[center+15],
+                    "video shrinks the radius without fading the center");
+                Check(!scene.ShrinkVideo(f.p,7420),"video shrink completes");
+                f.p.x++;
+                scene.Frame(f,idle,7422,.002,1);
+                Check(scene.pointer.visible && Marshal.ReadByte(scene.pointer.bits,center+15)>link[center+15],
+                    "movement restores full size");
+                scene.Hide();
+                f.browser=true; f.web=WebAction.Open;
+                scene.Frame(f,idle,7500,.016,1,(IntPtr)8);
+                f.web=WebAction.None;
+                scene.Hide();
+                scene.Frame(f,idle,7570,.016,1,(IntPtr)8);
+                Check(scene.Animating,"browser animation survives navigation gap");
+                scene.Hide();
+                scene.Frame(f,idle,7750,.016,1,(IntPtr)8);
+                Check(!scene.Animating,"do not replay stale tab action");
+            }
+        }
+        internal static int Run(string directory)
+        {
+            Directory.CreateDirectory(directory);
+            using (var log=new StreamWriter(Path.Combine(directory,"result.txt")))
+            {
+                log.AutoFlush=true;
+                string testKey=@"Software\HyprCursorTest-"+Guid.NewGuid().ToString("N");
+                try
+                {
+                    Motion.SelfTest(); Wave.SelfTest(); OutlineTest(); RetargetTest(); InteractionTests.Run(); AdobeCatalog.SelfTest(); ShellCursors.SelfTest();
+                    Displays(log);
+                    log.WriteLine("OK release, AE picker, pen and reduced motion");
+                    log.WriteLine("OK browser-only tab shortcuts, middle click, autoscroll and load exits");
+                    log.WriteLine("OK hold and release, wait, background task, wheel bursts, OLE drag, sleep delay and wake");
+                    log.WriteLine("OK animation, waves, Windows handles, input state machine");
+                    NativeTest();
+                    log.WriteLine("OK safety process, MagInitialize, mouse registration, native slider, 120 consecutive cursor queries");
+                    log.WriteLine("OK repeated keys, hidden caret, 3 typing styles, threshold, timeout, independent entry and return");
+                    SceneTest();
+                    log.WriteLine("OK native menus, unknown and distant panels, transparency, custom cursor, resume, 100-500% DPI");
+                    log.WriteLine("OK shell gaps, Premiere wheel axes, no animations on Backspace, Delete or Enter");
+                    var prefs=new Preferences(Path.Combine(directory,"profile"));
+                    OptionsTest(prefs);
+                    log.WriteLine("OK preset round trip, system policy, shortcut validation, adaptive outline, capture flags");
+                    var s=new Settings { size=13, edge=-1, gap=18, hoverSize=300, accent="red", outline="#WXYZ12" }.Validate();
+                    Check(s.edge==0 && s.gap==12 && s.hoverSize==230 && s.accent=="#ff7166" && s.outline=="auto","validation");
+                    var timing=new Settings {typingThreshold=11,typingDelay=976}.Validate();
+                    Check(timing.typingThreshold==10 && timing.typingDelay==1000,"typing limits and step");
+                    timing=new Settings {typingThreshold=0,typingDelay=3100}.Validate();
+                    Check(timing.typingThreshold==1 && timing.typingDelay==3000,"typing limits");
+                    Check(new Settings {typingDelay=170}.Validate().typingDelay==200,"minimum typing delay");
+                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {linkChoice=3,hoverSize=160,light=false}));
+                    var migrated=prefs.Load();
+                    Check(!migrated.light && migrated.hoverSize==100,"legacy dot size");
+                    Check(migrated.releaseOn && migrated.pickOn &&
+                        migrated.penOn,"default effects when upgrading");
+                    Check(migrated.typingThreshold==3 && migrated.typingDelay==900,"legacy typing settings");
+                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {linkChoice=3,hoverSize=125}));
+                    Check(prefs.Load().hoverSize==125,"keep custom scale");
+                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {hoverSize=160,selectionOn=false,wakeOn=false,duration=730,typingIn=230,typingOut=510,typingDelay=1250}));
+                    var upgraded=prefs.Load();
+                    Check(upgraded.typingStartDelay==0 && upgraded.typingDelay==1250 && upgraded.duration==730 &&
+                        upgraded.sleepOn && upgraded.sleepDelay==5,"keep saved pause without treating morph speeds as delays");
+                    Check(upgraded.hoverSize==160 && !upgraded.wakeOn && !prefs.json.Serialize(upgraded).Contains("selectionOn"),
+                        "preserve scale and reaction preferences after upgrade");
+                    prefs.Save(new Settings {hoverSize=160});
+                    Check(prefs.Load().hoverSize==160,"keep scale set after upgrade");
+                    string hash=new string('a',64);
+                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {size=11,bindings=new {aeDirectSelect=hash,prMove=hash,aeRotateTopLeftCorner=hash,prSlip=hash}}));
+                    var legacyBindings=prefs.Load();
+                    Check(legacyBindings.size==11 && legacyBindings.bindings.Count==2 && legacyBindings.bindings["aeRotate"]==hash &&
+                        legacyBindings.bindings["prSlip"]==hash,"migrate merged bindings and retire plain selection");
+                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {size=12,bindings=new {aeFutureTool=hash,prSlip=hash}}));
+                    var future=prefs.Load();
+                    Check(future.size==12 && future.bindings.Count==1 && future.bindings["prSlip"]==hash,"unknown tool keeps other settings");
+                    prefs.Save(new Settings {size=13}.Bind("aePen",hash).Bind("prRazor",hash).Bind("prSlip",hash));
+                    var loaded=prefs.Load();
+                    Check(loaded.size==13 && loaded.bindings.Count==2 && loaded.bindings["prSlip"]==hash &&
+                        loaded.bindings["aePen"]==hash,"save and load settings and per-app bindings");
+                    var start=new Startup(testKey,Application.ExecutablePath);
+                    Check(!start.Active && start.command=="\""+Application.ExecutablePath+"\" --startup","quoted command");
+                    start.Active=true;
+                    Check(start.Active,"isolated registration");
+                    start.Active=false;
+                    Check(!start.Active,"isolated removal");
+                    log.WriteLine("OK validation, profile roundtrip, isolated Run value");
+                    StudioTest(prefs,start,log);
+                    log.WriteLine("PASS");
+                    return 0;
+                }
+                catch (Exception ex) { log.WriteLine(ex); return 1; }
+                finally { Registry.CurrentUser.DeleteSubKey(testKey,false); }
+            }
+        }
+    }
+}

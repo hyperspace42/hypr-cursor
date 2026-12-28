@@ -1,0 +1,769 @@
+using System;
+
+namespace Hypr
+{
+    internal sealed class Vec
+    {
+        public double x, y;
+        public Vec(double x = 0, double y = 0) { this.x = x; this.y = y; }
+    }
+
+    internal sealed class Springs
+    {
+        public double press, pop, pressure, xx, xy, yy;
+        public double pullX,pullY,brakeX,brakeY,recoil;
+    }
+
+    internal sealed class Pose
+    {
+        public double diameter, bar, ink, angle, axis, cross, grip, scrollX, scrollY, reverse;
+        public double flow, typing, tail, gap, blend, reaction, heading;
+        public double background,wheelTurn,wheelSide;
+        public Pose Clone() { return (Pose)MemberwiseClone(); }
+    }
+
+    internal sealed class Body
+    {
+        public Pose value = new Pose { diameter = 6, tail = 1, gap = 3 };
+        public Pose goal = new Pose(), velocity = new Pose();
+        public int text, typing;
+        public string effect = "", nextEffect = "";
+        public string toolFrom;
+        public double toolProgress = 1;
+        // Retarget from the visible blend when shortcuts interrupt a transition.
+        internal const int MaxSources = 16;
+        internal readonly string[] sources = new string[MaxSources];
+        internal readonly double[] weights = new double[MaxSources];
+        internal readonly double[] offsets = new double[MaxSources];
+        internal readonly double[] angles = new double[MaxSources];
+        internal int count;
+        internal double mix
+        {
+            get { return Ease(toolProgress); }
+        }
+        static double Ease(double t) { return t*t*(3-2*t); }
+        internal double elasticity=.45;
+        // Geometry can lead and settle past its destination. Visibility and colours never overshoot.
+        internal double lead
+        {
+            get
+            {
+                double t=toolProgress;
+                double rise=Ease(Math.Min(1,t/.69)),settle=Ease(Math.Max(0,(t-.69)/.31));
+                return rise*(1+.12*Math.Sqrt(elasticity)*(1-settle))-mix;
+            }
+        }
+        internal double Offset(int i,double delta)
+        {
+            return offsets[i]*(1-mix-delta)-weights[i]*delta;
+        }
+        internal void Retarget()
+        {
+            double share=mix, turn=Renderer.ToolAngle(this,effect), total=0;
+            double delta=lead,offset=delta;
+            int n=0;
+            for (int i=0;i<count;i++)
+            {
+                double weight=weights[i]*(1-mix),shift=Offset(i,delta);
+                if(sources[i]==effect && angles[i]==turn){weight+=share;shift+=offset;share=offset=0;}
+                if(weight<.00001)continue;
+                offsets[n]=shift;
+                sources[n]=sources[i];angles[n]=angles[i];weights[n++]=weight;total+=weight;
+            }
+            // Keep the paint order and the direction of each partially rotated stroke.
+            if(share>0)
+            {
+                int slot=n;
+                if(n==MaxSources)
+                {
+                    slot=0;
+                    for(int i=1;i<n;i++)if(weights[i]<weights[slot])slot=i;
+                    if(weights[slot]>=share)slot=-1;
+                    else
+                    {
+                        total-=weights[slot];
+                        // Evict the weakest source without changing the order of the surviving strokes.
+                        for(;slot<n-1;slot++)
+                        {
+                            sources[slot]=sources[slot+1]; angles[slot]=angles[slot+1];
+                            weights[slot]=weights[slot+1]; offsets[slot]=offsets[slot+1];
+                        }
+                    }
+                }
+                else n++;
+                if(slot>=0){sources[slot]=effect;angles[slot]=turn;weights[slot]=share;offsets[slot]=offset;total+=share;}
+            }
+            for(int i=0;i<n;i++) weights[i]/=total;
+            count=n;toolFrom=effect;
+            effect=nextEffect; toolProgress=0; replay=false;
+        }
+        public double started, fold, foldPeak;
+        public bool replay;
+    }
+
+    internal sealed class Motion
+    {
+        public Body b = new Body();
+        public Springs springValues = new Springs();
+        public readonly Vec point = new Vec();
+        public readonly Vec[] trail = { new Vec(), new Vec(), new Vec() };
+        internal double rush, idleMs, wakeAt=-1e9, wakeX, wakeY;
+        internal double relaxed, faded, deep;
+        internal bool ambientOnly;
+        internal readonly BrowserMotion web=new BrowserMotion();
+        internal readonly ActionMotion actions=new ActionMotion();
+        internal double ringAt=-1e9, ringSize, ringPower, ringSweep;
+        internal double zoomOrbit,zoomRim;
+        internal double zoomExit;
+        internal const double ZoomHold=210,ZoomRise=160;
+        internal static bool Zoom(string kind)
+        {
+            return kind=="prZoomIn" || kind=="prZoomOut" || kind=="aeZoomIn" || kind=="aeZoomOut";
+        }
+        internal double undoUntil;
+        internal double dragX,dragY;
+        internal double recoilX,recoilY;
+        internal int picked=-1;
+        internal double pickAt=-1e9;
+        internal bool longLink;
+        static readonly double[] weights = { .41, .33, .26 };
+        readonly Vec[] momentum = { new Vec(), new Vec(), new Vec() };
+        Springs speed = new Springs();
+        double filteredX, filteredY, gain;
+        double pressX,pressY;
+        bool placed, dragging, held, wheelCatch, first = true;
+
+        static double Clamp(double x, double min = 0, double max = 1) { return Math.Min(max, Math.Max(min, x)); }
+        static double Smooth(double x) { return x * x * (3 - 2 * x); }
+        static double Length(double x, double y) { return Math.Sqrt(x * x + y * y); }
+        static double NearAxis(double target, double current)
+        {
+            return target + Math.Floor((current - target) / Math.PI + .5) * Math.PI;
+        }
+
+        internal void Place(double x, double y)
+        {
+            point.x = filteredX = x;
+            point.y = filteredY = y;
+            foreach (Vec p in trail) { p.x = x; p.y = y; }
+            foreach (Vec v in momentum) v.x=v.y=0;
+            gain = 0;
+            dragging=held=wheelCatch=false;
+            speed.brakeX=speed.brakeY=springValues.brakeX=springValues.brakeY=0;
+            dragX=dragY=0;
+            speed.pullX=speed.pullY=springValues.pullX=springValues.pullY=0;
+            speed.recoil=springValues.recoil=0;
+            placed = true;
+        }
+
+        public void Reset(double x, double y)
+        {
+            Place(x, y);
+            undoUntil = 0;
+            rush = idleMs = relaxed = faded = deep = 0;
+            wakeAt = ringAt = -1e9; zoomOrbit=0; longLink = false;
+            pickAt=-1e9; picked=-1;
+            web.Reset();
+            actions.Reset();
+            speed = new Springs();
+            springValues = new Springs();
+            b = new Body();
+            first = true;
+        }
+
+        public void Press()
+        {
+            speed.press = 32; speed.pop = 0; ringAt=-1e9;
+            springValues.recoil=speed.recoil=0;
+            wheelCatch=b.value.scrollX!=0 || b.value.scrollY!=0;
+            if(!wheelCatch)return;
+            // A press redirects an expanding wheel stroke into the click, preserving its size.
+            b.velocity.scrollX=-4*b.value.scrollX;
+            b.velocity.scrollY=-4*b.value.scrollY;
+            speed.pressure=Math.Min(0,speed.pressure);
+        }
+        public void Release(Settings s)
+        {
+            double bounce=Math.Pow(Clamp(s.spring/100),.55);
+            if (s.releaseOn && (dragX!=0 || dragY!=0))
+            {
+                double energy=Clamp((springValues.xx+springValues.yy)/.17);
+                double snap=5+(7+2*energy)*bounce;
+                speed.pullX=-dragX*snap; speed.pullY=-dragY*snap;
+                speed.pop=(4+2*energy)*bounce;
+                // A flick recovers on its last axis, a slow drop on the axis of the drag.
+                double xx=dragX*(1-energy)+(springValues.xx-springValues.yy)/.17*energy;
+                double xy=dragY*(1-energy)+2*springValues.xy/.17*energy;
+                double ratio=Math.Min(1,s.dotDeform*.01)/Math.Max(1,Length(xx,xy));
+                recoilX=xx*ratio;recoilY=xy*ratio;
+                speed.recoil=(3+4*bounce)*(1+.25*energy);
+            }
+            else speed.pop=20*bounce;
+        }
+        public void Wheel(double magnitude,bool zoom)
+        {
+            double impulse=Math.Min(16,Math.Abs(magnitude)*.17);
+            speed.pressure=Clamp(speed.pressure+impulse*(zoom?1.6:1),0,zoom?32:26);
+        }
+        public void Replay() { b.replay = true; }
+        internal void Wake(double dx, double dy, double now)
+        {
+            double length = Length(dx,dy);
+            if (length == 0) return;
+            wakeAt = now; wakeX = dx/length; wakeY = dy/length;
+        }
+
+        // Exact damped spring over one frame. Changing the goal preserves velocity.
+        internal struct Spring
+        {
+            readonly double xx, xv, vx, vv;
+            public readonly double phase;
+
+            public Spring(double dt, double rate, double damping)
+            {
+                phase = dt * rate;
+                double decay = rate * damping, w = rate * Math.Sqrt(1 - damping * damping);
+                double a = Math.Exp(-decay * dt), sin = w < .0001 ? dt : Math.Sin(w * dt) / w;
+                double cos = Math.Cos(w * dt);
+                xx = a * (cos + decay * sin);
+                xv = a * sin;
+                vx = -xv * rate * rate;
+                vv = a * (cos - decay * sin);
+            }
+
+            public bool Step(ref double x, ref double v, double goal, bool stopAtZero = true)
+            {
+                double old = x, delta = old - goal;
+                if (phase == 0 || (Math.Abs(delta) < .0008 && Math.Abs(v) < .012))
+                {
+                    x = goal; v = 0;
+                    return false;
+                }
+                x = goal + delta * xx + v * xv;
+                v = delta * vx + v * vv;
+                if (stopAtZero && goal == 0 && old * x <= 0) x = v = 0;
+                return true;
+            }
+        }
+
+        internal static bool Adobe(string kind)
+        {
+            return kind != null && kind.Length > 2 && ((kind[0] == 'a' && kind[1] == 'e') || (kind[0] == 'p' && kind[1] == 'r'));
+        }
+        internal static bool AdobeText(string kind)
+        {
+            return kind=="aeTextEdit" || kind=="prTextEdit" || kind=="aeVerticalText" || kind=="prVerticalText" ||
+                kind=="aeHorizontalText" || kind=="prHorizontalText" || kind=="aeVerticalTextBox" || kind=="prVerticalTextBox";
+        }
+
+        void Aim(Settings s, string kind, double angle, double sx, double sy)
+        {
+            Pose g = b.goal, v = b.value;
+            double d = s.size, group = d <= 6 ? d : 6 * Math.Pow(d / 6, .4);
+            bool pair = kind == "resize" || kind == "slider";
+            bool cluster = kind == "move" || kind == "hold";
+            bool wheel = kind == "scrollX" || kind == "scrollY";
+            bool caret = kind == "text";
+            bool effect = kind == "sleep" || kind == "copy" || kind == "paste" || kind == "middle" || kind == "pan" || kind == "right"
+                || kind == "busy" || kind == "working" || kind == "longPress" || Adobe(kind);
+            bool hand = kind == "grab" || kind == "grabbing";
+            effect |= hand;
+            b.nextEffect = hand ? "aeHand" : kind == "working" ? "busy" : effect ? kind : "";
+            g.background = kind == "working" ? 1 : 0;
+            g.reaction = effect ? 1 : 0;
+            g.gap = s.gap;
+            g.tail = kind == "dot" || kind == "link" ? 1 : 0;
+            g.flow = kind == "flow" ? 1 : 0;
+            g.ink = kind == "link" || kind == "longPress" && longLink ? 1 : 0;
+            g.typing = kind == "typing" ? 1 : 0;
+            g.diameter = g.ink > 0 ? d * s.hoverSize / 100 : caret ? 5 * Math.Sqrt(d / 6) :
+                pair || cluster ? group : d;
+            g.bar = caret ? 6.8 * Math.Sqrt(d / 6) : 0;
+            g.angle = pair ? angle : 0;
+            if (pair && v.axis > 0) g.angle = NearAxis(g.angle, v.angle);
+            g.axis = pair ? (group + s.gap) / 2 : 0;
+            g.cross = cluster ? (group + s.gap * .36) / Math.Sqrt(2) * (kind=="hold"?1.12:1) : 0;
+            g.grip = kind == "hold" || kind == "grabbing" ? 1 : 0;
+            g.scrollX = wheel ? sx : 0;
+            g.scrollY = wheel ? sy : 0;
+            double heading = pair ? g.angle : kind == "scrollY" || caret || kind == "paste" ?
+                Math.PI / 2 : kind == "flow" ? -Math.PI / 4 : 0;
+            g.heading = NearAxis(heading, v.heading);
+            if (wheel && v.axis != 0) g.angle = v.angle;
+        }
+
+        static string Geometry(Pose p)
+        {
+            if (p.reaction > 0) return "reaction";
+            if (p.bar > 0) return "text";
+            if (p.typing > 0) return "typing";
+            if (p.scrollX != 0 || p.scrollY != 0) return "wheel";
+            if (p.cross > 0) return "cluster";
+            if (p.axis > 0) return "pair";
+            return p.flow > 0 ? "flow" : "";
+        }
+
+        // Only incompatible shapes fold through the dot. A partial shape takes less time.
+        bool Fold(double d, Spring step,double dt)
+        {
+            Pose p = b.value, u = b.velocity;
+            double unit = Math.Sqrt(d / 6);
+            if (b.fold == 0)
+            {
+                double amount = Math.Max(p.typing, Math.Max(p.reaction, p.flow));
+                amount = Math.Max(amount, Math.Max(p.bar / (6.8 * unit), Length(p.scrollX, p.scrollY)));
+                amount = Math.Max(amount, 2 * p.axis / (p.diameter + p.gap));
+                amount = Math.Max(amount, Math.Sqrt(2) * p.cross / (p.diameter + p.gap * .36));
+                if(p.tail>0)amount=Math.Max(amount,p.tail*Clamp(Length(trail[2].x-point.x,trail[2].y-point.y)/d));
+                b.foldPeak=Math.Max(p.blend,Clamp(amount));
+                b.fold = amount < .075 ? .96 : 1 - Math.Sqrt(Clamp(amount));
+            }
+            // Authored paths already ease in and out. A second easing squeezed them into a few frames.
+            bool tool=p.reaction>0 && p.typing==0 && Adobe(b.effect);
+            double next=tool?Clamp(1-Clamp(p.reaction)+dt/.21):Clamp(b.fold + step.phase / 1.72);
+            double k=tool?(1-next)/p.reaction:(1-Smooth(next))/(1-Smooth(b.fold));
+            p.bar *= k; p.axis *= k; p.cross *= k; p.grip *= k;
+            p.scrollX *= k; p.scrollY *= k; p.flow *= k; p.typing *= k; p.reaction *= k; p.tail *= k;
+            // If interrupted mid-fold, resume from its inward velocity, not a dead stop.
+            double pace=next>=1?0:Math.Max(-.6*step.phase,(k-1)/k)/dt;
+            u.bar=p.bar*pace; u.axis=p.axis*pace; u.cross=p.cross*pace; u.grip=p.grip*pace;
+            u.scrollX=p.scrollX*pace; u.scrollY=p.scrollY*pace; u.flow=p.flow*pace;
+            u.typing=p.typing*pace; u.reaction=p.reaction*pace; u.tail=p.tail*pace;
+            if (next >= 1)
+            {
+                p.angle = u.angle = b.fold = 0;
+                return false;
+            }
+            step.Step(ref p.diameter, ref u.diameter, Math.Max(d, 7.15 * unit));
+            step.Step(ref p.heading, ref u.heading, b.goal.heading);
+            p.blend = b.foldPeak - (b.foldPeak - p.blend) * k;
+            u.blend = 0;
+            b.fold = next;
+            return true;
+        }
+
+        void OrientWheel()
+        {
+            Pose p=b.value;
+            if((p.bar<=0 && p.axis<=0 && b.effect!="copy") || (p.scrollX==0 && p.scrollY==0))
+            {
+                p.wheelSide=p.wheelTurn=0;
+                return;
+            }
+            // Keep the same end of the stroke through a perpendicular crossing.
+            double delta=Math.Atan2(p.scrollY,p.scrollX)-(p.bar>0?Math.PI/2:p.angle);
+            p.wheelTurn=p.wheelSide==0 && Math.Abs(delta)<=Math.PI/2 ? delta : NearAxis(delta,p.wheelTurn);
+            p.wheelSide=Math.Cos(delta-p.wheelTurn)<0?-1:1;
+        }
+
+        bool StepBody(Settings s, double now, double dt, Spring step, Spring wheel)
+        {
+            Pose p = b.value, u = b.velocity, g = b.goal;
+            string from = Geometry(p), to = Geometry(g);
+            double toolDt=now<undoUntil && (b.effect.StartsWith("ae",StringComparison.Ordinal) ||
+                b.nextEffect.StartsWith("ae",StringComparison.Ordinal)) ? dt*1.2 : dt;
+            bool soft = step.phase == 0;
+            bool zooming=Zoom(b.nextEffect);
+            if (soft || p.reaction <= 0) { b.toolFrom = null; b.toolProgress = 1; b.count=0; }
+            else if (p.typing==0 && b.effect != b.nextEffect && Adobe(b.effect) && Adobe(b.nextEffect))
+                b.Retarget();
+            // Let the arc clear the next tool's strokes before unfolding them.
+            if (b.toolFrom != null && !(zoomOrbit>0 && zoomExit<.56 && !zooming && Zoom(b.toolFrom)))
+            {
+                double seconds=Renderer.ToolSeconds(b.toolFrom,b.effect,s.duration);
+                b.toolProgress = Math.Min(1, b.toolProgress + toolDt/seconds);
+                if (b.toolProgress == 1) { b.toolFrom = null; b.count=0; }
+            }
+            bool switched = (from == "text" && b.text != s.textChoice) ||
+                (from == "typing" && b.typing != s.typingChoice) ||
+                (from == "reaction" && (b.effect != b.nextEffect || b.replay));
+            // Hover changes colour independently of shape transitions and spring damping.
+            double fade = dt / .17;
+            p.ink = soft ? g.ink : p.ink + Clamp(g.ink - p.ink, -fade, fade);
+            if(!soft && p.reaction<=0 && p.typing<=0 && p.tail>0 && (g.reaction>0 || g.typing>0))
+            {
+                // Retract an existing trail before the first separate strokes replace it.
+                double length=Length(trail[2].x-point.x,trail[2].y-point.y);
+                u.tail=0;
+                p.tail=Clamp(p.tail-dt/(zooming ? .022 : Math.Min(.12,.055+.002*length)));
+                if(length*Smooth(p.tail)>.15)return true;
+                p.tail=0;
+            }
+            if (!soft && (b.nextEffect == "middle" || b.nextEffect == "pan" ||
+                (to == "wheel" && from == "reaction" && (b.effect == "pan" || b.effect == "middle"))))
+            {
+                bool closing = from != "" && (from != to || switched);
+                step = new Spring(dt, closing ? (b.effect=="pan" || b.effect=="middle" ? 26 : 17) : 46, .71);
+            }
+            bool sourcePair = from == "pair" || (from == "reaction" && b.effect == "copy");
+            bool targetPair = to == "pair" || (to == "reaction" && b.nextEffect == "copy");
+            bool sweep = (sourcePair || (from == "text" && p.typing == 0)) && to == "wheel" ||
+                from == "wheel" && (targetPair || (to == "text" && p.axis == 0));
+            bool writing = (from == "text" || from == "typing") && (to == "text" || to == "typing") &&
+                (from != to || (p.typing != 0 && p.bar != 0)) && p.scrollX == 0 && p.scrollY == 0 && !switched;
+            bool toolWriting=!soft && b.count==0 && (from=="reaction" && AdobeText(b.effect) &&
+                (to=="typing" || (p.typing>0 && b.effect==b.nextEffect)) || from=="typing" && AdobeText(b.nextEffect));
+            if(toolWriting)
+            {
+                if(from=="typing"){b.effect=b.nextEffect;b.started=now;}
+                writing=true;
+            }
+            if (writing) { b.text = s.textChoice; b.typing = s.typingChoice; }
+            if (sweep && targetPair)
+            {
+                if (to == "reaction" && b.effect != "copy") { b.effect = "copy"; b.started = now; }
+                if (p.axis == 0) p.angle = g.angle;
+            }
+            if (!soft && from != "" && to != "" && !sweep && !writing && (from != to || switched) &&
+                Fold(s.size,zooming?new Spring(dt,60,.8):step,Zoom(b.effect)?dt*1.8:toolDt))
+                return true;
+
+            b.fold = 0;
+            if (soft || Geometry(p) == "")
+            {
+                b.toolFrom = null; b.toolProgress = 1; b.count=0;
+                b.text = s.textChoice; b.typing = s.typingChoice;
+                if (b.effect != b.nextEffect || b.replay) b.started = now;
+                b.replay = false;
+                if (b.nextEffect=="busy" && b.effect!="busy") { p.background=g.background; u.background=0; }
+                b.effect = b.nextEffect;
+                p.angle = g.angle; u.angle = 0;
+            }
+            double rate = 6800 / s.duration;
+            bool typing = g.typing>0 || p.typing>0 && (writing || to=="");
+            Spring pen = !soft && typing ? new Spring(dt,5100/s.duration,.86) : step;
+            if(from!="wheel" || g.tail==0)wheelCatch=false;
+            Spring settle = !soft && from == "wheel" && g.tail != 0 ?
+                new Spring(dt, wheelCatch?29:Clamp(rate * 1.45, 14, 22) + 8*gain, wheelCatch?.85:.81) : wheel;
+            bool active = pen.Step(ref p.diameter, ref u.diameter, g.diameter);
+            active |= wheel.Step(ref p.background, ref u.background, g.background);
+            active |= pen.Step(ref p.bar, ref u.bar, g.bar);
+            active |= p.ink != g.ink;
+            active |= pen.Step(ref p.angle, ref u.angle, g.angle, false);
+            active |= pen.Step(ref p.axis, ref u.axis, g.axis);
+            active |= pen.Step(ref p.cross, ref u.cross, g.cross);
+            active |= pen.Step(ref p.grip, ref u.grip, g.grip);
+            Spring scroll = !sweep && p.bar == 0 && p.axis == 0 ? settle : pen;
+            if(!soft && to=="wheel" && !sweep && p.bar==0 && p.axis==0)
+                scroll=new Spring(dt,Clamp(rate*1.65,14,26),Math.Max(.64,1-.56*Math.Sqrt(b.elasticity)));
+            // Reverse the dye and the taper in place, keeping a continuous wheel stroke.
+            if(!soft && from=="wheel" && to=="wheel" &&
+               ((p.scrollX==0 && g.scrollX==0 && p.scrollY*g.scrollY<-.02) ||
+                (p.scrollY==0 && g.scrollY==0 && p.scrollX*g.scrollX<-.02)))
+            {
+                p.scrollX=-p.scrollX;p.scrollY=-p.scrollY;
+                u.scrollX=-u.scrollX;u.scrollY=-u.scrollY;
+                p.reverse=1-p.reverse;u.reverse=-u.reverse;
+            }
+            active |= wheel.Step(ref p.reverse,ref u.reverse,0);
+            active |= scroll.Step(ref p.scrollX, ref u.scrollX, g.scrollX);
+            active |= scroll.Step(ref p.scrollY, ref u.scrollY, g.scrollY);
+            active |= pen.Step(ref p.flow, ref u.flow, g.flow);
+            active |= pen.Step(ref p.typing, ref u.typing, g.typing);
+            active |= wheel.Step(ref p.tail, ref u.tail, g.tail);
+            active |= pen.Step(ref p.gap, ref u.gap, g.gap);
+            active |= pen.Step(ref p.blend, ref u.blend, g.blend);
+            if (!soft && !toolWriting && Adobe(b.effect))
+            {
+                // Stroke trajectories already contain acceleration, recoil and settling.
+                double travel=Zoom(b.effect) ? dt/(zooming ? ZoomRise*.001 : .165)
+                    : toolDt/(g.reaction==0?Clamp(s.duration*.00063,.26,.59):Clamp(s.duration*.00079,.28,.74));
+                // The Windows grab cursor also uses aeHand.
+                if(!Zoom(b.effect) && b.effect!="aeHand")travel*=1.22;
+                p.reaction=Clamp(p.reaction+Clamp(g.reaction-p.reaction,-travel,travel));
+                u.reaction=0; active|=p.reaction!=g.reaction;
+            }
+            else active |= pen.Step(ref p.reaction, ref u.reaction, g.reaction);
+            active |= pen.Step(ref p.heading, ref u.heading, g.heading);
+            if (g.tail != 0 && (p.reaction > 0 || p.typing > 0)) p.tail = u.tail = 0;
+            return active || b.toolFrom != null;
+        }
+
+        // Each section remembers a different part of a turn. Limiting the vector, rather
+        // than normalizing it at rest, lets the tail unroll and reverse without a flip.
+        void Follow(double length,double lag,double dt,double vx,double vy)
+        {
+            Vec leader = point;
+            for (int i = 0; i < trail.Length; i++)
+            {
+                Vec dot=trail[i],v=momentum[i];
+                if(length==0)v.x=v.y=0;
+                else
+                {
+                    double response=1-Math.Exp(-dt/(lag*(i==0?.38:i==1?.95:1.88)));
+                    v.x+=(vx-v.x)*response;
+                    v.y+=(vy-v.y)*response;
+                }
+                double reach=weights[i]*length/Math.Max(220,Length(v.x,v.y));
+                dot.x=leader.x-v.x*reach;
+                dot.y=leader.y-v.y*reach;
+                leader = dot;
+            }
+        }
+
+        // Positions are absolute DIPs, now is in milliseconds and dt is in seconds.
+        public bool Tick(Settings s, string kind, double x, double y, bool down,
+                         double angle, double sx, double sy, double now, double dt)
+        {
+            if (!placed) Place(x, y);
+            if (first)
+            {
+                b.value.diameter = s.size; b.value.gap = s.gap;
+                first = false;
+            }
+            dt = Clamp(dt, .001, .064);
+            double vx=(x-point.x)/dt,vy=(y-point.y)/dt;
+            point.x = x; point.y = y;
+            if(down && !held){pressX=x;pressY=y;}
+            held=down;
+            dragging=down && (dragging || Length(x-pressX,y-pressY)>4);
+            if (!s.context || !s.enabled) kind = "dot";
+            bool zoom=Zoom(kind);
+            if (zoomOrbit>0 && (zoom || zoomExit<1))
+            {
+                // A new detent during the exit reopens the same arc instead of flashing a second ring.
+                zoomExit=zoom ? (zoomExit>=1 ? 0 : Math.Max(0,zoomExit-dt/.13)) : Clamp((now-ringAt)/Renderer.ZoomExit);
+                if (zoomExit<=0 || s.reduced || !s.context || !s.enabled || kind=="aeNoZoom" || (!s.aeOn && !s.prOn))
+                {
+                    ringAt=-1e9;zoomOrbit=0;
+                }
+            }
+            if (!zoom && kind!="aeNoZoom" && !s.reduced && s.context && s.enabled &&
+                b.effect==b.nextEffect && Zoom(b.effect) && (b.effect[0]=='a'?s.aeOn:s.prOn) && b.value.reaction>0)
+                Renderer.ReleaseZoom(this,s,now);
+            if (b.effect=="longPress" && kind!="longPress")
+            {
+                // A released ring completes independently of the shape under the pointer.
+                double remaining=ringPower*(1-Smooth(Clamp((now-ringAt)/440)));
+                if (b.value.reaction>0 && b.value.reaction>=remaining)
+                {
+                    ringAt=now;
+                    zoomOrbit=0;
+                    ringSize=b.value.diameter*.5;
+                    ringPower=Clamp(b.value.reaction);
+                    ringSweep=ringPower*Smooth(Clamp((now-b.started)/680));
+                }
+                b.effect="";
+                b.value.reaction=b.velocity.reaction=b.fold=0;
+            }
+            if (s.reduced || !s.context || !s.enabled || (!s.longPressOn && zoomOrbit==0)) ringAt=-1e9;
+            Aim(s, kind, angle, sx, sy);
+            bool soft = s.reduced || !s.enabled;
+            double bounce = Clamp(s.spring / 100), inertia = soft ? 0 : Clamp(s.stretch / 100);
+            double tempo=s.feel=="soft"?1.32:s.feel=="precise"?.67:1;
+            double dot=s.dotDeform*.01;
+            b.elasticity=bounce;
+            double dx = x - filteredX, dy = y - filteredY, distance = Length(dx, dy);
+            double amount = soft || distance < .06 ? 1 : 1 - Math.Exp(-dt / (.023*tempo));
+            filteredX += amount * dx; filteredY += amount * dy;
+            double pixelsPerSecond = distance * amount / dt;
+            double goal = inertia > 0 ? Clamp(dot*Smooth(Clamp((pixelsPerSecond - (tempo<1?210:125)) / 520))) : 0;
+            double prior=gain;
+            gain += (goal - gain) * (1 - Math.Exp(-dt / (tempo*(goal > gain ? .055 : .042))));
+            if (inertia==0 || dot==0 || (goal == 0 && gain < .002)) gain = 0;
+            Follow(s.trailSize*gain,(.008+.033*inertia)*tempo,dt,vx,vy);
+            bool moving=false;
+            if (soft || !s.context || !s.sleepOn || !s.wakeOn) wakeAt = -1e9;
+            double idle = !soft && s.context && s.sleepOn && s.idleOn ? idleMs : 0;
+            double delay = 1000*s.sleepDelay;
+            bool halo=IdleStage(ref relaxed, idle, .32*delay, .132*delay, dt, soft);
+            halo |= IdleStage(ref faded, idle, delay+5000, 2000, dt, soft);
+            bool ambient=IdleStage(ref deep, idle, delay+13000, 2000, dt, soft);
+            ambient |= halo && s.diskOn && s.backing>0 || !soft && b.nextEffect=="sleep";
+            moving |= now-wakeAt < 600 || (zoomOrbit>0 ? zoomExit<1 : now-ringAt < 440) || rush > 0;
+            moving |= amount < 1 || gain > 0 || (!soft && (kind == "typing" ||
+                (b.nextEffect != "" && b.nextEffect!="sleep" && (b.nextEffect=="longPress" ? now-b.started < 760 :
+                    (!Adobe(b.nextEffect) && b.nextEffect != "pan") || now - b.started < 430))));
+
+            double force = soft ? 0 : .17 * Smooth(Clamp((pixelsPerSecond - 65) / 725));
+            double k = force / Math.Max(.001, distance * distance);
+            double damping = 1 - .69 * Math.Pow(bounce, .55);
+            double elapsed = soft ? 0 : dt;
+            Spring step = new Spring(elapsed, 6800 / s.duration, damping);
+            Spring impact = new Spring(elapsed, 34/tempo, Math.Max(.54, damping));
+            Spring elastic = new Spring(elapsed, 39/tempo, 1 - (tempo==1?.42:.23)*Math.Sqrt(bounce));
+            Spring wheel = new Spring(elapsed, Clamp(8500 / s.duration, 11, 24), Math.Max(.48, damping));
+            Springs v = springValues;
+            if(dragging && b.goal.tail!=0)v.press=speed.press=v.pop=speed.pop=0;
+            if(soft || down || dot==0 || inertia==0 || s.trailSize==0)
+                v.brakeX=v.brakeY=speed.brakeX=speed.brakeY=0;
+            else
+            {
+                double brake=(.1+.23*bounce)*Math.Max(0,(prior+gain)*.5-goal)*(tempo<1?.28:tempo>1?.75:1);
+                double axis=brake/Math.Max(.04,distance*distance);
+                moving |= elastic.Step(ref v.brakeX,ref speed.brakeX,(dy*dy-dx*dx)*axis,false);
+                moving |= elastic.Step(ref v.brakeY,ref speed.brakeY,-2*dx*dy*axis,false);
+            }
+            moving |= impact.Step(ref v.press, ref speed.press, down && !(dragging && b.goal.tail!=0) ? 1 : 0, false);
+            moving |= wheel.Step(ref v.pop, ref speed.pop, 0, false);
+            var pressure=zoom?new Spring(elapsed,30,.8):wheel;
+            moving |= pressure.Step(ref v.pressure, ref speed.pressure, 0, false);
+            moving |= elastic.Step(ref v.xx, ref speed.xx, dx * dx * k, false);
+            moving |= elastic.Step(ref v.xy, ref speed.xy, dx * dy * k, false);
+            moving |= elastic.Step(ref v.yy, ref speed.yy, dy * dy * k, false);
+            if(!soft && s.releaseOn)
+            {
+                var tension=new Spring(dt,down?34:26,down?.79:1-.48*Math.Sqrt(bounce));
+                moving |= tension.Step(ref v.pullX,ref speed.pullX,.115*dragX,false);
+                moving |= tension.Step(ref v.pullY,ref speed.pullY,.115*dragY,false);
+                if(down || b.goal.tail==0)v.recoil=speed.recoil=0;
+                else if(v.recoil!=0 || speed.recoil!=0)
+                    moving |= new Spring(dt,27, .73-.35*Math.Sqrt(bounce)).Step(ref v.recoil,ref speed.recoil,0,false);
+            }
+            else v.pullX=v.pullY=speed.pullX=speed.pullY=v.recoil=speed.recoil=0;
+            moving |= StepBody(s, now, dt, step, wheel);
+            OrientWheel();
+            ambientOnly=ambient && !moving;
+            return moving || ambient;
+        }
+
+        static bool IdleStage(ref double value,double ms,double start,double duration,double dt,bool reduced)
+        {
+            double goal=Smooth(Clamp((ms-start)/duration)), previous=value;
+            value=reduced ? 0 : Math.Max(goal,value-dt*5);
+            return value!=previous;
+        }
+
+        public static void SelfTest()
+        {
+            var s = new Settings { enabled = true, context = true, reduced = false, size = 8, gap = 3,
+                hoverSize = 160, stretch = 55, trailSize = 15, duration = 560, spring = 45 };
+            var model = new Motion();
+            model.Reset(-400, 30);
+            double x = -400, now = 0, angle = -Math.PI / 4;
+            bool moving = false;
+            Action<string, int, double> run = (kind, frames, dx) =>
+            {
+                for (int i = 0; i < frames; i++)
+                {
+                    x += dx; now += 1000.0 / 120;
+                    moving = model.Tick(s, kind, x, 30, false, angle, 0, 1, now, 1.0 / 120);
+                }
+            };
+            run("dot", 30, .75);
+            if (model.trail[2].x != x) throw new InvalidOperationException("Trail during precision motion");
+            run("dot", 60, 6.25);
+            if (model.point.x != x || !(Math.Abs(x - model.trail[2].x - 15) < .1))
+                throw new InvalidOperationException("Incorrect hotspot or trail length");
+            s.profile=1;
+            run("prSlipNA",1,6.25); run("middle",1,6.25);
+            if(model.b.value.tail<.5 || model.b.value.reaction!=0)
+                throw new InvalidOperationException("Interrupted tool cut off a moving trail");
+            s.profile=0;
+            run("resize", 180, 0);
+            angle = Math.PI / 2;
+            run("resize", 1, 0);
+            if (Math.Abs(model.b.value.angle - model.b.goal.angle) > Math.PI / 2)
+                throw new InvalidOperationException("Long rotation on resize");
+            run("scrollY", 24, 0); run("text", 20, 0); run("typing", 12, 0);
+            run("paste", 60, 0);
+            double start = model.b.started;
+            model.Replay();
+            run("paste", 60, 0);
+            if (model.b.effect != "paste" || model.b.started <= start)
+                throw new InvalidOperationException("Reaction did not restart");
+            run("sleep", 80, 0);
+            double asleep=model.b.started;
+            run("sleep",240,0);
+            if(model.b.effect!="sleep" || model.b.started!=asleep)
+                throw new InvalidOperationException("Sleep animation restarted mid-cycle");
+            run("dot", 8, 6.25);
+            if (model.b.value.tail != 0) throw new InvalidOperationException("Abrupt trail on wake");
+            run("dot", 240, 0);
+            if (moving || model.b.value.reaction != 0 || model.trail[2].x != x)
+                throw new InvalidOperationException("Motion did not settle");
+            s.duration=200;
+            run("typing",24,0);
+            if (model.b.value.typing<.98) throw new InvalidOperationException("Slow typing entry");
+            s.duration=1100;
+            run("dot",24,0);
+            if (model.b.value.typing<.65) throw new InvalidOperationException("Fast typing return");
+            s.duration=200;
+            run("typing",24,0);
+            run("text",30,0);
+            if (model.b.value.typing!=0 || model.b.value.bar<6) throw new InvalidOperationException("Caret return");
+            s.duration=1100;
+            run("typing",24,0);
+            if (model.b.value.typing>.35 || model.b.value.bar<4 || model.b.fold!=0)
+                throw new InvalidOperationException("Interrupted typing bridge");
+            s.duration=560;
+            run("middle",18,0); run("pan",54,0);
+            if (model.b.effect!="pan" || model.b.value.reaction<.99)
+                throw new InvalidOperationException("Autoscroll marker missing");
+            for (int i=0;i<60;i++)
+            {
+                run(i<30?"scrollY":"pan",1,0);
+                if (model.b.value.reaction>0 && model.b.value.scrollY!=0)
+                    throw new InvalidOperationException("Overlapping autoscroll marker and drop");
+                if (i==29 && model.b.value.scrollY<.25) throw new InvalidOperationException("Autoscroll drop missing");
+            }
+            run("prRazor", 180, 0);
+            run("prRazorNA", 8, 0);
+            foreach (string tool in new[]{"prRazor","prMultiRazor","prRazorNA"})
+            {
+                run(tool, 4, 0);
+                if (model.b.effect != tool || model.b.toolFrom == null || model.b.fold != 0 || model.b.value.reaction != 1)
+                    throw new InvalidOperationException("The blade collapsed during a modifier change");
+            }
+            run("prRazorNA", 60, 0);
+            if (moving || model.b.toolFrom != null) throw new InvalidOperationException("Modifier did not settle");
+            run("grab",180,0); run("grabbing",1,0);
+            if(model.b.effect!="aeHand" || model.b.value.reaction!=1 || model.b.fold!=0)
+                throw new InvalidOperationException("Grab restarted on press");
+            run("aeVerticalText",180,0); run("typing",16,1);
+            if(model.b.value.typing<=0 || Math.Abs(model.b.value.reaction+model.b.value.typing-1)>.01)
+                throw new InvalidOperationException("Adobe typing lost the caret during entry");
+            run("typing",38,0);
+            double visible=model.b.value.typing;
+            run("scrollY",1,0);
+            if(visible<.8 || model.b.value.typing<visible-.04)
+                throw new InvalidOperationException("Scroll cut off typing before the caret finished opening");
+            run("scrollY",150,0); angle=-.02; run("resize",10,0);
+            double turn=model.b.value.wheelTurn;
+            angle=.08; run("resize",14,0);
+            if(Math.Abs(turn-model.b.value.wheelTurn)>.2)
+                throw new InvalidOperationException("Wheel flipped while crossing the resize axis");
+            run("aeVerticalText",180,0);
+            foreach (string tool in AdobeTools.tools.Keys)
+            {
+                run(tool,7,0);
+                double weight=model.b.mix;
+                for(int i=0;i<model.b.count;i++)weight+=(1-model.b.mix)*model.b.weights[i];
+                if (Math.Abs(weight-1)>.00001 || model.b.effect!=tool || model.b.fold!=0 || model.b.value.reaction!=1)
+                    throw new InvalidOperationException("Interrupted transition lost the tool: "+tool);
+            }
+            s.reduced = true;
+            run("link", 1, 100);
+            if (moving || model.b.value.ink != 1 || model.trail[2].x != x)
+                throw new InvalidOperationException("Reduced motion failed");
+            s.reduced=false;
+            foreach(string feel in new[]{"elastic","soft","precise"})
+            {
+                s.feel=feel;
+                run("dot",100,7.5);
+                for(int i=1;i<=4;i++)model.Tick(s,"dot",x,30+7.5*i,false,0,0,0,now+=1000.0/120,1.0/120);
+                Vec a=model.trail[0],end=model.trail[2];
+                if(Math.Abs((end.x-x)*(a.y-60)-(end.y-60)*(a.x-x))<1 || Length(end.x-x,end.y-60)>s.trailSize+.01)
+                    throw new InvalidOperationException("Broken turn: "+feel);
+                for(int i=0;i<5;i++)model.Tick(s,"dot",x,60,false,0,0,0,now+=1000.0/120,1.0/120);
+                if(Math.Abs(model.springValues.brakeX)<.001)throw new InvalidOperationException("No braking: "+feel);
+                model.Press();
+                for(int i=0;i<6;i++)model.Tick(s,"link",x,60-6*i,true,0,0,0,now+=1000.0/120,1.0/120);
+                Springs v=model.springValues;
+                if(v.press!=0 || v.brakeX!=0 || v.brakeY!=0)
+                    throw new InvalidOperationException("Held dot distorted: "+feel);
+                model.dragX=-1;
+                model.Release(s);
+                model.dragX=0;
+                run("dot",5,0);
+                if(v.recoil<.08 || v.recoil>.17)throw new InvalidOperationException("Drag recoil peak: "+feel);
+                run("dot",15,0);
+                if(v.recoil>=0 || v.recoil<-.04)throw new InvalidOperationException("Drag recoil return: "+feel);
+                run("scrollY",120,0);
+                model.Press();
+                run("dot",12,0);
+                if(Math.Abs(model.b.value.scrollY)>.2)throw new InvalidOperationException("Click missed wheel return");
+            }
+        }
+    }
+}

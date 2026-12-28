@@ -1,0 +1,91 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Web.Script.Serialization;
+
+namespace Hypr
+{
+    // A portable style may never change OS integration, activation or local application bindings.
+    internal sealed class Presets
+    {
+        public sealed class Item
+        {
+            public string format,name;
+            public Dictionary<string,object> style;
+        }
+        const string Format="hypr-cursor/1";
+        static readonly string[] Fields=("size trailSize hoverSize gap edge diskSize backing duration spring stretch scrollSize "+
+            "profile textChoice typingChoice typingThreshold typingStartDelay typingDelay sleepDelay color accent diskColor outline "+
+            "feel dotDeform otherDeform adaptiveOn context diskOn ripple releaseOn pickOn penOn browserOpenOn browserCloseOn "+
+            "browserSwitchOn browserLoadOn browserVideoOn browserZoomOn historyOn cutOn sliderOn longPressOn "+
+            "busyOn workingOn fastScrollOn sleepOn wakeOn idleOn").Split(' ');
+        readonly JavaScriptSerializer json;
+        readonly string file;
+        internal readonly List<Item> items;
+        internal Presets(Preferences prefs)
+        {
+            json=prefs.json;
+            file=Path.Combine(prefs.folder,"presets.json");
+            items=File.Exists(file)?json.Deserialize<List<Item>>(Read(file,524288)):new List<Item>();
+            if(items==null || items.Count>100)throw new InvalidDataException("Проверь файл пресетов");
+            foreach(var item in items)Validate(item);
+        }
+        static string Read(string path,int limit)
+        {
+            if(new FileInfo(path).Length>limit)throw new InvalidDataException("Файл пресета слишком большой");
+            return File.ReadAllText(path);
+        }
+        Item Create(string name,Settings value)
+        {
+            name=(name??"").Trim();
+            if(name.Length==0 || name.Length>48 || name.IndexOfAny(Path.GetInvalidFileNameChars())>=0)
+                throw new FormatException("Введи название до 48 знаков без специальных символов");
+            var style=new Dictionary<string,object>();
+            foreach(var key in Fields)style[key]=typeof(Settings).GetField(key).GetValue(value);
+            return new Item {name=name,style=style,format=Format};
+        }
+        void Validate(Item item)
+        {
+            // Earlier 2.2 presets could turn off the Windows no-drop cursor.
+            if(item!=null && item.style!=null)item.style.Remove("forbiddenOn");
+            if(item==null || item.format!=Format || item.style==null || item.style.Count!=Fields.Length)
+                throw new InvalidDataException("Нужен пресет hypr Cursor 2.2");
+            foreach(var field in Fields)
+            {
+                object v;
+                if(!item.style.TryGetValue(field,out v) || !(v is bool || v is string || v is int || v is decimal || v is double))
+                    throw new InvalidDataException("Повреждён пресет");
+            }
+            var clean=Create(item.name,json.ConvertToType<Settings>(item.style).Validate());
+            item.style=clean.style;
+            item.name=clean.name;
+        }
+        internal void Save(string name,Settings value) { Add(Create(name,value.Validate())); }
+        internal void Import(string path)
+        {
+            var item=json.Deserialize<Item>(Read(path,16384));
+            Validate(item);
+            Add(item);
+        }
+        void Add(Item item)
+        {
+            if(items.Count>=100)throw new InvalidOperationException("Сохранено 100 пресетов. Удали ненужный перед добавлением.");
+            var title=item.name;
+            int n=2;
+            while(items.Exists(p=>string.Equals(p.name,item.name,StringComparison.OrdinalIgnoreCase)))
+                item.name=title.Substring(0,Math.Min(42,title.Length))+" ("+(n++)+")";
+            items.Insert(0,item);
+            Preferences.Write(file,json.Serialize(items));
+        }
+        internal void Remove(string name)
+        {
+            if(items.RemoveAll(p=>p.name==name)>0)Preferences.Write(file,json.Serialize(items));
+        }
+        internal string Export(string name)
+        {
+            var item=items.Find(p=>p.name==name);
+            if(item==null)throw new InvalidDataException("Пресет не найден");
+            return json.Serialize(item);
+        }
+    }
+}

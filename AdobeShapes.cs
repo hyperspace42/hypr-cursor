@@ -1,0 +1,423 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Web.Script.Serialization;
+
+namespace Hypr
+{
+    internal sealed unsafe partial class Renderer
+    {
+#pragma warning disable 0649
+        public struct Mark
+        {
+            public string channel;
+            public double[] track;
+            public double orbit,zoom;
+            public bool dark,core,ellipse,solid;
+        }
+        public sealed class Drawing
+        {
+            public Mark[] marks;
+            public int split,corner;
+            public string family,badge;
+            public double angle;
+        }
+#pragma warning restore 0649
+        static readonly Dictionary<string,Drawing> drawings;
+        // Decode the tracks while the native pointer is still visible, before the first frame.
+        static readonly int maxMarks;
+        static Renderer()
+        {
+            drawings=LoadDrawings();
+            foreach(var shape in drawings.Values)maxMarks=Math.Max(maxMarks,shape.marks.Length);
+        }
+        static Dictionary<string,Drawing> LoadDrawings()
+        {
+            using (var stream=typeof(Renderer).Assembly.GetManifestResourceStream("marks"))
+            using (var reader=new StreamReader(stream))
+                return new JavaScriptSerializer().Deserialize<Dictionary<string,Drawing>>(reader.ReadToEnd());
+        }
+        internal static bool Related(string a,string b) { return drawings[a].family==drawings[b].family; }
+        static bool Conflicting(Drawing a,Drawing b)
+        {
+            return a.corner!=0 && a.corner==b.corner && (a.marks[a.split].orbit!=0)!=(b.marks[b.split].orbit!=0);
+        }
+        internal static double ToolSeconds(string a,string b,double duration)
+        {
+            if(Motion.Zoom(b))return Motion.Zoom(a) ? .13 : .175;
+            if(Motion.Zoom(a))return .165;
+            return Related(a,b) && !Conflicting(drawings[a],drawings[b])
+                ? Clamp(duration*.00043,.19,.405) : Clamp(duration*.00064,.315,.585);
+        }
+        internal static double ToolAngle(Body body,string kind)
+        {
+            var target=drawings[kind];
+            if(target.family!="resize" || body.count==0)return target.angle;
+            double sum=0,turn=0;
+            for(int i=0;i<body.count;i++)
+                if(drawings[body.sources[i]].family=="resize")
+                {
+                    sum+=body.weights[i];
+                    turn+=body.weights[i]*body.angles[i];
+                }
+            if(sum==0)return target.angle;
+            double delta=target.angle-turn/sum;
+            return Math.Abs(delta)<=Pi/2?target.angle:target.angle-Pi*Math.Floor(delta/Pi+.5);
+        }
+
+        struct StrokePose
+        {
+            // Lines use a,b for the other end. Arcs use them for radius and bearing.
+            public double x,y,a,b,w,sweep,tint,angle,squash;
+            public bool arc,pipette;
+            public void Add(Mark m,double t,double pressure,double share,double turn,double spring,double pressTint,bool sharedCore=false,double lead=0)
+            {
+                arc=m.orbit!=0;
+                if(m.ellipse)squash+=.34*share;
+                int stride=arc?6:5;
+                double[] data=m.track;
+                int down=data.Length-stride;
+                double frame=Clamp(t)*(down/stride-1);
+                int n=Math.Min((int)frame,down/stride-2);
+                double fraction=frame-n;
+                pressure*=Smooth(t);
+                double rebound=(spring-45)*.013*Smooth((t-.48)/.26);
+                // Rotate each core into screen space before blending unrelated silhouettes.
+                double cos=1,sin=0;
+                if(sharedCore && turn!=0){cos=Math.Cos(turn);sin=Math.Sin(turn);turn=0;}
+                for(int j=0;j<stride;j++)
+                {
+                    int k=n*stride+j;
+                    double v=Lerp(data[k],data[k+stride],fraction);
+                    if(j<(arc?3:4))v+=rebound*(v-data[down-stride+j]);
+                    v=(share+(j==4?0:lead))*(v+pressure*data[down+j]);
+                    if(j==0){x+=v*cos;y+=v*sin;}
+                    else if(j==1){y+=v*cos;x-=v*sin;}
+                    else if(j==2){a+=v*cos;b+=v*sin;}
+                    else if(j==3){b+=v*cos;a-=v*sin;}
+                    else if(j==4)w+=v;
+                    else sweep+=v;
+                }
+                if(!m.dark)tint+=share*(m.core?Smooth(t):1);
+                else if(!m.solid && m.channel!="dot/0")tint+=share*pressTint*pressure;
+                angle+=share*turn;
+            }
+        }
+
+        // Reused on every frame, including at high refresh rates. One shared core stays on top.
+        readonly Drawing[] sources=new Drawing[Body.MaxSources+1];
+        readonly double[] shares=new double[Body.MaxSources+1];
+        readonly double[] offsets=new double[Body.MaxSources+1];
+        readonly StrokePose[] strokes=new StrokePose[1+maxMarks*(Body.MaxSources+1)];
+
+        // The stems of the I and its two caps become the same three dots used by Windows.
+        void TypeFromTool(double r,double amount,double presence)
+        {
+            double turn=Lerp(strokes[0].angle,Pi/2, Lerp(amount,Smooth(amount),.36));
+            double along=Smooth(amount),open=Smooth((amount-.14)/.86);
+            double nx=Math.Sin(turn),ny=Math.Cos(turn);
+            var v=motion.springValues;
+            double lift=.12*(v.xx+v.yy);
+            double flex=along*presence;
+            TypingLayout(r,presence,now*.008,.31*Clamp(p.blend),(v.xx+lift)*flex,v.xy*flex,(v.yy+lift)*flex);
+            for(int i=0;i<3;i++)
+            {
+                var dot=glyphs[i==0?1:i==1?2:0];
+                var bar=strokes[i];
+                double cx=.5*(bar.x+bar.a),cy=.5*(bar.y+bar.b);
+                double dx=(bar.a-cx)*(1-along),dy=(bar.b-cy)*(1-Smooth(amount/.87));
+                cx=Lerp(cx,0,along)+nx*dot.y*open/r;
+                cy=Lerp(cy,-dot.x/r,along)+ny*dot.y*open/r;
+                double h=dot.h*open/r;
+                bar.x=cx-dx-nx*h;bar.y=cy-dy-ny*h;
+                bar.a=cx+dx+nx*h;bar.b=cy+dy+ny*h;
+                bar.w=Lerp(bar.w,dot.size/r,along);
+                bar.tint=Lerp(bar.tint,dot.tint,open);
+                bar.angle=turn;
+                strokes[i]=bar;
+            }
+        }
+
+        // Continue from the visible arc, including a partial wheel pulse or an interrupted entry.
+        internal static void ReleaseZoom(Motion m,Settings s,double now)
+        {
+            var b=m.b;
+            double share=b.mix;
+            for(int i=0;i<b.count;i++)
+                if(Related(b.sources[i],b.effect))share+=b.weights[i]*(1-b.mix);
+            double t=Clamp(b.value.reaction)*Clamp((share-.35)/.65);
+            if(t<=0)return;
+            var arc=new StrokePose();
+            arc.Add(drawings[b.effect].marks[0],t,Clamp(m.springValues.press)+.7*Clamp(m.springValues.pressure),1,0,s.spring,0);
+            m.zoomExit=0;
+            m.zoomOrbit=arc.a;
+            m.zoomRim=arc.w;
+            m.ringAt=now;
+            m.ringSize=b.value.diameter*.5;
+            m.ringPower=1;
+            m.ringSweep=Clamp(arc.sweep/Pi);
+        }
+
+        Rgb Picked()
+        {
+            int rgb=motion.picked;
+            return new Rgb(rgb>>16,(rgb>>8)&255,rgb&255);
+        }
+
+        void AdobeShape(string kind,double r,double t)
+        {
+            double pressure=Clamp(motion.springValues.press);
+            double pressTint=opposing?0:.38;
+            double typing=Motion.AdobeText(kind) && p.typing>0 ? p.typing/(t+p.typing) : 0;
+            if(typing>0)t=Clamp(t+p.typing);
+            int last=body.count;
+            double delta=last>0?body.lead:0;
+            for(int i=0;i<last;i++)
+            {
+                sources[i]=drawings[body.sources[i]];
+                shares[i]=body.weights[i]*(1-body.mix);
+                offsets[i]=body.Offset(i,delta);
+            }
+            offsets[last]=delta;
+            sources[last]=drawings[kind]; shares[last]=body.mix;
+            double pick=0;
+            for(int i=0;i<=last;i++)
+            {
+                string tool=i==last?kind:body.sources[i];
+                if(tool=="aePick" && motion.picked>=0)pick+=shares[i];
+            }
+            double age=now-motion.pickAt;
+            double taken=settings.reduced?0:Smooth(age/175)*(1-Smooth((age-195)/245));
+            double fillSample=pick*Math.Max(Smooth(t),taken);
+            double targetAngle=ToolAngle(body,kind);
+            bool stemFirst=false;
+            int count=1;
+            strokes[0]=new StrokePose();
+            for(int i=0;i<=last;i++)
+            {
+                Drawing shape=sources[i];
+                double group=0, angle=0, drift=0, turn=0;
+                for(int j=0;j<=last;j++)
+                {
+                    Drawing d=sources[j];
+                    if(d.family!=shape.family)continue;
+                    angle+=shares[j]*(j==last?targetAngle:body.angles[j]);
+                    turn+=offsets[j]*(j==last?targetAngle:body.angles[j]);
+                    drift+=offsets[j];
+                    group+=shares[j];
+                }
+                if(group<=0)continue;
+                angle=angle/group*(1-drift)+turn;
+                double contact=shape.family=="hand" ? Math.Max(pressure,Clamp(p.grip)) : pressure;
+                for(int k=0;k<shape.marks.Length;k++)
+                {
+                    Mark mark=shape.marks[k];
+                    if(motion.zoomOrbit>0 && mark.zoom!=0 && Motion.Zoom(i==last?kind:body.sources[i]))continue;
+                    // Finish retracting the old paths before the new ones leave the core.
+                    double phase=t*Clamp((group-.35)/.65);
+                    if(mark.core)
+                    {
+                        strokes[0].Add(mark,phase,contact,shares[i],angle,settings.spring,pressTint,last>0,
+                            group*offsets[i]-shares[i]*drift);
+                        strokes[0].w+=.16*t*shares[i]*(1-group);
+                        continue;
+                    }
+                    // A shared corner keeps matching strokes. Conflicting symbols take turns.
+                    bool seen=false, badge=k>=shape.split;
+                    double total=0,conflict=0,shift=0;
+                    for(int j=0;j<=last;j++)
+                    {
+                        var d=sources[j];
+                        if(badge && Conflicting(shape,d))conflict+=shares[j];
+                        int index=badge?d.split+k-shape.split:k;
+                        if(index>=d.marks.Length || d.marks[index].channel!=mark.channel)continue;
+                        if(j<i){seen=true;break;}
+                        total+=shares[j];
+                        shift+=offsets[j];
+                    }
+                    if(seen || total<=0)continue;
+                    if(badge)
+                    {
+                        double support=Math.Max(group,total);
+                        double strength=Clamp(total-conflict);
+                        strength+=.05*Math.Sin(2*Pi*strength);
+                        phase=Clamp((t-.18)/.82)*Math.Min(strength,total*support*support);
+                    }
+                    else phase*=Clamp(total/group);
+                    if(phase<=0)continue;
+                    if(shape.family=="text")stemFirst=true;
+                    var stroke=new StrokePose();
+                    stroke.pipette=mark.channel=="pick/0";
+                    for(int j=i;j<=last;j++)
+                    {
+                        var d=sources[j];
+                        int index=badge?d.split+k-shape.split:k;
+                        if(index>=d.marks.Length || d.marks[index].channel!=mark.channel)continue;
+                        Mark part=d.marks[index];
+                        double press=contact;
+                        if(part.zoom!=0)press+=.7*Clamp(motion.springValues.pressure);
+                        double weight=shares[j]/total;
+                        stroke.Add(part,phase,press,weight,badge?0:angle,settings.spring,pressTint,false,
+                            offsets[j]-weight*shift);
+                    }
+                    if(!badge && shape.family=="orbit" && k==1)
+                    {
+                        if(count<2)continue;
+                        var arc=strokes[count-1];
+                        stroke.x=stroke.a=arc.a*Math.Cos(arc.b+arc.sweep);
+                        stroke.y=stroke.b=arc.a*Math.Sin(arc.b+arc.sweep)*(1-arc.squash);
+                    }
+                    if(stroke.w>0 || typing>0)strokes[count++]=stroke;
+                }
+            }
+            if(typing>0 && count>=3)
+            {
+                TypeFromTool(r,typing,t);
+                for(int i=3;i<count;i++)strokes[i].w*=1-Smooth(typing/.46);
+            }
+            strokes[0].w+=.18*fillSample*taken;
+            Transform original=tr;
+            int left=width,top=height,right=0,bottom=0,used=0;
+            for(int i=1;i<=count;i++)
+            {
+                StrokePose m=strokes[i==count?0:i];
+                double w=m.w*r;
+                if(w<=0)continue;
+                AdobeBrush brush=new AdobeBrush();
+                brush.color=normal.Mix(accent,Clamp(m.tint));
+                if(fillSample>0)
+                {
+                    if(i==count)brush.color=brush.color.Mix(Picked(),fillSample);
+                    else if(m.pipette)
+                    {
+                        brush.sample=Picked();brush.dye=fillSample;brush.pulse=taken;
+                    }
+                }
+                brush.outer=w*unit+.5;
+                brush.opacity=Math.Min(1,2*w*unit);
+                brush.inner=brush.outer-Math.Min(settings.edge,.44*w)*unit;
+                tr=original;
+                if(m.angle!=0)tr.Rotate(m.angle);
+                double x=m.x*r,y=m.y*r,a=m.a*r;
+                if(m.arc)
+                {
+                    if(m.squash>0)tr.Scale(1,1-m.squash);
+                    tr.Translate(x,y);
+                    double e=a+w,sweep=Math.Min(Pi,m.sweep);
+                    brush.arc=true;brush.orbit=a;
+                    brush.cos=Math.Cos(m.b);brush.sin=Math.Sin(m.b);
+                    brush.endX=Math.Cos(sweep);brush.endY=Math.Sin(sweep);
+                    brush.tile=Bounds(-e,-e,e,e);
+                }
+                else
+                {
+                    double b=m.b*r;
+                    brush.line.Set(x,y,a,b);
+                    brush.tile=Bounds(Math.Min(x,a)-w,Math.Min(y,b)-w,Math.Max(x,a)+w,Math.Max(y,b)+w);
+                }
+                brushes[used++]=brush;
+                left=Math.Min(left,brush.tile.left);right=Math.Max(right,brush.tile.right);
+                top=Math.Min(top,brush.tile.top);bottom=Math.Max(bottom,brush.tile.bottom);
+            }
+            tr=original;
+            if(used==0)return;
+            // Merge borders and fills on the sample grid before touching the destination.
+            int steps=samples*samples,span=grid.Length/steps;
+            Rgb core=brushes[used-1].color;
+            double wash=Wash(core,(brushes[used-1].inner-.5)/unit);
+            double center=(strokes[0].y+strokes[0].b)*r*.5;
+            for(int y=top;y<bottom;y++)
+            for(int x=left;x<right;x+=span)
+            {
+                if(wash>0)brushes[used-1].color=WashRow(core,wash,y,center);
+                int end=Math.Min(x+span,right);
+                // Keep both coloured caps uninterrupted across the stem.
+                if(stemFirst)brushes[used-1].Cover(x,end,y,samples,unit,grid);
+                for(int i=0;i<(stemFirst?used-1:used);i++)brushes[i].Cover(x,end,y,samples,unit,grid);
+                int j=0;
+                for(int col=x;col<end;col++)
+                {
+                    double alpha=0,red=0,green=0,blue=0;
+                    for(int i=0;i<steps;i++,j++)
+                    {
+                        if(grid[j].outer<=0)continue;
+                        AdobeSample s=grid[j];
+                        double rim=s.outer-s.fill;
+                        alpha+=s.outer;red+=s.r+rim*outline.r;green+=s.g+rim*outline.g;blue+=s.b+rim*outline.b;
+                        grid[j]=new AdobeSample();
+                    }
+                    if(alpha<=0)continue;
+                    double limit=255*(alpha*weight);
+                    Over(bits+y*stride+col*4,Math.Min(limit,red*weight),Math.Min(limit,green*weight),
+                         Math.Min(limit,blue*weight),alpha*weight);
+                }
+            }
+        }
+
+        readonly AdobeBrush[] brushes=new AdobeBrush[1+maxMarks*(Body.MaxSources+1)];
+        readonly AdobeSample[] grid=new AdobeSample[32*16];
+        struct AdobeSample
+        {
+            public double outer,fill,r,g,b;
+            public void Add(double edge,double ink,ref Rgb color)
+            {
+                if(edge>outer)outer=edge;
+                if(ink<=0)return;
+                // Later strokes (the core last) replace only the covered part of earlier ink.
+                double keep=ink>=fill?0:1-ink/fill;
+                r=r*keep+ink*color.r;g=g*keep+ink*color.g;b=b*keep+ink*color.b;
+                if(ink>fill)fill=ink;
+            }
+        }
+        struct AdobeBrush
+        {
+            public Tile tile;
+            public Segment line;
+            public Rgb color,sample;
+            public double dye,pulse;
+            public double outer,inner,opacity,orbit,cos,sin,endX,endY;
+            public bool arc;
+            public void Cover(int start,int end,int row,int n,double unit,AdobeSample[] grid)
+            {
+                if(start>=tile.right || end<=tile.left || row<tile.top || row>=tile.bottom)return;
+                int col=Math.Max(start,tile.left);
+                end=Math.Min(end,tile.right);
+                int dx=(col-tile.left)*n,dy=(row-tile.top)*n;
+                double x0=tile.x+dx*tile.ax+dy*tile.bx,y0=tile.y+dx*tile.ay+dy*tile.by;
+                int i=(col-start)*n*n;
+                for(;col<end;col++,x0+=n*tile.ax,y0+=n*tile.ay)
+                for(int v=0;v<n;v++)
+                {
+                    double x=x0+v*tile.bx,y=y0+v*tile.by;
+                    for(int u=0;u<n;u++,x+=tile.ax,y+=tile.ay,i++)
+                    {
+                        double d,along=0;
+                        if(arc)
+                        {
+                            double a=x*cos+y*sin,b=Math.Abs(y*cos-x*sin);
+                            d=endX<=-1 || a*endY>=b*endX ? Math.Abs(Norm(x,y)-orbit)
+                                : Norm(a-orbit*endX,b-orbit*endY);
+                        }
+                        else
+                        {
+                            double a=x-line.x,b=y-line.y;
+                            along=(a*line.dx+b*line.dy)*line.inv;
+                            double projection=Clamp(along);
+                            d=Norm(a-projection*line.dx,b-projection*line.dy);
+                        }
+                        d*=unit;
+                        if(d>=outer)continue;
+                        double edge=Clamp(outer-d)*opacity,ink=Clamp(inner-d)*opacity;
+                        if(dye>0)
+                        {
+                            // Extend the colour ramp past the round tip instead of clipping it at the line ends.
+                            Rgb fill=color.Mix(sample,dye*Smooth(along+.03+1.19*pulse));
+                            grid[i].Add(edge,ink,ref fill);
+                        }
+                        else grid[i].Add(edge,ink,ref color);
+                    }
+                }
+            }
+        }
+    }
+}

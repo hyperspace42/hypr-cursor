@@ -1,0 +1,163 @@
+using System;
+
+namespace Hypr
+{
+    // One accent at a time, independent of the pointer shape underneath it.
+    internal sealed class BrowserMotion
+    {
+        internal const double LoadExit=360;
+        internal WebAction action;
+        internal double start,finish;
+        double zoomAt,zoomFrom,reopenUntil;
+        bool busy;
+
+        internal void Reset() { action=WebAction.None; busy=false; }
+        internal static bool IsZoom(WebAction value)
+        {
+            return value==WebAction.ZoomIn || value==WebAction.ZoomOut || value==WebAction.ZoomReset;
+        }
+
+        internal double ZoomRadius(double now)
+        {
+            double k=Math.Max(0,1-(now-zoomAt)/Motion.ZoomRise);
+            if(action==WebAction.ZoomReset)return zoomFrom*k*k*(3-2*k);
+            double target=action==WebAction.ZoomIn?3.5:1.46;
+            double rise=(1-k)*(1+k-1.2*k*k);
+            return zoomFrom+(target-zoomFrom)*rise;
+        }
+        internal double ZoomProgress(double now)
+        {
+            return Math.Max(0,Math.Max((now-finish)/Renderer.ZoomExit,(reopenUntil-now)/130));
+        }
+
+        internal bool Step(Input f,Settings s,double now,bool loading,bool blocked)
+        {
+            if(!f.browser || !s.context || !s.enabled || s.reduced || blocked || f.panCursor ||
+                f.escape || f.wheel!=0 || f.editing || f.shortcut!=null)
+            {
+                Reset(); return false;
+            }
+            if(f.taps!=0 || !BrowserInput.Enabled(action,s))action=WebAction.None;
+            var next=f.web;
+            if(loading && !busy && next==WebAction.None && action==WebAction.None)next=WebAction.Load;
+            if(next==WebAction.Load && action!=WebAction.None && action!=WebAction.Load)next=WebAction.None;
+            // F5 and the browser's reload notification can describe the same navigation.
+            if(next==WebAction.Load && action==WebAction.Load && now<finish)
+            {
+                finish=now+850;
+                next=WebAction.None;
+            }
+            if(next==WebAction.Complete || busy && !loading)
+            {
+                if(action==WebAction.Load)finish=Math.Min(finish,Math.Max(start+190,now));
+            }
+            if(IsZoom(next) && s.browserZoomOn)
+            {
+                // Retarget the visible ring, including a partially retracted tail.
+                if(!IsZoom(action) || now>=finish+Renderer.ZoomExit)
+                {
+                    zoomAt=start=now; reopenUntil=0;
+                    zoomFrom=next==WebAction.ZoomReset?3.35:.22;
+                }
+                else
+                {
+                    if(now>finish)reopenUntil=now+130*ZoomProgress(now);
+                    if(next!=action){zoomFrom=ZoomRadius(now);zoomAt=now;}
+                }
+                action=next; finish=now+Motion.ZoomHold;
+            }
+            else if(next!=WebAction.Complete && BrowserInput.Enabled(next,s))
+            {
+                action=next; start=now;
+                finish=now+(action==WebAction.Open?580:action==WebAction.Close?470:action==WebAction.Load?850:540);
+            }
+            if(loading && action==WebAction.Load && (busy || now<finish))finish=Math.Max(start+190,now+50);
+            busy=loading;
+            if(now>=finish+(action==WebAction.Load?LoadExit:IsZoom(action) && action!=WebAction.ZoomReset?Renderer.ZoomExit:0))
+                action=WebAction.None;
+            return action!=WebAction.None;
+        }
+    }
+
+    internal sealed unsafe partial class Renderer
+    {
+        void WebBead(double x,double y,double radius,double opacity)
+        {
+            if(radius>0 && opacity>0)
+                Capsule(x,y,0,radius,accent,Math.Min(settings.edge,.44*radius),opacity);
+        }
+        // Sample one continuous path. The trailing end catches up naturally at each turn.
+        internal static void TabPoint(WebAction action,double t,out double x,out double y)
+        {
+            double wind=Smooth(t/.17),land=Smooth((t-.62)/.24);
+            if(action==WebAction.Open)
+            {
+                double k=Smooth((t-.11)/.57);
+                x=.15*wind+2.95*k-.4*land;
+                y=-.53*wind-1.68*k-1.65*Math.Sin(Pi*k)-.36*land;
+            }
+            else
+            {
+                double k=Smooth((t-.12)/.56);
+                x=(action==WebAction.Next?1:-1)*(-2.55-.42*wind+6.21*k-.62*land);
+                y=.18*wind-2.64*Math.Sin(Pi*k)-.34*land;
+            }
+        }
+        void TabFlight(WebAction action,double t,double r)
+        {
+            double x,y;
+            TabPoint(action,t,out x,out y);
+            double headX=x,headY=y,minX=x,minY=y,maxX=x,maxY=y;
+            const int count=4;
+            for(int i=1;i<=count;i++)
+            {
+                double a,b;
+                TabPoint(action,t-.112*i/count,out a,out b);
+                path[i-1].Set(r*x,r*y,r*a,r*b);
+                minX=Math.Min(minX,a);minY=Math.Min(minY,b);
+                maxX=Math.Max(maxX,a);maxY=Math.Max(maxY,b);
+                x=a;y=b;
+            }
+            double stretch=Norm(x-headX,y-headY);
+            double size=r*(.94-.29*Smooth(stretch/1.82))*Smooth(t/.165)*(1-Smooth((t-.735)/.265));
+            Stroke(Bounds(minX*r-size,minY*r-size,maxX*r+size,maxY*r+size),count,
+                size,accent,Math.Min(settings.edge,.41*size),1);
+        }
+        internal static void LoadArc(double ms,double duration,out double mid,out double sweep,out double orbit,out double width)
+        {
+            double speed=2*Pi/850,spin=Math.Min(ms,duration)*speed;
+            double end=Clamp((ms-duration)/BrowserMotion.LoadExit);
+            // Keep the leading tip's velocity while the tail catches it, then tuck the bead into the dot.
+            double span=Pi*(.43-.21*Math.Cos(spin));
+            double glide=speed*BrowserMotion.LoadExit*(1+.21*Pi*Math.Sin(spin))*end*(1-.5*end);
+            sweep=span*(1-Smooth(end/.69));
+            mid=spin-Pi/2+glide+span-sweep;
+            orbit=2.12*(1-Smooth((end-.58)/.42));
+            width=.38+.14*Smooth((end-.38)/.31);
+        }
+        void BrowserAccent(BrowserMotion web,double r)
+        {
+            double ms=Math.Max(0,now-web.start);
+            if(web.action==WebAction.Load)
+            {
+                double mid,sweep,orbit,width;
+                LoadArc(ms,web.finish-web.start,out mid,out sweep,out orbit,out width);
+                double e=r*(orbit+width),edge=Math.Min(settings.edge,.15*r);
+                if(sweep==0)Capsule(r*orbit*Math.Cos(mid),r*orbit*Math.Sin(mid),0,r*width,accent,edge);
+                else Stroke(Bounds(-e,-e,e,e),0,r*width,accent,edge,Smooth(ms/120),r*orbit,mid,sweep);
+            }
+            else if(BrowserMotion.IsZoom(web.action))
+            {
+                DrawZoom(web.ZoomProgress(now),r*web.ZoomRadius(now),.32*r*Smooth(ms/65));
+            }
+            else if(web.action==WebAction.Close)
+            {
+                double p=ms/470,x=3.25*r*(1-Smooth((p-.04)/.76));
+                double size=.68*r*Smooth(p/.2),alpha=1-Smooth((p-.58)/.24);
+                WebBead(-x,0,size,alpha);
+                WebBead(x,0,size,alpha);
+            }
+            else TabFlight(web.action,ms/(web.finish-web.start),r);
+        }
+    }
+}

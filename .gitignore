@@ -1,0 +1,13 @@
+.deps/
+build/
+ui/index.html
+ui/marks.json
+ui/qa/
+*.exe
+*.zip
+*.log
+*.user
+.vs/
+.env
+settings.json
+presets.json

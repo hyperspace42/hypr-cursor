@@ -1,0 +1,887 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace Hypr
+{
+    internal static class InteractionTests
+    {
+        [DllImport("user32.dll", EntryPoint = "LoadCursorW", ExactSpelling = true)]
+        static extern IntPtr LoadCursor(IntPtr module, IntPtr resource);
+
+        static void Check(bool ok, string detail)
+        {
+            if (!ok) throw new InvalidOperationException("Interactions: " + detail);
+        }
+
+        static void CheckPointers()
+        {
+            var pointers = new Pointers();
+            var info = new Pointers.Info { size = Marshal.SizeOf(typeof(Pointers.Info)), flags = 1 };
+            double angle;
+            Action<int, string, double> verify = (id, kind, expected) =>
+            {
+                info.cursor = LoadCursor(IntPtr.Zero, (IntPtr)id);
+                Check(info.cursor != IntPtr.Zero, "LoadCursor " + id);
+                Check(pointers.Identify(info, out angle) == kind && Math.Abs(angle - expected) < 1e-8, "cursor " + id);
+                Check(pointers.MenuRole(info.cursor)==(kind=="dot" || kind=="link" || kind=="text" ? id : 0),"shell role "+id);
+            };
+            verify(32512, "dot", 0); verify(32513, "text", 0);
+            verify(32649, "link", 0); verify(32646, "move", 0);
+            verify(32644, "resize", 0); verify(32645, "resize", Math.PI / 2);
+            verify(32642, "resize", Math.PI / 4); verify(32643, "resize", -Math.PI / 4);
+            verify(32514, "busy", 0); verify(32650, "working", 0);
+            foreach (int id in new[] { 32515, 32516, 32648, 32651 }) verify(id, null, 0);
+            foreach (IntPtr unknown in new[] { IntPtr.Zero, new IntPtr(-1234567) })
+            {
+                info.cursor = unknown;
+                Check(pointers.Identify(info, out angle) == null, "custom or missing handle");
+            }
+            info.cursor = LoadCursor(IntPtr.Zero, (IntPtr)32512);
+            foreach (int flags in new[] { 0, 2, 3 })
+            {
+                info.flags = flags;
+                Check(pointers.Identify(info, out angle) == null, "hidden/suppressed flags " + flags);
+            }
+        }
+
+        internal static void CheckTyping(InputWindow keyboard)
+        {
+            foreach (string start in new[]{"text","dot","aeTextEdit","prTextEdit","aeVerticalText","prVerticalText",
+                "aeHorizontalText","prHorizontalText","aeVerticalTextBox","prVerticalTextBox"})
+            foreach (int style in new[]{0,1,2})
+            {
+                var history=new PointerHistory();
+                var model=new Interactions();
+                var settings=new Settings { typingChoice=style };
+                var info=new Pointers.Info { point=new XY(40,70), flags=1 };
+                IntPtr window=(IntPtr)1, focus=(IntPtr)2;
+                model.Reset(info.point,1,0);
+                int key=0;
+                Func<int,bool> down=vk=>vk==key;
+                double height=0;
+                for (int ms=0;ms<3200;ms+=4)
+                {
+                    // Windows hides the pointer during the first keystroke. A held key counts once.
+                    bool hidden=ms>=1000 && ms<2900;
+                    info.flags=hidden?0:1;
+                    if (ms==1172 || ms==1700) info.point.x+=180;
+                    bool typing=model.IsTyping(settings,ms);
+                    string kind=history.Candidate(hidden?null:start,info,window,focus,ms,typing);
+                    Check(kind==start,"base shape during typing");
+                    int old=key;
+                    key=ms>=1000 && ms<1080?65:ms>=1180 && ms<1252?65:ms>=1400 && ms<1472?66:0;
+                    var f=new Input {kind=kind,p=info.point,activity=old!=key};
+                    keyboard.ReadKeys(ref f,ms,down,typing);
+                    Check(history.Accept(f,hidden,window,focus,ms,typing),"hidden pointer during typing");
+                    model.Step(f,settings,ms,.004,1);
+                    Check(model.kind==(ms>=1400 && ms<2300?"typing":start),"typing threshold or timeout "+ms);
+                    if (ms==996) height=model.motion.b.value.bar;
+                    if (ms>=1000 && ms<1400) Check(Math.Abs(model.motion.b.value.bar-height)<.02,"caret restarted");
+                    if (ms==1820) Check(model.motion.b.value.typing>.9 && model.motion.b.typing==style,"typing animation");
+                    if(Motion.AdobeText(start) && ms>=1000)
+                    {
+                        var pose=model.motion.b.value;
+                        Check(model.motion.b.fold==0 && pose.reaction+pose.typing>.97,"Adobe typing lost the caret");
+                    }
+                }
+                info.flags=1; info.cursor=(IntPtr)123;
+                Check(history.Candidate(null,info,window,focus,3200)==null,"visible custom pointer during typing");
+                info.flags=0; info.cursor=IntPtr.Zero;
+                Check(!history.Accept(new Input {kind=start,p=info.point},true,window,focus,3300),"unrelated hidden cursor");
+                info.point.x++;
+                Check(history.Candidate(null,info,window,focus,3304)==null,"hidden pointer after timeout");
+            }
+            var shortcut=new Input {kind="text",activity=true};
+            keyboard.ReadKeys(ref shortcut,3500,vk=>vk==17 || vk==67);
+            Check(shortcut.shortcut=="copy" && shortcut.chars==0,"copy is not typing");
+            shortcut.shortcut=null;
+            keyboard.ReadKeys(ref shortcut,3520,vk=>vk==67);
+            Check(shortcut.shortcut==null && shortcut.chars==0,"Ctrl release is not typing");
+            keyboard.ReadKeys(ref shortcut,3550,vk=>vk==17 || vk==86);
+            Check(shortcut.shortcut=="paste" && shortcut.chars==0,"paste is not typing");
+            foreach(int modifier in new[]{17,18,91,92})
+            {
+                var chord=new Input {kind="text",activity=true};
+                keyboard.ReadKeys(ref chord,3600,key=>key==modifier || key==90,true);
+                Check(chord.undo==(modifier==17),"only Ctrl+Z triggers undo");
+                keyboard.ReadKeys(ref chord,3610,key=>key==modifier || key==90,true);
+                Check(!chord.undo,"held undo key");
+                keyboard.ReadKeys(ref chord,3620,key=>key==90,true);
+                Check(chord.chars==0,"modifier released before Z "+modifier);
+                keyboard.ReadKeys(ref chord,3640,key=>false,true);
+                keyboard.ReadKeys(ref chord,3660,key=>key==90,true);
+                Check(chord.chars==1,"new letter after shortcut");
+                keyboard.ReadKeys(ref chord,3680,key=>false,true);
+            }
+            var redo=new Input {kind="dot",activity=true};
+            keyboard.ReadKeys(ref redo,3690,key=>key==17||key==90||key==16);
+            Check(!redo.undo && redo.gesture==EditGesture.Redo && redo.chars==0,"Ctrl+Shift+Z is redo");
+            keyboard.ReadKeys(ref redo,3691,key=>key==17||key==90);
+            Check(redo.gesture==EditGesture.None,"releasing Shift must not trigger undo");
+            keyboard.ReadKeys(ref redo,3695,key=>false);
+            foreach(int vk in new[]{88,89,90})
+            {
+                var f=new Input {kind="dot",activity=true};
+                keyboard.ReadKeys(ref f,3696,key=>key==17||key==vk);
+                Check(f.chars==0 && f.gesture==(vk==88?EditGesture.Cut:vk==89?EditGesture.Redo:EditGesture.Undo),
+                    "edit gesture key "+vk);
+                keyboard.ReadKeys(ref f,3697,key=>key==17||key==vk);
+                Check(f.gesture==EditGesture.None,"do not repeat held edit gesture");
+                keyboard.ReadKeys(ref f,3698,key=>false);
+                keyboard.ReadKeys(ref f,3699,key=>key==18||key==17||key==vk);
+                Check(f.gesture==EditGesture.None,"ignore AltGr edit gesture");
+                keyboard.ReadKeys(ref f,3700,key=>false);
+            }
+            var historyFocus=new PointerHistory();
+            historyFocus.Accept(new Input{kind="text"},false,(IntPtr)1,(IntPtr)1,3700);
+            Check(!historyFocus.ChangedFocus((IntPtr)1) && historyFocus.ChangedFocus((IntPtr)2),"active window change");
+            foreach(int vk in new[]{9,27})
+            {
+                var exit=new Input {kind="text",activity=true};
+                keyboard.ReadKeys(ref exit,3720,key=>key==vk,true);
+                Check(exit.cancelTyping && exit.chars==0,"exit typing "+vk);
+            }
+        }
+
+        internal static void CheckEditingAndWheel(InputWindow keyboard)
+        {
+            var settings=new Settings();
+            using(var slider=new System.Windows.Forms.TrackBar {Orientation=System.Windows.Forms.Orientation.Vertical})
+            {
+                var track=new Input {kind="dot"};
+                keyboard.Refine(ref track,slider.Handle);
+                Check(track.kind=="slider" && track.angle==Math.PI/2,"vertical Windows trackbar");
+            }
+            foreach (int vk in new[]{8,46,13})
+            {
+                var model=new Interactions();
+                model.Reset(new XY(),1,4000);
+                for (int i=0;i<4;i++)
+                {
+                    var edit=new Input {kind="text",activity=true};
+                    int now=4000+20*i;
+                    keyboard.ReadKeys(ref edit,now,key=>key==vk);
+                    model.Step(edit,settings,now,.02,1);
+                    Check(edit.editing && edit.chars==0 && edit.shortcut==null &&
+                        model.kind=="text" && model.motion.b.goal.reaction==0,"no key animation for VK "+vk);
+                }
+                var released=new Input {kind="text"};
+                keyboard.ReadKeys(ref released,4080,key=>false);
+                Check(!released.editing,"editing key released");
+            }
+            keyboard.Clear();
+            var combined=new Input {kind="dot",left=true};
+            keyboard.ReadKeys(ref combined,4090,k=>k==27);
+            Check(combined.escape,"cancel held gesture");
+            keyboard.Wheel(120,false,false,false,false);
+            keyboard.Wheel(120,true,false,false,false);
+            keyboard.Read(ref combined,settings,4100,IntPtr.Zero,IntPtr.Zero);
+            Check(combined.horizontal && combined.wheel==120,"batched change of wheel axis");
+            keyboard.Clear();
+            var f=new Input{kind="dot",wheel=-120};
+            InputWindow.WheelAxis(ref f,"pr",false,false,false);
+            Check(f.horizontal && f.wheel==-120,"Premiere wheel");
+            InputWindow.WheelAxis(ref f,"pr",true,false,false);
+            Check(!f.horizontal && f.wheel==-120,"Premiere Ctrl+wheel");
+            InputWindow.WheelAxis(ref f,null,false,false,false);
+            Check(!f.horizontal && f.wheel==-120,"ordinary wheel");
+            InputWindow.WheelAxis(ref f,null,true,false,false);
+            Check(f.wheel==0,"Ctrl+wheel zoom outside Premiere");
+            foreach (string app in new[]{"ae","pr"})
+            foreach (int wheel in new[]{-120,120})
+            {
+                var zoom=new Input {kind="dot",wheel=wheel};
+                InputWindow.WheelAxis(ref zoom,app,false,app=="pr",app=="ae");
+                Check(zoom.zoom==app+(wheel<0?"ZoomIn":"ZoomOut"),"zoom direction");
+                var m=new Interactions();
+                m.Reset(zoom.p,1,0);
+                m.Step(zoom,new Settings(),1,.004,1);
+                Check(m.kind==zoom.zoom && m.sx==0 && m.sy==0,"zoom replaces wheel");
+                zoom.zoom=null;
+                InputWindow.WheelAxis(ref zoom,app,false,false,false);
+                Check(zoom.zoom==null && zoom.horizontal==(app=="pr"),"wheel outside viewer");
+            }
+        }
+        static void CheckAfterEffects()
+        {
+            var history=new PointerHistory();
+            IntPtr panel=(IntPtr)1;
+            var p=new XY(100,50);
+            Func<string,double,string> read=(k,t)=>history.ResolveTool(k,k=="dot",panel,p,t);
+            Check(read("aeSlip",0)=="aeSlip","AE slip on first frame");
+            p.x+=15;
+            Check(read("dot",15)=="aeSlip" && read("dot",5297)=="aeSlip","AE stationary arrow");
+            p.x+=60;
+            Check(read("dot",5300)=="aeSlip" && read("dot",5419)=="aeSlip","AE moving arrow");
+            Check(read("aeSlip",5420)=="aeSlip" && read("dot",5435)=="aeSlip","AE slip refresh");
+            Check(read("aeAnchor",5440)=="aeAnchor" && read("dot",7013)=="aeAnchor","AE tool change");
+            Check(history.ResolveTool("dot",false,panel,p,7020)=="dot" && read("dot",7030)=="dot","AE explicit selection");
+            read("aeSlip",7100);
+            p.y+=10;
+            Check(read("dot",7160)=="aeSlip" && read("dot",7280)=="dot","AE leave tool");
+            read("aeSlip",7300); panel=(IntPtr)2;
+            Check(read("dot",7310)=="dot","AE different panel");
+            read("aeSlip",7400);
+            Check(read("text",7410)=="text" && read("dot",7420)=="dot","AE text");
+            read("aeSlip",7500); history.Clear();
+            Check(read("dot",7510)=="dot" && read("prSlip",7520)=="prSlip" && read("dot",7530)=="dot","AE reset and Premiere");
+            read("aePick",7600);
+            history.Accept(new Input{kind="aePick",p=p,taps=1},false,panel,panel,7610);
+            Check(read("dot",7630)=="aePick" && read("dot",7760)=="dot","return from a stationary pick");
+            foreach(string pen in new[]{"aePen","aePenAdd"})
+            {
+                read(pen,8000);
+                foreach(string k in new[]{"dot","move",null,"dot"})
+                {
+                    p.x+=120;
+                    Check(history.ResolveTool(k,false,panel,p,8100+p.x,true)==pen,"pull a tangent through "+k);
+                }
+                Check(history.ResolveTool("dot",false,panel,p,8110+p.x)==pen,"pen release gap");
+                Check(history.ResolveTool("aeHand",false,panel,p,8200+p.x,true)=="aeHand","pen tool change");
+                read(pen,8300+p.x);
+                Check(history.ResolveTool("dot",true,(IntPtr)3,p,8400+p.x,true)=="dot","pen leaves panel");
+            }
+        }
+        static void CheckTimelineZoom()
+        {
+            var s=new Settings {duration=1100,sleepOn=false};
+            foreach(string origin in new[]{"dot","prRazor","scrollY","move"})
+            {
+                var model=new Interactions();
+                var f=new Input {kind=origin=="scrollY"?"dot":origin};
+                model.Reset(f.p,1,0);
+                var b=model.motion.b;
+                double now=0;
+                Action<int> run=frames=>{
+                    for(int i=0;i<frames;i++)
+                    {
+                        model.Step(f,s,now+=5,.005,1);
+                        f.wheel=f.taps=0;f.zoom=null;
+                    }
+                };
+                run(250);
+                if(origin=="move")
+                {
+                    double span=b.goal.cross;
+                    f.left=true;f.taps=1;run(60);
+                    Check(model.kind=="hold" && b.value.angle==0 && b.goal.cross>span,"centred move grip");
+                    f.kind="prCursorID-5";run(1);
+                    Check(model.kind==f.kind,"clip add replaces held drag");
+                    f.kind="dot";run(1);
+                    Check(model.kind=="dot","plain dot on clip movement");
+                    continue;
+                }
+                if(origin=="scrollY"){f.wheel=120;run(46);}
+                f.zoom="prZoomIn";f.wheel=-120;run(19);
+                double progress=origin=="prRazor" ? b.mix : b.value.reaction;
+                Check(b.effect=="prZoomIn" && progress>.37 && progress<.75,
+                    "timeline zoom onset from "+origin);
+                run(21);
+                Check(b.value.reaction==1 && b.toolFrom==null,"timeline zoom ready from "+origin);
+                f.zoom="prZoomIn";f.wheel=-120;run(6);
+                Check(b.value.reaction==1 && model.motion.springValues.pressure>.3,"repeat zoom pulses in place");
+                f.zoom="prZoomOut";f.wheel=120;run(27);
+                Check(b.effect=="prZoomOut" && b.toolFrom==null && b.value.reaction==1,"timeline reversal");
+                run(35);
+                Check(model.motion.zoomOrbit>0 && model.motion.zoomExit>.35,"zoom tail in flight");
+                if(origin=="prRazor")Check(b.mix==0,"blade stays behind the closing zoom arc");
+                f.zoom="prZoomIn";f.wheel=-120;run(1);
+                Check(model.motion.zoomExit>.3,"partly closed ring reopens continuously");
+                run(106);
+                Check(model.kind==f.kind && b.toolFrom==null && (f.kind=="dot"?b.value.reaction==0:b.effect==f.kind),
+                    "timeline zoom return to "+f.kind);
+                model.Reset(f.p,1,now);
+                f.kind="prZoomIn";run(33);
+                Check(model.motion.b.value.reaction==1,"selected zoom responds promptly");
+                f.zoom="prZoomIn";f.wheel=-120;run(44);
+                Check(model.motion.zoomOrbit==0,"selected zoom stays visible after pulse");
+            }
+        }
+
+        static void CheckEffects()
+        {
+            var s=new Settings();
+            var model=new Interactions();
+            var f=new Input{kind="dot",p=new XY(0,0)};
+            var m=model.motion;
+            double now=0;
+            model.Reset(f.p,1,now);
+            Action<int> run=frames=>{
+                for(int i=0;i<frames;i++)
+                {
+                    model.Step(f,s,now+=5,.005,1);
+                    f.taps=0;
+                }
+            };
+            f.taps=1; f.left=true;run(1);
+            f.p.y+=3;run(12);
+            Check(m.dragY==0 && m.dragX==0,"small click travel");
+            f.p.y+=35;run(50);
+            Check(m.springValues.pullX<-.1,"vertical drag tension");
+            f.left=false;run(11);
+            Check(m.springValues.pullX>.045 && m.springValues.pullX<.17,"soft drag release");
+            run(200);
+            Check(Math.Abs(m.springValues.pullX)<.001,"settled motion");
+            s.longPressOn=false;
+            foreach(string zoom in new[]{"aeZoomIn","aeZoomOut","prZoomIn","prZoomOut"})
+            {
+                f.kind=zoom;run(185);
+                f.kind="dot";run(1);
+                Check(m.ringAt==now && m.zoomOrbit>2 && m.ringSweep>.99,"zoom release "+zoom);
+                run(180);
+            }
+            s.reduced=true;f.kind="dot";f.taps=1;run(1);f.p.x-=80;run(10);
+            Check(m.springValues.pullX==0,"reduced animation");
+        }
+        static void CheckCursorGaps()
+        {
+            var history=new PointerHistory();
+            var info=new Pointers.Info{point=new XY(100,50),flags=1};
+            IntPtr desktop=(IntPtr)1,tray=(IntPtr)2;
+            string kind=history.Candidate("link",info,desktop,desktop,0);
+            history.Accept(new Input{p=info.point,kind=kind},false,desktop,desktop,0);
+            info.flags=0;
+            Check(Engine.ShellFallback(info,true)=="dot" && Engine.ShellFallback(info,false)==null,"hidden taskbar");
+            for (int ms=1;ms<=100;ms++)
+            {
+                info.point.x++;
+                kind=history.Candidate(null,info,tray,tray,ms);
+                bool show=kind!=null && history.Accept(new Input{kind=kind,p=info.point,activity=true},true,tray,tray,ms);
+                Check(show==(ms<90),"bounded shell gap "+ms);
+            }
+            history.Candidate("dot",info,tray,tray,110);
+            info.flags=2;
+            Check(Engine.ShellFallback(info,true)==null,"taskbar touch");
+            Check(history.Candidate(null,info,tray,tray,111)==null,"touch during shell gap");
+            info.flags=1; info.cursor=(IntPtr)123;
+            Check(Engine.ShellFallback(info,true)==null,"custom on taskbar");
+            Check(history.Candidate(null,info,tray,tray,112)==null,"custom during shell gap");
+            foreach(string transient in new[]{"busy","working"})
+            {
+                history.Candidate(transient,info,desktop,desktop,120);
+                history.Accept(new Input{kind=transient},false,desktop,desktop,120);
+                info.cursor=IntPtr.Zero;
+                Check(history.Candidate(null,info,desktop,desktop,140)==null,"stale "+transient);
+            }
+        }
+        static void CheckUndo()
+        {
+            foreach (string tool in new[]{"aePen","prHand"})
+            {
+                var s=new Settings();
+                var model=new Interactions();
+                var f=new Input {kind=tool};
+                model.Reset(f.p,1,0);
+                model.Step(f,s,10,.01,1);
+                double normal=model.motion.b.value.reaction;
+                f.undo=true;
+                model.Step(f,s,20,.01,1);
+                Check(model.kind==tool && Math.Abs(model.motion.b.value.reaction/normal-(tool=="aePen"?2.2:2))<.0001,
+                      "undo speed "+tool);
+                f.undo=false;
+                double before=model.motion.b.value.reaction;
+                model.Step(f,s,420,.01,1);
+                Check(Math.Abs(model.motion.b.value.reaction-before-normal)<.0001,"undo speed expires");
+                f.kind=tool=="aePen"?"aeHand":"prPen";
+                model.Step(f,s,430,.01,1);
+                double step=model.motion.b.toolProgress;
+                f.undo=true;
+                model.Step(f,s,440,.01,1);
+                Check(step>0 && step<1 && Math.Abs(model.motion.b.toolProgress/step-(tool=="aePen"?2.2:2))<.0001,
+                      "undo between tools "+tool);
+            }
+        }
+        static void CheckBrowser()
+        {
+            Check(BrowserInput.Supported("chrome") && BrowserInput.Supported("Helium") &&
+                BrowserInput.Supported("firefox") && !BrowserInput.Supported("msedgewebview2") &&
+                !BrowserInput.Supported("AfterFX") && !BrowserInput.Supported("Telegram"),"browser scope");
+            Check(BrowserInput.Shortcut(k=>k==17 || k==84)==WebAction.Open &&
+                BrowserInput.Shortcut(k=>k==17 || k==16 || k==84)==WebAction.Open &&
+                BrowserInput.Shortcut(k=>k==17 || k==87)==WebAction.Close &&
+                BrowserInput.Shortcut(k=>k==17 || k==16 || k==87)==WebAction.None &&
+                BrowserInput.Shortcut(k=>k==17 || k==9)==WebAction.Next &&
+                BrowserInput.Shortcut(k=>k==17 || k==9 || k==16)==WebAction.Previous &&
+                BrowserInput.Shortcut(k=>k==17 || k==18 || k==84)==WebAction.None &&
+                BrowserInput.Shortcut(k=>k==116)==WebAction.Load,"browser shortcuts");
+            var model=new Interactions();
+            var s=new Settings();
+            var f=new Input {kind="link",browser=true,middle=true,taps=4};
+            var browser=new BrowserInput();
+            Check(browser.ReadShortcut(false,s,k=>k==17 || k==84)==WebAction.None &&
+                browser.ReadShortcut(false,s,k=>k==17 || k==87)==WebAction.None &&
+                browser.ReadShortcut(false,s,k=>k==116)==WebAction.None &&
+                browser.ReadShortcut(true,s,k=>k==17 || k==9 || k==16)==WebAction.Previous &&
+                browser.ReadShortcut(true,s,k=>k==17 || k==9)==WebAction.None &&
+                browser.ReadShortcut(true,s,k=>k==17)==WebAction.None &&
+                browser.ReadShortcut(true,s,k=>k==17 || k==9)==WebAction.Next,"focused browser shortcut edges");
+            model.Reset(f.p,1,0);
+            var web=model.motion.web;
+            model.Step(f,s,4,.004,1);
+            Check(model.kind=="middle" && web.action==WebAction.None,"regular middle click on browser link");
+            f.taps=0; f.middle=false; f.web=WebAction.Open;
+            model.Step(f,s,35,.031,1);
+            Check(web.action==WebAction.Open && model.kind=="link","open keeps hotspot");
+            f.web=WebAction.Load;
+            model.Step(f,s,75,.04,1);
+            Check(web.action==WebAction.Open && web.start==35,"navigation cannot interrupt tab launch");
+            for(int frame=0;frame<=120;frame++)
+            {
+                double x,y,backX,backY;
+                Renderer.TabPoint(WebAction.Next,frame/120.0,out x,out y);
+                Renderer.TabPoint(WebAction.Previous,frame/120.0,out backX,out backY);
+                Check(x==-backX && y==backY && x*x+y*y>4,"switch direction and clear hotspot");
+            }
+            f.web=WebAction.None;
+            model.Step(f,s,615,.004,1);
+            Check(web.action==WebAction.None,"open fades");
+            f.web=WebAction.Close;
+            model.Step(f,s,620,.005,1);
+            Check(model.kind=="link" && web.action==WebAction.Close,"keyboard close keeps hotspot");
+            f.taps=0;f.panCursor=true;f.web=WebAction.None;
+            model.Step(f,s,650,.03,1);
+            Check(web.action==WebAction.None && model.kind=="pan","late autoscroll overrides tab");
+            f.p.y+=26;model.Step(f,s,658,.008,1);
+            Check(model.kind=="scrollY" && model.pan,"confirmed drag on browser");
+            f.panCursor=false;f.taps=4;
+            model.Step(f,s,690,.032,1);
+            Check(model.kind=="link" && !model.pan && web.action==WebAction.None,
+                "click that stops autoscroll does not start a second reaction");
+            model.Reset(f.p,1,700);
+            f.taps=0;f.web=WebAction.Load;model.Step(f,s,710,.01,1);
+            model.Step(f,s,738,.028,1);
+            Check(web.start==710,"reload event after F5 continues the same arc");
+            f.web=WebAction.Complete;model.Step(f,s,940,.016,1);
+            Check(web.finish==940 && web.action==WebAction.Load,"finish browser load");
+            f.web=WebAction.None;model.Step(f,s,1320,.016,1);
+            Check(web.action==WebAction.None,"load clears");
+            f.web=WebAction.Next;model.Step(f,s,1350,.03,1);
+            Check(web.action==WebAction.Next,"switch direction");
+            f.web=WebAction.None; f.wheel=120;model.Step(f,s,1370,.02,1);
+            Check(web.action==WebAction.None && model.kind=="scrollY","wheel takes priority");
+            f.wheel=0; f.web=WebAction.Open;
+            s.browserOpenOn=false;model.Step(f,s,1400,.03,1);
+            Check(web.action==WebAction.None,"disabled browser setting");
+            s.browserOpenOn=true; s.reduced=true;model.Step(f,s,1410,.01,1);
+            Check(web.action==WebAction.None,"reduced browser motion");
+            f.browser=false;s.reduced=false;model.Step(f,s,1420,.01,1);
+            Check(web.action==WebAction.None,"no leak to other programs");
+            f=new Input {kind="text",browser=true,editing=true,chars=3};
+            model.Step(f,s,1450,.03,1);
+            Check(model.kind=="typing","typing in browser");
+            f.editing=false; f.chars=0; f.web=WebAction.Close;
+            model.Step(f,s,1480,.03,1);
+            Check(web.action==WebAction.Close && !model.IsTyping(s,1480),"close while typing");
+            f=new Input {kind="dot",browser=true,middle=true,taps=4};
+            model.Step(f,s,1500,.02,1);
+            Check(model.kind=="middle" && web.action==WebAction.None,"browser frame uses normal middle");
+            f.taps=0;f.p.y+=26;model.Step(f,s,1540,.02,1);
+            Check(model.pan && model.kind=="scrollY","ordinary middle drag in browser");
+            f=new Input {kind="working",browser=true};
+            model.Step(f,s,1560,.02,1);
+            Check(web.action==WebAction.Load && model.kind=="dot","browser load replaces working");
+            model.Reset(f.p,1,1600);model.Step(f,s,1610,.01,1);
+            Check(web.action==WebAction.Load,"browser busy after reset");
+            f.kind="dot";model.Step(f,s,1620,.01,1);
+            Check(web.finish==1800,"quick busy pulse has a minimum display time");
+            foreach(double duration in new[]{190,240,425,650,850,1540,5200})
+            {
+                double arc=Math.PI,dist=2.12,tip=double.NegativeInfinity;
+                for(int i=0;i<=BrowserMotion.LoadExit;i++)
+                {
+                    double mid,sweep,orbit,width;
+                    Renderer.LoadArc(duration+i,duration,out mid,out sweep,out orbit,out width);
+                    Check(sweep<Math.PI && sweep<=arc && orbit<=dist && mid+sweep>=tip-1e-10,
+                        "load exit cannot fill, expand or reverse");
+                    arc=sweep;dist=orbit;tip=mid+sweep;
+                }
+                Check(arc==0 && dist==0,"load arc ends at the hotspot");
+            }
+            foreach(double span in new[]{.1,1.3,Math.PI})
+            {
+                double arc=span,dist=2.79,tip=double.NegativeInfinity;
+                for(int i=0;i<=Renderer.ZoomExit;i++)
+                {
+                    double mid=-Math.PI/2,sweep=span,orbit=2.79,width=.54;
+                    Renderer.ZoomTail(i/Renderer.ZoomExit,ref mid,ref sweep,ref orbit,ref width);
+                    Check(sweep<=arc && orbit<=dist && mid+sweep>=tip-1e-10,"zoom tail cannot refill, expand or reverse");
+                    arc=sweep;dist=orbit;tip=mid+sweep;
+                }
+                Check(arc==0 && dist==0,"zoom tail ends at the hotspot");
+            }
+        }
+        static void CheckActionReplays()
+        {
+            var settings=new Settings();
+            var a=new ActionMotion();
+            foreach(var initial in new[]{EditGesture.Undo,EditGesture.Redo,EditGesture.Cut})
+            {
+                var f=new Input {kind="dot",gesture=initial};
+                a.Reset();
+                a.Step(f,settings,f.p,1,0,.01,false);
+                if(initial==EditGesture.Cut)
+                {
+                    double gap=0;
+                    for(int i=1;i<=620;i++)
+                    {
+                        var pose=a.At(i);
+                        Check(pose.gap>=0 && pose.gap<=.8 && Math.Abs(pose.squeeze)<.06 &&
+                            (i<=230 ? pose.gap>=gap : pose.gap<=gap),"single smooth cut");
+                        if(i==230)Check(pose.gap>.7,"cut opens");
+                        if(i>=510)Check(pose.gap==0,"cut closes cleanly");
+                        gap=pose.gap;
+                    }
+                }
+                foreach(double ms in new[]{58.0,198,485,922})
+                {
+                    var before=a.At(ms);
+                    if(initial!=EditGesture.Cut)f.gesture=f.gesture==EditGesture.Undo?EditGesture.Redo:EditGesture.Undo;
+                    a.Step(f,settings,f.p,1,ms,.01,false);
+                    var after=a.At(ms);
+                    Check(Math.Abs(before.angle-after.angle)+Math.Abs(before.orbit-after.orbit)+
+                        Math.Abs(before.span-after.span)+Math.Abs(before.visible-after.visible)+
+                        Math.Abs(before.gap-after.gap)+
+                        Math.Abs(before.squeeze-after.squeeze)<1e-8,"continuous replay "+initial);
+                }
+                var end=a.At(a.start+(initial==EditGesture.Cut?620:560));
+                Check(end.visible==0 && end.span==0 && end.gap==0 && end.squeeze==0,
+                    "clean return "+initial);
+            }
+            foreach(double hz in new[]{60.0,144,240})
+            {
+                var f=new Input {kind="forbidden"};
+                a.Reset();
+                for(int i=0;i<hz/2;i++)a.Step(f,settings,f.p,1,0,1/hz,true);
+                Check(Math.Abs(a.ban-1)<.001,"forbidden settle");
+                f.kind="dot";
+                a.Step(f,settings,f.p,1,0,1/hz,false);
+                Check(a.ban>.88 && a.ban<1,"fold without an instant size change");
+                double interrupted=a.ban;
+                f.kind="forbidden";
+                a.Step(f,settings,f.p,1,0,1/hz,true);
+                Check(a.ban<1 && Math.Abs(a.ban-interrupted)<.16,"forbidden re-entry preserves velocity");
+                for(int i=0;i<hz/2;i++)a.Step(f,settings,f.p,1,0,1/hz,true);
+                Check(Math.Abs(a.ban-1)<.001,"forbidden re-entry settles");
+                f.kind="dot";
+                for(int i=0;i<hz/5;i++)a.Step(f,settings,f.p,1,0,1/hz,false);
+                Check(a.ban==0,"release forbidden");
+            }
+        }
+        static void CheckGestures()
+        {
+            var s=new Settings();
+            var model=new Interactions();
+            var a=model.motion.actions;
+            var f=new Input {kind="dot",browser=true};
+            model.Reset(f.p,1,0);
+            foreach(int vk in new[]{187,107,189,109,48,96})
+            {
+                var expected=vk==187 || vk==107 ? WebAction.ZoomIn : vk==189 || vk==109 ? WebAction.ZoomOut : WebAction.ZoomReset;
+                Check(BrowserInput.Shortcut(k=>k==17 || k==vk)==expected,"browser zoom key "+vk);
+            }
+            Check(BrowserInput.WheelZoom(-1,true,s)==WebAction.ZoomIn && BrowserInput.WheelZoom(120,true,s)==WebAction.ZoomOut &&
+                BrowserInput.WheelZoom(-120,false,s)==WebAction.None,"focused browser wheel zoom");
+            f.web=WebAction.ZoomIn;model.Step(f,s,10,.01,1);
+            model.Step(f,s,18,.008,1);
+            Check(model.kind=="dot" && model.motion.web.start==10 && model.motion.web.action==WebAction.ZoomIn,
+                "trackpad deltas preserve the ring");
+            var zoom=model.motion.web;
+            Check(zoom.finish==228 && zoom.ZoomRadius(10)<1 && zoom.ZoomRadius(90)<3 && zoom.ZoomRadius(170)==3.5,
+                "browser zoom grows from the centre");
+            f.web=WebAction.ZoomOut;model.Step(f,s,320,.016,1);
+            Check(zoom.ZoomRadius(320)==3.5 && Math.Abs(zoom.ZoomProgress(320)-.4)<.001 &&
+                Math.Abs(zoom.ZoomRadius(480)-1.46)<.001,"browser reverses a partially closed ring");
+            f.web=WebAction.None;
+            f.browser=false;Check(model.Step(f,s,327,.007,1),"erase zoom ring on browser exit");
+            Check(model.motion.web.action==WebAction.None,"no zoom outside browsers");
+            s.browserZoomOn=false;f.browser=true;f.web=WebAction.ZoomIn;model.Step(f,s,332,.005,1);
+            Check(model.motion.web.action==WebAction.None && BrowserInput.WheelZoom(-120,true,s)==WebAction.None,"zoom disabled");
+            f.web=WebAction.None;
+            foreach(var command in new[]{EditGesture.Undo,EditGesture.Redo,EditGesture.Cut})
+            {
+                f.gesture=command;
+                model.Reset(f.p,1,0);model.Step(f,s,10,.01,1);
+                Check(a.gesture==command && a.start==10 && model.kind=="dot","start "+command);
+                f.gesture=EditGesture.None;
+                Check(model.Step(f,s,650,.01,1),"erase "+command+" on a stationary cursor");
+                Check(a.gesture==EditGesture.None,"finish "+command);
+            }
+            s.historyOn=s.cutOn=false;
+            f.gesture=EditGesture.Cut;model.Step(f,s,660,.01,1);
+            Check(a.gesture==EditGesture.None,"cut disabled");
+            f.gesture=EditGesture.Undo;model.Step(f,s,670,.01,1);
+            Check(a.gesture==EditGesture.None,"history disabled");
+            f=new Input {kind="slider",left=true,angle=Math.PI/2,taps=1};
+            model.Step(f,s,680,.01,1);
+            f.taps=0;f.p.x+=30;model.Step(f,s,696,.016,1);
+            Check(a.slider==0,"cross-axis slider movement");
+            f.p.y+=30;model.Step(f,s,712,.016,1);
+            Check(a.slider>0 && a.slider<=.18 && Math.Abs(Math.Cos(model.motion.b.goal.angle))<.001,"vertical slider velocity");
+            s.sliderOn=false;model.Step(f,s,728,.016,1);
+            Check(a.slider==0,"slider disabled");
+            f.kind="forbidden";model.Step(f,s,740,.012,1);
+            Check(a.ban>0 && model.kind=="forbidden","no-drop takes priority during drag");
+            s.reduced=true;model.Step(f,s,760,.02,1);
+            Check(a.ban==1,"reduced motion keeps the no-drop sign");
+        }
+        internal static void Run()
+        {
+            CheckPointers();
+            CheckBrowser();
+            CheckGestures();
+            CheckActionReplays();
+            CheckTimelineZoom();
+            CheckEffects();
+            CheckUndo();
+            CheckAfterEffects();
+            CheckCursorGaps();
+            var s = new Settings();
+            Check(s.sleepOn && s.sleepDelay==5 && s.typingStartDelay==0,"default sleep and typing times");
+            var limits=new Settings {sleepDelay=0,typingStartDelay=2050}.Validate();
+            Check(limits.sleepDelay==1 && limits.typingStartDelay==2000,"timing limits");
+            Check(new Settings {typingStartDelay=-10}.Validate().typingStartDelay==0,"minimum entry delay");
+            Check(new Settings {sleepDelay=61}.Validate().sleepDelay==60,"maximum sleep delay");
+            var model = new Interactions();
+            var input = new Input { p = new XY(-320, 180), kind = "dot" };
+            const double scale = 2;
+            double now = 0;
+            model.Reset(input.p, scale, now);
+            Action<double, string> expect = (ms, expected) =>
+            {
+                now += ms;
+                model.Step(input, s, now, ms / 1000, scale);
+                Check(model.kind == expected, now + "ms: expected " + expected + ", got " + model.kind);
+                input.taps = input.chars = input.wheel = 0;
+                input.shortcut = null;
+                input.editing = false;
+                input.cancelTyping = input.escape = input.activity = false;
+            };
+
+            expect(4999, "dot"); expect(1, "sleep");
+            Check(model.motion.idleMs==5000,"idle clock includes sleep");
+            input.activity = true; expect(8, "sleep");
+            input.editing = true; expect(8, "dot");
+            Check(model.motion.idleMs==0 && model.motion.wakeAt<0,"keyboard activity without wake impulse");
+            expect(5000, "sleep");
+            input.p.x += 2; expect(8, "dot");
+            Check(model.motion.point.x == -159 && model.motion.point.y == 90, "DIP conversion");
+            Check(model.motion.wakeAt==now && model.motion.wakeX==1 && model.motion.wakeY==0,"wake direction");
+            input.p.y++; expect(8,"dot"); Check(model.motion.wakeAt==now-8,"single wake impulse");
+            input.taps = 2; expect(8, "dot");
+            Check(model.motion.wakeAt<0,"click cancels wake");
+            foreach (string hover in new[]{"link","text"})
+            {
+                input.kind=hover; input.activity=true; expect(2400,hover);
+                Check(model.motion.relaxed>.99,"first idle stage "+hover);
+                input.activity=true; expect(2600,"sleep");
+                expect(7000,"sleep"); Check(model.motion.faded>.99,"idle halo fades "+hover);
+                expect(8000,"sleep"); Check(model.motion.deep>.99,"deep rest "+hover);
+                input.p.x++; expect(8,hover);
+                Check(model.motion.wakeAt==now && model.motion.idleMs==0,"wake from "+hover);
+            }
+            input.kind="dot"; expect(8,"dot"); s.idleOn=s.wakeOn=false; expect(5000,"sleep");
+            Check(model.motion.idleMs==0,"legacy sleep without stages");
+            input.p.x--; expect(8,"dot"); Check(model.motion.wakeAt<0,"wake disabled");
+            s.idleOn=s.wakeOn=true;
+            s.sleepDelay=1; expect(999,"dot"); expect(1,"sleep");
+            s.sleepOn=false; input.p.x++; expect(8,"dot"); expect(61000,"dot");
+            Check(model.motion.idleMs==0 && model.motion.wakeAt<0,"sleep off cancels the entire cycle");
+            s.sleepOn=true; s.sleepDelay=60; expect(59999,"dot"); expect(1,"sleep");
+            input.p.x--; expect(8,"dot"); Check(model.motion.wakeAt==now,"wake after custom delay");
+            s.sleepDelay=5;
+
+            input.left=true; input.taps=1; expect(8,"dot"); expect(419,"dot"); expect(1,"longPress");
+            input.p.x+=8; expect(8,"dot"); input.p.x-=8; expect(500,"dot");
+            Check(model.motion.ringPower<.1 && model.motion.ringSweep<.01,"partial hold flashed a full ring");
+            input.left=false; expect(8,"dot");
+            input.kind="link"; input.left=true; input.taps=1; expect(8,"link");
+            Check(model.motion.springValues.press>0,"normal link press");
+            expect(420,"longPress");
+            Check(model.motion.longLink && model.motion.b.goal.ink==1,"held link retains accent");
+            for(int i=0;i<100;i++)expect(8,"longPress");
+            input.left=false; expect(8,"link");
+            Check(model.motion.springValues.pop>0,"normal link release");
+            Check(model.motion.ringAt==now && model.motion.b.effect!="longPress" &&
+                model.motion.b.value.reaction==0,"closed ring releases independently");
+            input.left=true; input.taps=1; expect(8,"link"); input.p.x-=8; expect(8,"link");
+            Check(model.motion.ringAt<0,"next press clears the outgoing ring");
+            input.p.x+=8; expect(420,"link"); input.left=false; expect(8,"link");
+            s.longPressOn=false; input.left=true; input.taps=1; expect(8,"link"); expect(500,"link");
+            input.left=false; expect(8,"link"); s.longPressOn=true;
+            input.kind="text"; input.left=true; input.taps=1; expect(8,"text");
+            input.p.x-=12; expect(500,"text"); input.p.x+=20; expect(8,"text");
+            input.p.y+=8; expect(8,"text");
+            input.kind="dot"; expect(8,"dot"); input.kind="text"; expect(8,"text");
+            input.left=false; expect(8,"text");
+
+            foreach(string cursor in new[]{"busy","working"})
+            {
+                input.shortcut="copy"; expect(8,"copy");
+                input.kind=cursor; input.wheel=360; expect(8,cursor);
+                input.kind="dot"; expect(8,"dot"); Check(model.motion.rush==0,"no stale wheel");
+                input.kind="move"; input.left=true; input.taps=1; expect(8,"hold");
+                input.kind=cursor; expect(8,cursor); input.kind="dot"; expect(500,"dot");
+                input.left=false; expect(8,"dot");
+                s.busyOn=s.workingOn=false; input.kind=cursor; expect(8,"dot");
+                s.busyOn=s.workingOn=true;
+                s.context=false; expect(8,"dot"); s.context=true;
+                input.kind="dot"; expect(8,"dot");
+            }
+            input.kind = "resize";
+            foreach (double a in new[] { Math.PI / 4, -Math.PI / 4, Math.PI / 2, 0 })
+            {
+                input.angle = a; expect(16, "resize");
+                Check(Math.Abs(Math.Sin(model.motion.b.goal.angle - a)) < 1e-8, "resize axis");
+            }
+            input.kind = "move"; expect(16, "move");
+            input.taps = 1; input.left = true; expect(8, "hold");
+            input.kind = "text"; expect(16, "hold");
+            input.left = false; expect(16, "text");
+            input.chars = 2; expect(8, "text");
+            input.p.x+=80; input.kind="link"; expect(40,"link");
+            input.kind="text";
+            input.chars = 1; expect(8, "typing"); expect(899, "typing"); expect(1, "text");
+            input.chars = 3; expect(8, "typing");
+            input.p.x += 90; input.kind="link"; expect(8, "typing");
+            input.p.y -= 110; input.kind="dot"; expect(891,"typing"); expect(1,"dot");
+            input.kind="text"; input.chars=3; expect(8,"typing");
+            input.taps=1; expect(8,"text");
+            s.typingThreshold=1; s.typingDelay=200;
+            input.editing=true; expect(8,"text");
+            input.chars=1; expect(8,"typing"); expect(199,"typing"); expect(1,"text");
+            s.typingThreshold=10; s.typingDelay=3000;
+            model.Reset(input.p,scale,now);
+            input.chars=9; expect(8,"text"); input.chars=1; expect(3000,"text");
+            input.chars=9; expect(2999,"typing"); expect(2999,"typing"); expect(1,"text");
+            s=new Settings {typingThreshold=3,typingStartDelay=300,typingDelay=600};
+            model.Reset(input.p,scale,now);
+            input.chars=2; expect(8,"text");
+            input.chars=1; expect(200,"text");
+            input.chars=1; expect(150,"text");
+            input.p.x++; input.kind="dot"; expect(149,"dot"); expect(1,"typing");
+            input.chars=1; expect(100,"typing"); expect(599,"typing"); expect(1,"dot");
+            input.chars=1; expect(5,"typing"); input.taps=1; expect(8,"dot");
+            input.chars=3; expect(5,"dot"); input.taps=1; expect(80,"dot"); expect(225,"dot");
+            s.typingStartDelay=900;
+            input.chars=3; expect(8,"dot"); expect(600,"dot"); expect(300,"dot");
+            input.chars=1; expect(10,"dot"); expect(300,"dot");
+            model.Reset(input.p,scale,now);
+            s=new Settings {typingThreshold=4,typingStartDelay=100,typingDelay=500};
+            input.chars=4; expect(8,"dot"); expect(100,"typing"); expect(400,"dot");
+            input.chars=1; expect(649,"typing"); expect(500,"dot");
+            input.chars=1; expect(650,"dot"); expect(100,"dot");
+            input.chars=3; expect(20,"dot"); expect(100,"typing");
+            input.cancelTyping=true; expect(4,"dot"); input.chars=1; expect(10,"dot");
+            input.chars=3; expect(20,"dot"); expect(100,"typing"); expect(400,"dot");
+            input.taps=1; expect(10,"dot"); input.chars=1; expect(10,"dot"); expect(100,"dot");
+            input.chars=2; expect(10,"dot"); input.cancelTyping=true; expect(10,"dot");
+            input.chars=1; expect(10,"dot"); expect(100,"dot");
+            s=new Settings(); input.kind="text";
+
+            input.shortcut = "copy"; expect(8, "copy");
+            input.wheel = 120; expect(8, "scrollY");
+            Check(model.sy == 1 && model.sx == 0, "vertical sign");
+            Check(model.motion.rush==0,"single wheel step");
+            input.wheel=120; expect(200,"scrollY"); Check(model.motion.rush==0,"slow wheel");
+            for(int i=0;i<4;i++){input.wheel=120; expect(35,"scrollY");}
+            double peak=model.motion.rush;
+            Check(peak>.6 && peak<=1,"rapid detents");
+            expect(150,"scrollY"); Check(model.motion.rush>0 && model.motion.rush<peak,"smooth wheel decay");
+            input.wheel=-120; expect(8,"scrollY"); Check(model.motion.rush==0,"reverse wheel");
+            Check(model.motion.b.value.scrollY<-.8 && model.motion.b.value.reverse>.9,"wheel collapsed on reversal");
+            for(int i=0;i<20;i++){input.wheel=-20; expect(8,"scrollY");}
+            Check(model.motion.rush>.2,"fractional wheel deltas");
+            input.horizontal = true; input.wheel = -120; expect(8, "scrollX");
+            Check(model.sx == -1 && model.sy == 0, "horizontal sign");
+            Check(model.motion.rush==0,"change wheel axis");
+            input.wheel=-360; expect(20,"scrollX"); Check(model.motion.rush>0,"batched detents");
+            input.zoom="aeZoomIn"; input.wheel=-360; expect(8,"aeZoomIn");
+            Check(model.motion.rush==0,"no rush for zoom");
+            input.p.y+=100; expect(75,"aeZoomIn");
+            expect(135,"text");
+            input.zoom=null; s.fastScrollOn=false; input.wheel=-360; expect(8,"scrollX");
+            Check(model.motion.rush==0,"fast scroll disabled"); s.fastScrollOn=true;
+            expect(349, "scrollX"); expect(1, "text");
+            foreach (bool horizontal in new[]{false,true})
+            {
+                input.horizontal=horizontal;
+                string axis=horizontal?"scrollX":"scrollY";
+                model.Reset(input.p,scale,now);
+                input.kind="dot"; input.wheel=360; expect(8,axis);
+                for(int i=0;i<5;i++)
+                {
+                    if(horizontal)input.p.y+=2; else input.p.x+=2;
+                    expect(12,axis);
+                }
+                var pose=model.motion.b.value;
+                double length=pose.scrollX+pose.scrollY, rush=model.motion.rush;
+                if(horizontal)input.p.y+=2; else input.p.x+=2;
+                expect(4,"dot");
+                Check(pose.scrollX+pose.scrollY>0 && pose.scrollX+pose.scrollY<length &&
+                    model.motion.rush>0 && model.motion.rush<rush,"coast from fast scroll "+axis+" "+length+" -> "+
+                    (pose.scrollX+pose.scrollY)+", rush "+rush+" -> "+model.motion.rush);
+                input.p.x+=50; input.wheel=-120; expect(4,axis);
+                input.kind="link"; input.p.y+=30; expect(8,"link");
+                input.kind="text";
+                input.wheel=120; expect(8,horizontal?"scrollX":"scrollY");
+                input.wheel=120; input.chars=1; expect(8,"text");
+                input.chars=2; expect(60,"typing");
+                input.editing=true; input.wheel=-60; expect(60,"typing");
+                input.editing=true; expect(70,"typing");
+                input.wheel=-120; expect(80,"typing");
+                input.editing=true; expect(80,"typing");
+                input.wheel=-120; expect(100,"typing");
+                Check(model.motion.b.goal.scrollX==0 && model.motion.b.goal.scrollY==0,"no wheel during edits");
+                input.wheel=120; expect(90,horizontal?"scrollX":"scrollY");
+                expect(350,"text");
+            }
+            input.shortcut = "paste"; expect(8, "paste"); expect(1119, "paste"); expect(1, "text");
+            input.shortcut = "paste"; expect(8, "paste"); input.chars = 1; expect(8, "text");
+            input.shortcut = "copy"; expect(8, "copy"); input.taps = 1; expect(8, "text");
+
+            input.kind = "dot"; input.taps = 4;
+            expect(8, "middle"); expect(545, "middle"); expect(1, "dot");
+            input.middle = true; input.taps = 4; expect(8, "middle");
+            input.p.x += 18; expect(600, "dot"); Check(!model.pan, "unconfirmed click expires inside dead zone");
+            input.p.x++; expect(8, "scrollX");
+            Check(model.pan && model.sx > 0 && model.sy == 0, "horizontal autoscroll");
+            Check(model.motion.rush==0,"pan has no rapid wheel impulse");
+            input.p = new XY(model.origin.x - 24, model.origin.y + 32); expect(8, "scrollY");
+            Check(model.pan && model.sx < 0 && model.sy > 0 && Math.Abs(model.sx / model.sy + .75) < 1e-8,
+                  "diagonal autoscroll");
+            input.p=model.origin; expect(8,"pan"); Check(!model.pan,"return to stationary pan marker");
+            input.escape = true; expect(8, "dot"); Check(!model.pan, "escape");
+            input.taps = 4; expect(8, "middle"); input.p.y -= 50; expect(8, "scrollY");
+            Check(model.sy < 0, "upward autoscroll");
+            input.middle = false; expect(8, "dot"); Check(!model.pan, "middle release");
+            input.panCursor=true; expect(8,"pan"); expect(1800,"pan");
+            Check(model.motion.b.nextEffect=="pan","browser center distinct from a click");
+            input.p.y+=26; expect(8,"scrollY");
+            Check(model.pan && model.sy>0 && model.sx==0,"latched browser autoscroll");
+            input.p=model.origin; expect(8,"pan");
+            input.taps=4; expect(8,"dot"); expect(8,"dot");
+            input.panCursor=false; expect(8,"dot"); Check(!model.pan,"no stranded middle marker");
+            input.taps=4; expect(8,"middle");
+            input.p.x+=30; input.panCursor=true; expect(30,"scrollX");
+            input.escape=true; expect(8,"dot"); expect(8,"dot");
+            input.panCursor=false; expect(8,"dot");
+            input.kind="aeHand"; input.middle=true; input.taps=4; expect(8,"middle");
+            input.p.x+=40; expect(600,"aeHand"); input.middle=false;
+            input.kind="grab"; expect(16,"grab");
+            input.taps=1; input.left=true; expect(16,"grabbing");
+            input.kind="dot"; expect(16,"grabbing");
+            Check(model.motion.b.nextEffect=="aeHand" && model.motion.b.goal.grip==1,"continuous hand grip");
+            input.left=false; input.kind="grab"; expect(16,"grab");
+            Check(model.motion.b.goal.grip==0,"released hand");
+
+            s.context = false; input.kind = "link"; input.shortcut = "paste";
+            input.wheel = 120; input.chars = 3; input.taps = 4; expect(8, "dot");
+            s.context = true; s.reduced = true; expect(8, "link");
+            Check(model.motion.b.value.ink == 1, "reduced motion");
+            model.Reset(input.p, scale, now); input.kind = "dot"; expect(8, "dot");
+            expect(5000,"sleep"); input.p.y++; expect(8,"dot");
+            input.horizontal=true; input.wheel=480; expect(8,"scrollX");
+            Check(model.motion.rush==0 && model.motion.wakeAt<0 && model.motion.idleMs==0,"reduced effects");
+        }
+    }
+}

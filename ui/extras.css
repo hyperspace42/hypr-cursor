@@ -1,0 +1,59 @@
+#recordHotkey{flex:1;min-width:0;justify-content:space-between;text-align:left;border-radius:8px}
+#recordHotkey svg{width:15px;height:15px;color:var(--muted)}
+#recordHotkey:is(:hover,.listening),#recordHotkey:hover svg{color:var(--blue)}
+#recordHotkey.listening #hotkeyHint{display:block;color:var(--ink)}
+#hotkeyText{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+@media(min-width:730px){#formPanel{gap:clamp(7px,calc(10cqh - 41px),24px)}}
+#feel{font:inherit;color:inherit;background:var(--field);border:0;border-radius:10px;padding:7px}
+#deforms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px}
+#deforms:before{content:'Деформация';grid-column:1/-1;color:var(--muted);font-size:13px}
+#deforms .setting{font-size:clamp(11px,3.55cqw,15px);gap:2px}
+#effectsPanel{height:auto;grid-template-rows:auto auto}
+#commonEffects,#browserEffects{grid-template-rows:none;grid-auto-rows:auto;gap:0}
+#effectsPanel .toggle{padding-block:4px}
+#library{
+  width:min(460px,94vw);max-height:92svh;padding:clamp(15px,2.1vw,25px);overflow:auto;
+  color:var(--ink);background:var(--card);border:1px solid var(--rim);border-radius:24px;
+  box-shadow:0 16px 70px #0803054d;font-size:14px;overscroll-behavior:contain
+}
+#library[open]{animation:reveal .19s var(--ease)}
+#library::backdrop{background:#0b090f80;backdrop-filter:blur(6px)}
+:root:has(#library[open]) #pointer{display:none}
+#library,#library *{cursor:default!important}
+#library :is(button,input,label),#library button *,#library label *{cursor:pointer!important}
+#library input[type=text]{cursor:text!important}
+#library h2{font-size:21px}
+#library h3{margin:0;font-size:15px}
+#library .round{background:var(--press);width:32px;height:32px}
+#library .round svg{width:17px}
+#library .round:hover{background:var(--rim)}
+#libraryTabs,.entry,.exeRow,.styleRow,#currentStyle{display:flex;align-items:center;gap:8px}
+#libraryTabs{background:var(--field);border-radius:14px;padding:4px;margin:17px 0}
+#libraryTabs button{flex:1;min-height:34px;border-radius:10px;color:var(--muted)}
+#libraryTabs button[aria-pressed=true],.entry button{color:var(--opposite);background:var(--pick)}
+#library section{display:grid;gap:12px}
+#library section .line{margin-top:5px}
+#library small,#library p,#styleSummary,#savedStyles{display:block;color:var(--muted);font-size:13px;font-weight:450;line-height:1.42}
+#library .toggle{font-size:14px;min-height:46px}
+#library small{margin-top:2px}
+#library input[type=text],.entry button{border-radius:12px;padding:0 14px;height:40px}
+#library input[type=text]{flex:1;background:var(--field)}
+#library button:disabled{opacity:.5}
+#library .libLink,.styleRow button:not(:first-child),.exeRow button{color:var(--blue);font-size:13px;min-height:28px}
+#library .libLink:hover,.styleRow button:hover,.exeRow button:hover{text-decoration:underline}
+#libraryNote{color:var(--blue);margin-top:12px}
+#libraryNote:empty,#excludedList:empty{display:none}
+#currentStyle{gap:14px}
+#swatchDemo{width:54px;height:54px;display:grid;place-items:center;flex:none;border-radius:50%;background:var(--press)}
+#swatchDemo i{grid-area:1/1;border:2px solid white;width:23px;height:23px;border-radius:50%;translate:-5px 3px}
+#swatchDemo i+i{translate:9px -6px;width:16px;height:16px}
+.styleRow,.exeRow{padding:7px 10px;border-radius:12px;background:var(--field);color:var(--ink);overflow-wrap:anywhere;justify-content:space-between}
+.styleRow+.styleRow,.exeRow+.exeRow{margin-top:6px}
+.styleRow button:first-child{flex:1;justify-content:flex-start;text-align:left;font-size:14px}
+.styleRow button:first-child:before{content:'';flex:none;width:15px;height:15px;border-radius:50%;background:var(--first);box-shadow:8px 0 var(--second);margin-right:9px}
+@media(min-width:730px) and (max-width:1070px){
+  header{grid-template-columns:auto 1fr auto;gap:7px}.switch{justify-self:center}
+  .controls{gap:5px}.controls .round{width:34px;height:34px}
+}
+@media(min-width:730px) and (max-width:790px){.brand svg{display:none}}
+@media(max-width:450px){.brand span{display:none}.controls{gap:4px}.controls .round{width:32px;height:32px}}

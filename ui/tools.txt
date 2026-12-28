@@ -1,0 +1,123 @@
+aeSelect|Точка|Навигация|Select,DirectSelect,SelectAnimation1,SelectAnimation10,SelectAnimation2,SelectAnimation3,SelectAnimation4,SelectAnimation5,SelectAnimation6,SelectAnimation7,SelectAnimation8,SelectAnimation9,Move,MoveCrossArrow,DirectSelectAdd,ObjectSelection,ObjectSelectionAdd,ObjectSelectionSubstract,CubeCrossSelection,SelectAdd,SelectContextMenu,DirectSelectRect,DirectMoveCrossArrow,MovePoint,MoveOffsettingLayers,MoveLeft,MoveRight,DragSelectorBar,DragToLeft,DragToRight,XYZ|dot|
+aeObjectLassoSelection|Лассо|Навигация|ObjectLassoSelection,ObjectLassoSelectionAdd,ObjectLassoSelectionSubstract,LassoArrow|lasso|
+aeHand|Рука|Навигация|Hand|hand|
+aeHandPoint|Ссылка|Навигация|HandPoint|link|
+aeHandPointSlider|Регулировка|Навигация|HandPointSlider|slider|
+aeZoomIn|Увеличение|Навигация|ZoomIn|zoomIn|
+aeZoomOut|Уменьшение|Навигация|ZoomOut|zoomOut|
+aeNoZoom|Зум недоступен|Навигация|NoZoom|zoomIn|no
+aePen|Перо|Перо и контуры|Pen,PenMask,PenShape|pen|
+aePenAdd|Добавить вершину|Перо и контуры|PenAdd|pen|plus
+aePenSubstract|Удалить вершину|Перо и контуры|PenSubstract,PenSubtract|pen|minus
+aePenClose|Замкнуть контур|Перо и контуры|PenClose|pen|close
+aeEditAnchor|Изменить изгиб|Перо и контуры|EditAnchor,AdjustTension|bend|
+aeDirectionHandleSelection|Направляющая Безье|Перо и контуры|DirectionHandleSelection|handle|
+aeFeather|Растушёвка|Перо и контуры|Feather,FeatherRect|feather|
+aeFeatherAdd|Добавить растушёвку|Перо и контуры|FeatherAdd,FeatherAddEdge|feather|plus
+aeFeatherDelete|Удалить растушёвку|Перо и контуры|FeatherDelete|feather|minus
+aeTextEdit|Горизонтальный текст|Текст и цвет|TextEdit,TextEdit1,TextEdit10,TextEdit11,TextEdit12,TextEdit13,TextEdit14,TextEdit15,TextEdit16,TextEdit2,TextEdit3,TextEdit4,TextEdit5,TextEdit6,TextEdit7,TextEdit8,TextEdit9|text|
+aeVerticalText|Вертикальный текст|Текст и цвет|VerticalText|textV|
+aeHorizontalText|Текст в рамке|Текст и цвет|HorizontalText|boxText|
+aeVerticalTextBox|Вертикальный текст в рамке|Текст и цвет|VerticalTextBox|boxTextV|
+aePick|Пипетка|Текст и цвет|Eyedropper,EyedropperFat,PreciseEyedropper|pick|
+aeGradientControl|Управление градиентом|Текст и цвет|GradientControl|handle|point
+aeAnchor|Опорная точка|Положение|PanBehindTool|anchor|
+aeMoveSwap|Поменять местами|Положение|MoveSwap|swap|
+aeDragDropAlias|Создать ссылку|Положение|DragDropAlias|link|plus
+aeDragDropCopy|Копирование|Положение|DragDropCopy,MoveSelectCopy|layers|plus
+aeResizeHorizontal|Размер по горизонтали|Размер и поворот|ResizeHorizontal,ScaleHorizontal,ResizeHorizontal_Left,ResizeHorizontal_Right,SplitterHorizontal,SplitterHorizontalBig|horizontal|
+aeResizeVertical|Размер по вертикали|Размер и поворот|ResizeVertical,ScaleVertical,SplitterVertical,SplitterVerticalBig|vertical|
+aeScaleTLBR|Размер по диагонали ↘|Размер и поворот|ScaleTLBR,DirectMoveResize,MoveResize|diagonal|
+aeScaleTRBL|Размер по диагонали ↙|Размер и поворот|ScaleTRBL|reverse|
+aeRotate|Поворот|Размер и поворот|Rotate,RotateFromTop,RotateFromBottom,RotateFromLeft,RotateFromRight,RotateTopLeftCorner,RotateTopRightCorner,RotateBottomLeftCorner,RotateBottomRightCorner|rotate|
+aeRotateCopy|Вращение копии|Размер и поворот|RotateCopy|rotate|plus
+aeScissors|Лезвие|Монтаж|Scissors|razor|
+aeSlip|Сдвиг содержимого|Монтаж|Slip|slip|
+aeStopwatch|Секундомер|Монтаж|Stopwatch|clock|
+aeCamera|Камера|Камера и 3D|Camera,CameraPan,CameraPanCenter,CameraTrackXY|camera|
+aeOrbit|Орбита|Камера и 3D|Orbit,OrbitCamera,OrbitCenter|orbit|
+aeDolly|Наезд камеры|Камера и 3D|Dolly,CameraTrackZ,DollyCenter,DollyCursor|dolly|
+aeTarget|Точное наведение|Камера и 3D|Target,PreciseSmall,PreciseSmallMask,PreciseSmallParametric,PreciseSmallShape,PreciseCone,PreciseCube,PreciseCylinder,PrecisePlane,PreciseSphere,PreciseTorus,CircleOption|target|
+aeX|Ось X|Камера и 3D|X,SelectX|axis|x
+aeY|Ось Y|Камера и 3D|Y,SelectY|axis|y
+aeZ|Ось Z|Камера и 3D|Z,SelectZ|axis|z
+aeXY|Плоскость XY|Камера и 3D|XY|axis|xy
+aeXZ|Плоскость XZ|Камера и 3D|XZ|axis|xz
+aeYZ|Плоскость YZ|Камера и 3D|YZ|axis|yz
+aePin|Булавка|Марионетка|Pin,PinAdd,PinAdvancedAdd,AdvancedAdd,PinBendAdd,BendAdd,PinOverlap|pin|
+aeStarch|Жёсткость|Марионетка|Starch,StarchAdd|starch|
+prSelect|Точка|Навигация|Select,DirectSelect,Move,MoveCrossArrow,UIFOverlay,ObjectSelection,ObjectSelectionAdd,ObjectSelectionSubstract,CubeCrossSelection,CursorID-21,DirectSelectMove,DirectSelectVerticalDrag,DirectControlPointSelect,SmallMarquee,TinyMarquee,Reselect,ReselectAnchor,MoveAnchor,MoveHorizontal,MoveLine,DragFrame,DragTab,CrossArrow,CursorID-19,CursorID-203|dot|
+prObjectLassoSelection|Лассо|Навигация|ObjectLassoSelection,ObjectLassoSelectionAdd,ObjectLassoSelectionSubstract|lasso|
+prNo|Действие недоступно|Навигация|No,DirectSelectNo,MoveCopyNo,CursorID-4|no|
+prHand|Рука|Навигация|Hand,CursorID-13|hand|
+prFist|Захват|Навигация|Fist,CursorID-14,FistAdd|fist|
+prFistNo|Захват недоступен|Навигация|FistNo,CursorID-28|fist|no
+prHandPoint|Ссылка|Навигация|HandPoint,CursorID-17|link|
+prHandPointSlider|Регулировка|Навигация|HandPointSlider,CursorID-18|slider|
+prZoomIn|Увеличение|Навигация|ZoomIn,TLZoomIn,CursorID-200,CursorID-201|zoomIn|
+prZoomOut|Уменьшение|Навигация|ZoomOut,TLZoomOut|zoomOut|
+prSelectLeft|Треки слева|Выделение|SelectLeft|left|
+prSelectRight|Треки справа|Выделение|SelectRight|right|
+prMultiSelectLeft|Все треки слева|Выделение|MultiSelectLeft|left|double
+prMultiSelectRight|Все треки справа|Выделение|MultiSelectRight|right|double
+prPen|Перо|Перо и контуры|Pen,CursorID-23,PenNew,PenContinue,PenSelection|pen|
+prPenAdd|Добавить вершину|Перо и контуры|PenAdd|pen|plus
+prPenSubstract|Удалить вершину|Перо и контуры|PenSubstract|pen|minus
+prPenClose|Замкнуть контур|Перо и контуры|PenClose|pen|close
+prEditAnchor|Излом контура|Перо и контуры|EditAnchor|bend|
+prDirectionHandleSelection|Направляющая Безье|Перо и контуры|DirectionHandleSelection|handle|
+prTextEdit|Горизонтальный текст|Текст и цвет|TextEdit,CursorID-1|text|
+prVerticalText|Вертикальный текст|Текст и цвет|VerticalText|textV|
+prHorizontalText|Текст в рамке|Текст и цвет|HorizontalText|boxText|
+prVerticalTextBox|Вертикальный текст в рамке|Текст и цвет|VerticalTextBox|boxTextV|
+prPick|Пипетка|Текст и цвет|Eyedropper,EyedropperFat,EyedropperBlack,AreaSample|pick|
+prAnchor|Опорная точка|Положение|PanBehindTool,PanBehindToolAlt|anchor|
+prCursorID-20|Копирование|Положение|CursorID-20,MoveCopy|layers|copy
+prResizeHorizontal|Размер по горизонтали|Размер и поворот|ResizeHorizontal,ScaleHorizontal,CursorID-15,SplitterHorizontal,SplitterHorizontalBig,CursorID-10|horizontal|
+prResizeVertical|Размер по вертикали|Размер и поворот|ResizeVertical,ScaleVertical,CursorID-16,SplitterVertical,SplitterVerticalBig,CursorID-11,SelectVerticalAdjust,PenVerticalAdjust|vertical|
+prScaleTLBR|Размер по диагонали ↘|Размер и поворот|ScaleTLBR,CursorID-24|diagonal|
+prScaleTRBL|Размер по диагонали ↙|Размер и поворот|ScaleTRBL,CursorID-25|reverse|
+prRotate|Поворот|Размер и поворот|Rotate,RotateFromTop,RotateFromBottom,RotateFromLeft,RotateFromRight,RotateTopLeftCorner,RotateTopRightCorner,RotateBottomLeftCorner,RotateBottomRightCorner,GradientRotate,MoveRotate|rotate|
+prRazor|Лезвие|Монтаж|Razor|razor|
+prRazorNA|Разрез недоступен|Монтаж|RazorNA|razor|no
+prMultiRazor|Разрез всех дорожек|Монтаж|MultiRazor|razor|double
+prIn|Подрезка начала|Монтаж|TrimIn,TrimHead|trimIn|
+prOut|Подрезка конца|Монтаж|TrimOut,TrimTail|trimOut|
+prTrimHeadNA|Начало недоступно|Монтаж|TrimHeadNA|trimIn|no
+prTrimTailNA|Конец недоступен|Монтаж|TrimTailNA|trimOut|no
+prSlip|Сдвиг содержимого|Монтаж|Slip|slip|
+prSlipNA|Сдвиг недоступен|Монтаж|SlipNA|slip|no
+prSlide|Скольжение клипа|Монтаж|Slide,SlideA|slide|
+prSlideNA|Скольжение недоступно|Монтаж|SlideNA|slide|no
+prRippleHead|Начало со сдвигом|Монтаж|RippleHead|trimIn|double
+prRippleTail|Конец со сдвигом|Монтаж|RippleTail|trimOut|double
+prRippleNA|Сдвиг границы недоступен|Монтаж|RippleNA|trimRipple|no
+prRollingTrim|Совмещённая подрезка|Монтаж|RollingTrim|roll|
+prRollingTrimNA|Совмещённая подрезка недоступна|Монтаж|RollingTrimNA|roll|no
+prRateHead|Скорость от начала|Монтаж|RateHead|trimIn|ring
+prRateTail|Скорость от конца|Монтаж|RateTail|trimOut|ring
+prRateNA|Смена скорости недоступна|Монтаж|RateNA|trimRate|no
+prRemixTool|Ремикс|Монтаж|RemixTool|audio|
+prRemixToolNA|Ремикс недоступен|Монтаж|RemixToolNA|audio|no
+prAIGenTrimHead|Продлить начало|Монтаж|AIGenTrimHead|trimIn|plus
+prAIGenTrimTail|Продлить конец|Монтаж|AIGenTrimTail|trimOut|plus
+prAIGenExtendVideoOrAudioNA|Продление недоступно|Монтаж|AIGenExtendVideoOrAudioNA|trimExtend|no
+prUIFInsert|Вставить|Монтаж|UIFInsert,InsertLimitedShift|insert|plus
+prCursorID-5|Добавить клип|Монтаж|CursorID-5,CursorID-202,DirectSelectAdd|dot|plus
+prLift|Поднять сегмент|Монтаж|Lift|lift|
+prExtract|Извлечь сегмент|Монтаж|Extract|lift|minus
+prHoldFrameSegment|Стоп-кадр|Монтаж|HoldFrameSegment|pause|
+prReverseSegment|Обратный ход|Монтаж|ReverseSegment|swap|
+prRearrangeLeft|Переставить влево|Монтаж|RearrangeLeft|left|move
+prRearrangeRight|Переставить вправо|Монтаж|RearrangeRight|right|move
+prLockToMedia|Привязка к медиа|Монтаж|LockToMedia|anchor|tick
+prSingleTransitionStart|Начало перехода|Переходы|SingleTransitionStart,DoubleTransitionStart,TrimTransitionHead|fadeIn|
+prSingleTransitionCenter|Центр перехода|Переходы|SingleTransitionCenter,DoubleTransitionCenter|fade|
+prSingleTransitionEnd|Конец перехода|Переходы|SingleTransitionEnd,DoubleTransitionEnd,TrimTransitionTail|fadeOut|
+pr3DRotate|Поворот в 3D|Камера и 3D|3DRotate,CursorID-12,CursorID-22|orbit|
+prPrecise|Точное наведение|Камера и 3D|Precise,PrecisePath,CursorID-29|target|
+prLight5|Свет|Камера и 3D|Light5,Light1,Light2,Light3,Light4|light|5
+prCursorID-2|Ожидание|Интерфейс|CursorID-2|clock|
+prCursorID-6|Создать ярлык|Интерфейс|CursorID-6|link|ring
+prCursorID-26|К следующей границе|Интерфейс|CursorID-26|right|tick
+prCursorID-27|К предыдущей границе|Интерфейс|CursorID-27|left|tick

@@ -1,0 +1,50 @@
+#monitor #toolHint{bottom:clamp(50px,7.8svh,64px)}
+#previewBar,#pairMenu{
+  position:absolute;display:flex;align-items:center;
+  font-size:clamp(12px,1vw,14px);font-weight:550
+}
+#previewBar{
+  inset:auto clamp(9px,1.3vw,20px) clamp(9px,1.65svh,18px);
+  justify-content:space-between;gap:6px;pointer-events:none
+}
+#previewBar>*,#previewBar button,#pairMenu button{border-radius:24px}
+#previewBar>*{
+  display:flex;align-items:center;pointer-events:auto;
+  color:var(--ink);background:var(--button);height:34px;padding:3px;gap:2px
+}
+#previewBar button,#pairMenu button{min-width:32px;height:28px;gap:6px}
+#previewBar #pair{height:34px;gap:6px;padding-inline:12px}
+#previewBar svg,#pairMenu svg{width:17px;height:17px}
+#compare{padding-inline:9px}
+#compare span{min-width:4.7em}
+#pair span{min-width:7.3em}
+#rates button{min-width:35px;font-variant-numeric:tabular-nums}
+#previewBar button:disabled,#pairMenu button:disabled{opacity:.52;cursor:default}
+#previewBar button:hover:not(:disabled),#closePair:hover{background:var(--rim)}
+#previewBar button[aria-pressed=true]:enabled,#previewBar #pair[aria-expanded=true],
+#monitor.paired #previewBar #pair,#playPair{background:var(--pick);color:var(--opposite)}
+#pairMenu{
+  display:grid;bottom:clamp(51px,8svh,64px);left:50%;transform:translateX(-50%);
+  grid-template-columns:1fr auto;gap:8px;
+  padding:10px 12px 12px;width:min(305px,100% - 24px);
+  border-radius:17px;border:1px solid var(--rim);background:var(--card);box-shadow:0 6px 26px #1112
+}
+#pairMenu>span{padding-left:4px;font-size:14px}
+#pairMenu label,#playPair{grid-column:1/-1}
+#pairMenu label{display:grid;align-items:center;grid-template-columns:32px 1fr;padding-left:4px;color:var(--muted)}
+#pairMenu select{
+  width:100%;min-width:0;height:32px;border:1px solid var(--rim);border-radius:9px;
+  padding-inline:8px;color:var(--ink);background:var(--field);font:inherit
+}
+#pairMenu select:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+#pairMenu #playPair{height:32px}
+#panels .panel,#shelf .choices,#shelf #reactions{animation:none}
+@container(max-width:455px){
+  #compare span{display:none}
+  #compare{padding:0}
+  #previewBar #pair{padding-inline:9px}
+}
+@container(max-width:370px){
+  #pair span{display:none}
+  #rates button{min-width:31px}
+}

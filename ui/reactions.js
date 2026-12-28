@@ -1,0 +1,194 @@
+function reactionThumbnails(){
+  for(const button of $('reactionControls').querySelectorAll('[data-reaction]')){
+    drawReactionThumbnail(button.querySelector('canvas'),button.dataset.reaction);
+  }
+}
+function stopExperiment(){
+  if(!experiment)return;
+  experiment=null;
+  delete $('monitor').dataset.experiment;
+  evaluate();
+}
+const effectGroups=[...$('effectGroups').children];
+effectGroups.forEach((button,i)=>{
+  const group=$(button.getAttribute('aria-controls'));
+  group.onpointerleave=()=>{if(experiment&&group.contains(experiment.input))stopExperiment()};
+  button.onclick=()=>{
+    stopExperiment();
+    mark(effectGroups,i);
+    for(const item of effectGroups)$(item.getAttribute('aria-controls')).hidden=item!==button;
+    $('panels').scrollTop=0;
+  };
+});
+for(const input of $('effectsPanel').querySelectorAll('input,#forbidden')){
+  const row=input.closest('.toggle');
+  function preview(){
+    if($('bench').hidden||input.closest('[hidden]'))return;
+    experiment={input,label:row.querySelector('span').firstChild.textContent,start:previewClock()};
+    $('monitor').dataset.experiment=input.id;
+    evaluate();
+  }
+  row.onpointerenter=preview;
+  row.onpointerleave=row.onpointercancel=input.onblur=e=>{
+    if(experiment?.input!==input)return;
+    // Keep the last preview while crossing the divider or a rounded row corner.
+    if(e.relatedTarget instanceof Node && row.parentElement.contains(e.relatedTarget))return;
+    stopExperiment();
+  };
+  input.onfocus=()=>{if(input.matches(':focus-visible'))preview()};
+  input.addEventListener(input===row?'click':'change',preview);
+}
+function browserAccent(c,kind,elapsed,r,edge){
+  const ramp=t=>smooth(clamp(t));
+  if(kind==='browserLoadOn'){
+    const cycle=elapsed%3300,ms=cycle<1000?cycle:cycle-1000,duration=cycle<1000?240:1540;
+    const end=clamp((ms-duration)/360);
+    if(end===1)return;
+    const speed=2*Math.PI/850,spin=Math.min(ms,duration)*speed;
+    const span=Math.PI*(.43-.21*Math.cos(spin)),arc=span*(1-ramp(end/.69));
+    const glide=speed*360*(1+.21*Math.PI*Math.sin(spin))*end*(1-.5*end);
+    const turn=spin-Math.PI/2+glide+span-arc;
+    const orbit=r*2.12*(1-ramp((end-.58)/.42)),width=r*(.38+.14*ramp((end-.38)/.31));
+    const rim=Math.min(edge,.15*r);
+    if(!arc){
+      const x=orbit*Math.cos(turn),y=orbit*Math.sin(turn);
+      if(rim)disc(c,x,y,width,borderColor);
+      disc(c,x,y,width-rim,accent);
+      return;
+    }
+    c.save();c.globalAlpha=ramp(ms/120);
+    c.beginPath();c.arc(0,0,orbit,turn-arc,turn+arc);
+    c.lineWidth=2*width;
+    if(rim){c.strokeStyle=borderColor;c.stroke();c.lineWidth-=2*rim}
+    c.strokeStyle=accent;c.stroke();c.restore();
+    return;
+  }
+  const ms=elapsed%1200;
+  function bead(x,y,size,alpha){
+    if(size<=0||alpha<=0)return;
+    const rim=Math.min(edge,.44*size);
+    disc(c,x,y,size-rim,accent,alpha);
+    if(rim){
+      c.save();c.globalAlpha=alpha;c.lineWidth=rim;c.strokeStyle=borderColor;
+      c.beginPath();c.arc(x,y,size-rim/2,0,2*Math.PI);c.stroke();c.restore();
+    }
+  }
+  if(kind==='browserCloseOn'){
+    const p=ms/470,k=ramp((p-.04)/.76);
+    for(const side of [-1,1])bead(side*3.25*r*(1-k),0,.68*r*ramp(p/.2),1-ramp((p-.58)/.24));
+    return;
+  }
+  const open=kind==='browserOpenOn',p=ms/(open?580:540),dir=Math.floor(elapsed/1200)%2?-1:1;
+  if(p>=1)return;
+  function point(t){
+    const wind=ramp(t/.17),land=ramp((t-.62)/.24);
+    if(open){
+      const k=ramp((t-.11)/.57);
+      return [.15*wind+2.95*k-.4*land,-.53*wind-1.68*k-1.65*Math.sin(Math.PI*k)-.36*land];
+    }
+    const k=ramp((t-.12)/.56);
+    return [dir*(-2.55-.42*wind+6.21*k-.62*land),.18*wind-2.64*Math.sin(Math.PI*k)-.34*land];
+  }
+  const [hx,hy]=point(p);
+  let x=hx,y=hy;
+  c.beginPath();c.moveTo(r*x,r*y);
+  for(let i=1;i<=4;i++){
+    [x,y]=point(p-.112*i/4);
+    c.lineTo(r*x,r*y);
+  }
+  const stretch=Math.hypot(x-hx,y-hy);
+  const size=r*(.94-.29*ramp(stretch/1.82))*ramp(p/.165)*(1-ramp((p-.735)/.265));
+  if(size<=0)return;
+  c.save();c.lineJoin='round';
+  if(edge){c.strokeStyle=borderColor;c.lineWidth=2*size;c.stroke()}
+  c.strokeStyle=accent;c.lineWidth=2*(size-Math.min(edge,.41*size));c.stroke();
+  c.restore();
+}
+function drawExperiment(c,now){
+  const {input,start}=experiment,kind=input.id,enabled=input.checked&&!reduce.matches;
+  const elapsed=reduce.matches?0:Math.max(0,now-start),ms=elapsed%2250;
+  const ease=(a,b)=>smooth(clamp((ms-a)/(b-a)));
+  const d=+radius.value,r=d/2,edge=+$('edge').value;
+  const disk=$('diskOn').checked?+$('diskSize').value:0;
+  const sliderRoom=kind==='sliderOn'?4.7*d+1.8*+$('gap').value:0;
+  const factor=clamp(Math.min((zoom.clientHeight-85)/Math.max(5*d,disk+2*d,sliderRoom),
+    (zoom.clientWidth-48)/Math.max(7*d,disk+4*d,sliderRoom)),.5,21);
+  const unit=zoom.width/zoom.clientWidth,scale=factor*unit;
+  const magnification='×'+String(Math.floor(factor*10)/10).replace('.',',');
+  if($('factor').textContent!==magnification)$('factor').textContent=magnification;
+  c.save();
+  c.translate(zoom.width*.5,zoom.height*.5+12*unit);
+  c.scale(scale,scale);
+  c.lineCap='round';
+  const muted=getComputedStyle(root).getPropertyValue('--muted');
+  function halo(press=0){
+    if(disk)disc(c,0,0,disk*.5*(1-.12*press),diskColor,+$('backing').value/100);
+  }
+  const cap={diameter:d,length:0,bend:0};
+  if(['browserZoomOn','historyOn','cutOn','forbidden','sliderOn'].includes(kind)){
+    if(enabled||kind==='forbidden')drawExtraReaction(c,kind,elapsed,r,edge,halo,cap);
+    else {halo();drawDrop(c,cap,false,cursorTint())}
+  }else if(kind==='browserVideoOn'){
+    c.save();
+    const move=ease(0,440)-ease(1380,1850);
+    c.translate(d*(2*move-1),d*(.16-.32*move));
+    const t=clamp((ms-760)/320),rise=Math.sin(Math.PI*Math.min(1,t/.42));
+    const size=enabled&&ms<1380?1+.07*rise*rise-smooth(clamp((t-.12)/.88)):1;
+    if(size>=.003){
+      c.scale(size,size);
+      halo();drawDrop(c,cap,false,cursorTint());
+    }
+    c.restore();
+    const y=Math.max(1.7*d,disk*.5+.5*d),x=d*(4*ms/2250-2);
+    c.lineWidth=.09*d;
+    c.strokeStyle=muted;c.globalAlpha=.35;
+    c.beginPath();c.moveTo(-2*d,y);c.lineTo(2*d,y);c.stroke();
+    c.strokeStyle=accent;c.globalAlpha=1;
+    c.beginPath();c.moveTo(-2*d,y);c.lineTo(x,y);c.stroke();
+    disc(c,x,y,.12*d,accent);
+  }else if(kind.startsWith('browser')){
+    halo();
+    if(enabled)browserAccent(c,kind,elapsed,r,edge);
+    drawDrop(c,cap,false,cursorTint());
+  }else if(kind==='pickOn'||kind==='penOn'){
+    const tool=kind==='pickOn'?'aePick':'aePen';
+    const press=toolPressure(ms-860);
+    const action=enabled?toolAction(tool,ms-860):null;
+    if(kind==='pickOn'){
+      const u=ease(220,820)*(1-ease(1390,1910));
+      const track=c.createLinearGradient(-2*d,0,d,0);
+      track.addColorStop(0,'#3bcab5');track.addColorStop(1,'#ffa53d');
+      c.lineWidth=.28*d;c.strokeStyle=track;c.beginPath();c.moveTo(-2*d,d);c.lineTo(d,d);c.stroke();
+      c.translate(d*(3*u-2),d);
+      if(action){action.pick=[59,202,181].map((v,i)=>lerp(v,[255,165,61][i],u));action.amount=1}
+    }else{
+      c.translate(-.56*d,.57*d);
+      if(action){penBead(c,r,action.pen,edge);action.pen=0}
+      const travel=ease(921,1290)*(1-ease(1610,2120));
+      c.translate(d*1.56*travel,-d*.43*travel);
+    }
+    halo(press);
+    drawAdobe(c,tool,r,accent,color,edge,1,.72,press,tool,1,action);
+  }else{
+    const push=ease(245,875),back=ease(1450,2080);
+    const press=ease(80,212)*(1-ease(214,265));
+    c.translate(d*3.25*(push-back-.5),0);
+    const bounce=+spring.value/100;
+    const dt=Math.max(0,ms-908)/1000;
+    const pop=enabled?4*bounce**.55*springStep(dt,clamp(8500/+duration.value,11,24),Math.max(.48,1-.69*bounce**.55))[1]:0;
+    halo(press-.14*pop/.12);
+    const scale=1-.16*press+.18*pop;
+    c.scale(scale,scale);
+    if(enabled)recoilTransform(c,-(3+4*bounce**.55)*releaseSpring(dt,bounce)[1],0,Math.min(1,+$('dotDeform').value*.01));
+    drawDrop(c,cap,false,cursorTint());
+  }
+  c.restore();
+}
+$('reactionControls').addEventListener('click',event=>{
+  const button=event.target.closest('[data-reaction]');
+  if(button?.dataset.reaction==='sleep'){
+    if($('motionPanel').hidden)document.querySelector('[aria-controls="motionPanel"]').click();
+    $('sleepTiming').scrollIntoView({block:'nearest',behavior:reduce.matches?'instant':'smooth'});
+  }
+  if(button)previewReaction(button.dataset.reaction);
+});

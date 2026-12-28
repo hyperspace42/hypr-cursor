@@ -1,0 +1,271 @@
+using System;
+
+namespace Hypr
+{
+    internal sealed class Interactions
+    {
+        internal readonly Motion motion=new Motion();
+        internal string kind;
+        internal bool pan;
+        internal XY origin;
+        internal double sx,sy;
+        int typed;
+        double resumeUntil;
+        bool held, tracking, autoScroll, panDismissed, dragging, grabbing;
+        bool pulling;
+        XY previous, pressPoint, wheelPoint;
+        double rest, thresholdAt, lastTyped, scrollEnd, effectEnd, editEnd, pressedAt, lastWheel, burst;
+        string scroll, effect, press;
+
+        internal void Reset(XY p,double scale,double now)
+        {
+            motion.Reset(p.x/scale,p.y/scale);
+            previous=p;
+            CancelTyping();
+            held=tracking=autoScroll=panDismissed=pan=dragging=grabbing=false;
+            pulling=false;
+            scroll=kind=effect=press=null;
+            sx=sy=editEnd=burst=0;
+            rest=now;
+        }
+
+        void CancelTyping()
+        {
+            typed=0; resumeUntil=0;
+        }
+
+        internal bool IsTyping(Settings s,double now)
+        {
+            return s.enabled && s.context && (now<resumeUntil || typed>0 && now-lastTyped<s.typingDelay);
+        }
+
+        string HeldKind(Input f,Settings s,double now,double scale)
+        {
+            double x=(f.p.x-pressPoint.x)/scale, y=(f.p.y-pressPoint.y)/scale;
+            bool displaced=x*x+y*y>=16;
+            if (!s.longPressOn || displaced || (press!="dot" && press!="link")) press=null;
+            else if (now-pressedAt>=420)
+            {
+                motion.longLink=press=="link";
+                return "longPress";
+            }
+            return f.kind;
+        }
+
+        void Drag(Input f,Settings s,double scale)
+        {
+            if((f.taps&1)!=0)
+            {
+                pulling=f.kind=="dot" || f.kind=="link" || f.kind=="move" || f.kind=="grab" ||
+                    f.kind=="grabbing" || f.kind=="resize" || f.kind=="slider" || f.kind=="aeHand" || f.kind=="prHand";
+                motion.dragX=motion.dragY=0;
+            }
+            if (!s.enabled || s.reduced || f.escape || f.middle || (f.taps&6)!=0 || f.wheel!=0)
+                pulling=false;
+            pulling &= s.releaseOn;
+            if (!pulling) motion.dragX=motion.dragY=0;
+            else
+            {
+                double x=(f.p.x-pressPoint.x)/scale,y=(f.p.y-pressPoint.y)/scale;
+                double d=x*x+y*y;
+                if(d>16)
+                {
+                    // A double angle describes an axis without snapping at a direction reversal.
+                    double amplitude=Math.Min(1,(Math.Sqrt(d)-4)/24)/d;
+                    motion.dragX=amplitude*(x*x-y*y); motion.dragY=amplitude*2*x*y;
+                }
+                else motion.dragX=motion.dragY=0;
+            }
+        }
+
+        internal bool Step(Input f,Settings s,double now,double dt,double scale)
+        {
+            bool context=s.enabled && s.context;
+            bool command=context && !s.reduced && !f.left && !f.middle && ActionMotion.Enabled(f.gesture,s);
+            if (!context || !s.aeOn || f.cancelTyping || f.taps!=0) motion.undoUntil=0;
+            else if (f.undo) motion.undoUntil=now+400;
+            bool sleepAllowed=context && s.sleepOn;
+            bool system=f.kind=="busy" || f.kind=="working";
+            bool moved=f.p.x!=previous.x || f.p.y!=previous.y;
+            bool edit=f.chars>0 || f.editing;
+            bool webBusy=f.browser && s.browserLoadOn && system;
+            if(webBusy) { f.kind="dot"; system=false; }
+            if(f.kind=="forbidden")system=true;
+            // A browser can keep its pan cursor for a few frames after cancellation.
+            bool stopPan=tracking && autoScroll && (f.taps!=0 || f.escape);
+            panDismissed=f.panCursor && (panDismissed || stopPan);
+            bool action=f.taps!=0 || f.wheel!=0 || edit || f.shortcut!=null || f.left || f.middle || f.panCursor ||
+                f.web!=WebAction.None || webBusy || command;
+            if (!sleepAllowed || system || action) motion.wakeAt=-1e9;
+            else if (kind=="sleep" && moved && s.wakeOn && !s.reduced)
+                motion.Wake((f.p.x-previous.x)/scale,(f.p.y-previous.y)/scale,now);
+            // GetLastInputInfo also changes on zero-distance mouse reports.
+            if (moved || action) rest=now;
+            if (moved && !IsTyping(s,now)) editEnd=0;
+            if (edit)
+            {
+                // Discard the previous wheel burst and any residual deltas while editing in place.
+                if (scroll!=null || pan) motion.b.velocity.scrollX=motion.b.velocity.scrollY=0;
+                scroll=effect=null; tracking=false; sx=sy=0;
+                editEnd=now+180;
+            }
+            if (f.cancelTyping || f.taps!=0 || f.left || f.middle) CancelTyping();
+            bool webCommand=f.browser && (f.web==WebAction.Open || f.web==WebAction.Close ||
+                f.web==WebAction.Next || f.web==WebAction.Previous || BrowserMotion.IsZoom(f.web)) &&
+                BrowserInput.Enabled(f.web,s);
+            if(command || webCommand)
+            {
+                CancelTyping();
+                scroll=effect=null;
+                editEnd=0;
+            }
+            if (now-lastTyped>=s.typingDelay) typed=0;
+            if (now>=effectEnd) effect=null;
+            if (now>=scrollEnd) scroll=null;
+            bool zooming=scroll!=null && scroll!="scrollX" && scroll!="scrollY";
+            if (scroll!=null && f.wheel==0 && !zooming && moved)
+            {
+                double dx=(f.p.x-wheelPoint.x)/scale, dy=(f.p.y-wheelPoint.y)/scale;
+                // Allow more travel along the wheel axis than across it.
+                if (scroll=="scrollY" ? 4*dx*dx+dy*dy>=144 : dx*dx+4*dy*dy>=144)
+                {
+                    scroll=null;
+                    burst=0;
+                    var v=motion.b.velocity;
+                    if (v.scrollX*motion.b.value.scrollX>0) v.scrollX=0;
+                    if (v.scrollY*motion.b.value.scrollY>0) v.scrollY=0;
+                }
+            }
+            if (f.editing && typed>=s.typingThreshold) lastTyped=now;
+            if ((f.taps&1)!=0)
+            {
+                if (!s.reduced) motion.Press();
+                dragging=f.kind=="move";
+                press=f.kind; pressPoint=f.p; pressedAt=now;
+                scroll=effect=null;
+                tracking=false;
+            }
+            Drag(f,s,scale);
+            XY last=previous;
+            previous=f.p;
+            if (!f.left || press!=f.kind || f.middle || (f.taps&6)!=0 || edit || f.wheel!=0 || f.escape || f.shortcut!=null)
+                press=null;
+            if (!f.left)
+            {
+                if (!s.reduced && (held || (f.taps&1)!=0)) motion.Release(s);
+                dragging=grabbing=pulling=false;
+                motion.dragX=motion.dragY=0;
+            }
+            held=f.left;
+            if (f.left && f.kind=="move") dragging=true;
+            if (f.left && (f.kind=="grab" || f.kind=="grabbing")) grabbing=true;
+            if (f.kind=="prCursorID-5") dragging=grabbing=false;
+            if (!context || system)
+            {
+                CancelTyping(); tracking=dragging=grabbing=false; effect=scroll=press=null;
+                sx=sy=editEnd=0;
+            }
+            else if (!f.left)
+            {
+                if (f.shortcut!=null || ((f.taps&4)!=0 && !stopPan))
+                {
+                    bool middle=(f.taps&4)!=0;
+                    effect=middle?"middle":f.shortcut;
+                    effectEnd=now+(middle?Math.Max(410,s.duration*.85+70):Math.Max(1120,s.duration+480));
+                    if (effect!=null && motion.b.effect==effect) motion.Replay();
+                    if (middle) { origin=f.p; tracking=true; autoScroll=false; }
+                    editEnd=0;
+                    scroll=null; CancelTyping();
+                }
+                if (f.panCursor && !tracking && !panDismissed)
+                {
+                    // The browser can confirm autoscroll after the button was released.
+                    if (effect!="middle") origin=f.p;
+                    tracking=autoScroll=true;
+                    scroll=effect=null; CancelTyping();
+                }
+                if (f.chars>0)
+                {
+                    effect=null;
+                    if (typed==0 && now<resumeUntil)
+                    {
+                        typed=s.typingThreshold;
+                        thresholdAt=now-s.typingStartDelay;
+                    }
+                    else if (typed<s.typingThreshold && typed+f.chars>=s.typingThreshold) thresholdAt=now;
+                    typed+=f.chars; lastTyped=now;
+                }
+                if (f.wheel!=0 && !edit && now>=editEnd && f.shortcut==null)
+                {
+                    // Integrate fractions of a Windows wheel detent, including high-resolution trackpads.
+                    string axis=f.zoom??(f.horizontal?"scrollX":"scrollY");
+                    if (axis!=scroll || (sx+sy)*f.wheel<=0) burst=motion.rush=0;
+                    double gap=now-lastWheel;
+                    burst=Math.Min(3,(gap>170?0:burst*Math.Exp(-gap/145))+Math.Abs((double)f.wheel)/120);
+                    lastWheel=now;
+                    wheelPoint=f.p;
+                    sx=f.zoom==null && f.horizontal?Math.Sign(f.wheel):0;
+                    sy=f.zoom==null && !f.horizontal?Math.Sign(f.wheel):0;
+                    scroll=axis;
+                    scrollEnd=now+(f.zoom==null?350:Motion.ZoomHold);
+                    tracking=false; effect=null; CancelTyping();
+                    if (!s.reduced) motion.Wheel(f.wheel,f.zoom!=null);
+                }
+            }
+            if (!(f.middle || f.panCursor) || f.escape || (f.taps&3)!=0 || stopPan)
+            {
+                if (f.escape) effect=null;
+                tracking=false;
+            }
+            pan=false;
+            kind=f.kind;
+            if (!context || (kind=="busy" && !s.busyOn) || (kind=="working" && !s.workingOn)) kind="dot";
+            else if (tracking)
+            {
+                double x=(f.p.x-origin.x)/scale, y=(f.p.y-origin.y)/scale, d=Math.Sqrt(x*x+y*y);
+                pan=d>9 && (f.panCursor || (kind!="grab" && kind!="grabbing" && !Motion.Adobe(kind)));
+                autoScroll|=f.panCursor || pan;
+                if (autoScroll) effect=null;
+                if (pan)
+                {
+                    double power=.72+.5*Math.Min(1,Math.Pow(d-9,1.4)*1.12/930);
+                    sx=x/d*power; sy=y/d*power;
+                    kind=Math.Abs(x)>Math.Abs(y)?"scrollX":"scrollY";
+                }
+                else if (autoScroll) kind="pan";
+                else if (effect!=null) kind=effect;
+            }
+            else if (grabbing) kind="grabbing";
+            else if (dragging) kind="hold";
+            else if (press!=null) kind=HeldKind(f,s,now,scale);
+            else if (scroll!=null) kind=scroll;
+            else if (effect!=null) kind=effect;
+            else if (typed>=s.typingThreshold && now-thresholdAt>=s.typingStartDelay)
+            {
+                kind="typing";
+                // Only an indicator that actually appeared can resume after the visible timeout.
+                resumeUntil=lastTyped+s.typingDelay+650;
+            }
+            if (!sleepAllowed || typed>=s.typingThreshold || (kind!="dot" && kind!="link" && kind!="text")) rest=now;
+            motion.idleMs=s.idleOn && !s.reduced ? now-rest : 0;
+            if (sleepAllowed && now-rest>=1000*s.sleepDelay) kind="sleep";
+
+            if (scroll==null) burst=0;
+            if (!s.fastScrollOn || s.reduced || pan || f.panCursor || f.middle ||
+                (scroll!=null && scroll!="scrollX" && scroll!="scrollY")) burst=motion.rush=0;
+            else if (burst>1.15 || motion.rush>0)
+            {
+                double fade=Math.Max(0,1-(now-lastWheel)/255);
+                double target=Math.Min(1,Math.Max(0,(burst-1.15)/1.25))*fade*fade*(3-2*fade);
+                motion.rush+=(target-motion.rush)*(1-Math.Exp(-dt/.035));
+                if (target==0 && motion.rush<.001) motion.rush=0;
+            }
+            bool blocked=stopPan || tracking && autoScroll || system || kind=="typing" || kind=="middle";
+            // A stationary pointer needs one final redraw when an accent ends or is cancelled.
+            bool hadAccent=motion.actions.gesture!=EditGesture.None || motion.web.action!=WebAction.None;
+            bool gesture=motion.actions.Step(f,s,last,scale,now,dt,blocked || webCommand);
+            bool web=motion.web.Step(f,s,now,webBusy,blocked || motion.actions.gesture!=EditGesture.None);
+            return motion.Tick(s,kind,f.p.x/scale,f.p.y/scale,f.left,f.angle,sx,sy,now,dt) || web || gesture || hadAccent;
+        }
+    }
+}

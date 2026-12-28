@@ -1,0 +1,453 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+
+namespace Hypr
+{
+    internal sealed class Pointers
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct Info
+        {
+            public int size,flags;
+            public IntPtr cursor;
+            public XY point;
+        }
+        [DllImport("user32.dll")] static extern bool GetCursorInfo(ref Info info);
+        [DllImport("user32.dll")] static extern bool GetCursorPos(out XY point);
+        static readonly int infoSize=Marshal.SizeOf(typeof(Info));
+        internal static bool Read(out Info info)
+        {
+            // Windows can clear cbSize on return. Supply it again for every frame.
+            info=new Info { size=infoSize };
+            if (GetCursorInfo(ref info)) return true;
+            info=new Info();
+            return GetCursorPos(out info.point);
+        }
+        [DllImport("user32.dll",EntryPoint="LoadCursorW")] internal static extern IntPtr LoadCursor(IntPtr module,IntPtr resource);
+        readonly Dictionary<IntPtr,int> ids=new Dictionary<IntPtr,int>();
+        internal Pointers()
+        {
+            foreach (int id in new[]{32512,32513,32514,32650,32649,32646,32644,32645,32642,32643})
+            {
+                IntPtr h=LoadCursor(IntPtr.Zero,(IntPtr)id);
+                if (h!=IntPtr.Zero) ids[h]=id;
+            }
+        }
+        internal int MenuRole(IntPtr cursor)
+        {
+            int id;
+            return ids.TryGetValue(cursor,out id) && MenuPointer.Supported(id) ? id : 0;
+        }
+        internal string Identify(Info info, out double angle)
+        {
+            angle=0;
+            int id;
+            // An unrecognized handle belongs to the application, even if it looks like an arrow.
+            if (info.flags!=1 || !ids.TryGetValue(info.cursor,out id)) return null;
+            switch(id)
+            {
+                case 32512: return "dot";
+                case 32513: return "text";
+                case 32514: return "busy";
+                case 32650: return "working";
+                case 32649: return "link";
+                case 32646: return "move";
+                case 32644: return "resize";
+                case 32645: angle=Math.PI/2; return "resize";
+                case 32642: angle=Math.PI/4; return "resize";
+                case 32643: angle=-Math.PI/4; return "resize";
+                default: return null;
+            }
+        }
+    }
+
+    internal struct Input
+    {
+        internal XY p;
+        internal string kind, shortcut, zoom;
+        internal WebAction web;
+        internal EditGesture gesture;
+        internal bool browser;
+        internal int taps, wheel;
+        internal bool left, middle, horizontal, escape, activity, editing, panCursor, cancelTyping, undo;
+        internal int chars;
+        internal double angle;
+    }
+
+    // Windows can return hidden samples even after the pointer has started moving.
+    internal sealed class PointerHistory
+    {
+        string previous, visible;
+        XY point;
+        IntPtr root, foreground;
+        double lastKey=double.NegativeInfinity;
+        double graceEnd;
+        bool hiddenByTyping, picked, penDrag;
+        string aeTool;
+        IntPtr aePanel;
+        XY aePoint;
+        double aeSeen, leaving;
+        internal bool HasTool { get { return aeTool!=null; } }
+
+        internal static bool Pen(string kind) { return kind=="aePen" || kind=="aePenAdd"; }
+        internal string ResolveTool(string kind,bool arrow,IntPtr panel,XY p,double now,bool down=false)
+        {
+            // AE substitutes a selection, move or empty pointer while a new tangent is being pulled.
+            if (Pen(aeTool) && panel==aePanel && (kind=="dot" || kind=="move" || kind==null) &&
+                (down || penDrag && now-aeSeen<65))
+            {
+                if(down) { penDrag=true; aePoint=p; aeSeen=now; leaving=double.PositiveInfinity; }
+                return aeTool;
+            }
+            penDrag=false;
+            if(kind==null)return null;
+            if (panel!=IntPtr.Zero && kind.StartsWith("ae",StringComparison.Ordinal))
+            {
+                if(kind!="aePick" || aeTool!=kind || panel!=aePanel)picked=false;
+                aeTool=kind; aePanel=panel; aePoint=p; aeSeen=now;
+                leaving=double.PositiveInfinity;
+            }
+            else if (aeTool!=null)
+            {
+                // A stationary arrow only expires after a confirmed picker click.
+                if (arrow && kind=="dot" && panel==aePanel && (!picked || now-aeSeen<110))
+                {
+                    if (now-aeSeen<=40) aePoint=p;
+                    double x=p.x-aePoint.x, y=p.y-aePoint.y;
+                    if (x*x+y*y<=64) leaving=double.PositiveInfinity;
+                    else if (double.IsInfinity(leaving)) leaving=now+120;
+                    if (now<leaving) return aeTool;
+                }
+                aeTool=null;
+            }
+            return kind;
+        }
+
+        internal void Clear()
+        {
+            visible=aeTool=null; graceEnd=0;
+            penDrag=false;
+            EndTyping();
+        }
+        void EndTyping()
+        {
+            previous=null;
+            hiddenByTyping=false;
+            lastKey=double.NegativeInfinity;
+        }
+
+        internal bool ChangedFocus(IntPtr focus) { return foreground!=IntPtr.Zero && focus!=foreground; }
+
+        internal string Candidate(string kind, Pointers.Info info, IntPtr window, IntPtr focus, double now,bool typing=false)
+        {
+            bool retain=typing && foreground==focus;
+            if (foreground!=focus || (!retain && (root!=window || point.x!=info.point.x || point.y!=info.point.y)))
+                EndTyping();
+            if (kind!=null)
+            {
+                // A stale task indicator would outlive the operation.
+                visible=kind=="busy" || kind=="working" ? null : kind;
+                graceEnd=now+90;
+                return kind;
+            }
+            // Shell menus sometimes report no cursor between two valid samples.
+            // A real custom pointer or touch suppression must always take over immediately.
+            if (info.flags!=0 && !(info.flags==1 && info.cursor==IntPtr.Zero)) return null;
+            if (retain) return previous ?? "dot";
+            return now<graceEnd ? visible : previous;
+        }
+
+        internal bool Accept(Input input, bool hidden, IntPtr window, IntPtr focus, double now,bool typing=false)
+        {
+            if(input.escape && Pen(aeTool)) { aeTool=null;penDrag=false; }
+            if(input.kind=="aePick" && (input.taps&1)!=0)picked=true;
+            bool button=input.taps!=0 || (input.wheel!=0 && !input.editing && now-lastKey>=180) || input.left || input.middle;
+            if (button) EndTyping();
+            else if (input.chars>0 || input.shortcut!=null || input.editing || (input.activity && previous!=null)) lastKey=now;
+            hiddenByTyping=hidden && (hiddenByTyping || now-lastKey<=160 || (typing && foreground==focus && !button));
+            if (hidden && !hiddenByTyping && now>=graceEnd) return false;
+            previous=input.kind=="text" || input.kind=="dot" || Motion.AdobeText(input.kind) ? input.kind : null;
+            root=window; foreground=focus; point=input.p;
+            return true;
+        }
+    }
+
+    // Only the mouse is registered for raw input. Nothing is intercepted or replayed.
+    internal sealed class InputWindow : NativeWindow, IDisposable
+    {
+        [StructLayout(LayoutKind.Sequential)] struct Device
+        {
+            public ushort page,usage;
+            public int flags;
+            public IntPtr target;
+        }
+        [StructLayout(LayoutKind.Sequential)] struct ThreadInfo
+        {
+            public int size,flags;
+            public IntPtr active,focus,capture,menu,move,caret;
+            public int l,t,r,b;
+        }
+        [StructLayout(LayoutKind.Sequential)] struct Bounds { public int x,y,width,height; }
+        [StructLayout(LayoutKind.Sequential)] struct LastInput
+        {
+            public int size,time;
+        }
+        [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput input);
+        [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread,ref ThreadInfo info);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll")] static extern bool RegisterRawInputDevices(ref Device device, int count,int size);
+        [DllImport("user32.dll")] static extern int GetRawInputData(IntPtr h,int command,IntPtr data,ref int size,int header);
+        [DllImport("user32.dll")] static extern int GetSystemMetrics(int id);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out int pid);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd,StringBuilder name,int limit);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd,StringBuilder text,int limit);
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd,int flag);
+        [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd,out Bounds rect);
+        [DllImport("user32.dll",EntryPoint="GetWindowLongW")] static extern int GetWindowLong(IntPtr hwnd,int index);
+        static readonly Func<int,bool> Down=key=>GetAsyncKeyState(key)<0;
+
+        readonly StringBuilder className=new StringBuilder(128);
+        IntPtr target;
+        bool slider,editField;
+        int lastPid;
+        string program;
+        IntPtr viewer, viewerRoot;
+        bool wheelCtrl, wheelAlt;
+
+        internal static string ProgramAt(IntPtr window)
+        {
+            int pid;
+            return GetWindowThreadProcessId(window,out pid)==0 ? null : ProgramFor(pid);
+        }
+        static string ProgramFor(int pid)
+        {
+            try
+            {
+                using (var app=Process.GetProcessById(pid))
+                {
+                    if (String.Equals(app.ProcessName,"Adobe Premiere Pro",StringComparison.OrdinalIgnoreCase)) return "pr";
+                    if (String.Equals(app.ProcessName,"AfterFX",StringComparison.OrdinalIgnoreCase)) return "ae";
+                }
+            }
+            catch (ArgumentException) { }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
+            return null;
+        }
+        internal string AdobeApp(IntPtr root)
+        {
+            int pid;
+            if (GetWindowThreadProcessId(root,out pid)==0) return null;
+            if (pid!=lastPid) { lastPid=pid; program=ProgramFor(pid); }
+            return program;
+        }
+        internal void RememberViewer(IntPtr hwnd,IntPtr root)
+        {
+            if (hwnd==root || (hwnd==viewer && root==viewerRoot)) return;
+            Bounds pane,host;
+            // Never learn the shared main window as a viewer.
+            if (GetClientRect(hwnd,out pane) && GetClientRect(root,out host) && pane.width>100 && pane.height>80 &&
+                (pane.width<host.width*.9 || pane.height<host.height*.8))
+            {
+                viewer=hwnd; viewerRoot=root;
+            }
+        }
+        internal bool Composition(IntPtr hwnd,IntPtr root)
+        {
+            if (hwnd!=IntPtr.Zero && hwnd==viewer && root==viewerRoot) return true;
+            for (int i=0;i<12 && hwnd!=IntPtr.Zero && hwnd!=root;i++,hwnd=GetAncestor(hwnd,1))
+            {
+                if (GetClassName(hwnd,className,className.Capacity)>0)
+                {
+                    string name=className.ToString();
+                    if (name.IndexOf("CompViewer",StringComparison.OrdinalIgnoreCase)>=0 ||
+                        name.IndexOf("CompositionPanel",StringComparison.OrdinalIgnoreCase)>=0) return true;
+                }
+                if (GetWindowText(hwnd,className,24)>0)
+                {
+                    string title=className.ToString();
+                    if (title=="Composition" || title.StartsWith("Composition:") || title.StartsWith("Composition ") ||
+                        title=="Композиция" || title.StartsWith("Композиция:") || title.StartsWith("Композиция ")) return true;
+                }
+            }
+            return false;
+        }
+        internal static void WheelAxis(ref Input input,string app,bool ctrl,bool alt,bool composition)
+        {
+            bool zoom=app=="pr" && alt || app=="ae" && !ctrl && !alt && !input.horizontal &&
+                (composition || input.kind=="aeZoomIn" || input.kind=="aeZoomOut");
+            if (zoom) input.zoom=app+(input.wheel<0?"ZoomIn":"ZoomOut");
+            else if (app=="pr") input.horizontal=!ctrl;
+            else if (ctrl) input.wheel=0;
+        }
+        internal void Wheel(int delta,bool side,bool shift,bool ctrl,bool alt)
+        {
+            if (horizontal!=(side || shift) || wheelCtrl!=ctrl || wheelAlt!=alt) wheel=0;
+            horizontal=side || shift;
+            wheelCtrl=ctrl;
+            wheelAlt=alt;
+            wheel+=side?delta:-delta;
+        }
+        internal void Refine(ref Input input,IntPtr hwnd)
+        {
+            if (input.kind!="dot" && !Motion.AdobeText(input.kind)) return;
+            var gui=new ThreadInfo {size=72};
+            bool dragging=input.left && input.kind=="dot" && GetGUIThreadInfo(0,ref gui);
+            // The thumb stays captured even when the pointer leaves the track.
+            if(dragging && gui.capture!=IntPtr.Zero && (gui.flags&2)==0)hwnd=gui.capture;
+            if (target!=hwnd)
+            {
+                target=hwnd;
+                string name=GetClassName(hwnd,className,className.Capacity)>0?className.ToString():"";
+                slider=name.IndexOf("msctls_trackbar32",StringComparison.OrdinalIgnoreCase)>=0;
+                editField=name.Equals("Edit",StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("RichEdit",StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("WindowsForms10.EDIT.",StringComparison.OrdinalIgnoreCase);
+            }
+            if (input.kind!="dot")
+            {
+                if(editField)input.kind="text";
+                return;
+            }
+            if (slider)
+            {
+                input.kind="slider";
+                input.angle=(GetWindowLong(hwnd,-16)&2)!=0 ? Math.PI/2 : 0; // TBS_VERT
+            }
+            else if (dragging && (gui.flags&2)!=0)input.kind="move";
+        }
+
+        readonly bool swapped=GetSystemMetrics(23)!=0;
+        internal readonly BrowserInput browser=new BrowserInput();
+        internal bool PrimaryDown { get { return Down(swapped?2:1); } }
+        internal bool Selecting { get { return Down(86) && !Down(17) && !Down(18) && !Down(91) && !Down(92); } }
+        internal static bool CanDragFiles(uint thread)
+        {
+            var gui=new ThreadInfo {size=72};
+            // Moving/resizing the host or tracking a menu is not an OLE operation.
+            return thread!=0 && GetGUIThreadInfo(thread,ref gui) && (gui.flags&0x1e)==0;
+        }
+        int taps, wheel, lastInput;
+        XY lastPoint;
+        double checkKeysUntil;
+        bool horizontal, copy, paste, undo, redo, cut, left, right, middle;
+        ulong pressed;
+        internal InputWindow()
+        {
+            CreateHandle(new CreateParams { Parent=(IntPtr)(-3) });
+            var device=new Device {page=1, usage=2, flags=0x100, target=Handle};
+            if (!RegisterRawInputDevices(ref device,1,Marshal.SizeOf(device))) throw new System.ComponentModel.Win32Exception();
+        }
+        protected override unsafe void WndProc(ref Message m)
+        {
+            if (m.Msg==0xff)
+            {
+                int bytes=64;
+                byte* data=stackalloc byte[64];
+                if (GetRawInputData(m.LParam,0x10000003,(IntPtr)data,ref bytes,24)>=48 && *(int*)data==0)
+                {
+                    int flags=*(ushort*)(data+28);
+                    if ((flags&1)!=0) taps|=swapped?2:1;
+                    if ((flags&4)!=0) taps|=swapped?1:2;
+                    if ((flags&16)!=0) taps|=4;
+                    if ((flags&0xc00)!=0)
+                        Wheel(*(short*)(data+30),(flags&0x800)!=0,Down(16),Down(17),Down(18));
+                }
+            }
+            base.WndProc(ref m);
+        }
+        internal void Clear(bool retainBrowser=false)
+        {
+            taps=wheel=0; pressed=0;
+            if(!retainBrowser)browser.Clear();
+            // A press that began over a custom pointer is not a new click on return.
+            left=right=middle=copy=paste=undo=redo=cut=true;
+        }
+        internal void Read(ref Input input, Settings settings, double now, IntPtr targetWindow, IntPtr root,bool typing=false,IntPtr focus=default(IntPtr))
+        {
+            bool l=input.left, r=Down(swapped?1:2), mid=Down(4);
+            input.middle=mid;
+            // A raw down can arrive one frame after async polling already saw the same press.
+            input.taps=(taps | (l?1:0) | (r?2:0) | (mid?4:0)) & ~((left?1:0) | (right?2:0) | (middle?4:0));
+            left=l; right=r; middle=mid;
+            input.wheel=wheel; input.horizontal=horizontal;
+            taps=wheel=0;
+            var last=new LastInput {size=8};
+            if (GetLastInputInfo(ref last)) { input.activity=lastInput!=last.time; lastInput=last.time; }
+            if (!settings.context) { pressed=0; browser.Clear(); return; }
+            if (settings.aeOn && (input.kind=="aeZoomIn" || input.kind=="aeZoomOut"))
+                RememberViewer(targetWindow,root);
+            int zoomWheel=wheelCtrl && !wheelAlt && !input.horizontal ? input.wheel : 0;
+            if (input.wheel!=0)
+            {
+                string app=AdobeApp(root);
+                if (app=="ae" && !settings.aeOn || app=="pr" && !settings.prOn) app=null;
+                WheelAxis(ref input,app,wheelCtrl,wheelAlt,app=="ae" && Composition(targetWindow,root));
+            }
+            ReadKeys(ref input,now,Down,typing,focus);
+            browser.Read(ref input,settings,root,focus,now,Down,zoomWheel);
+            if (input.undo) input.undo=settings.aeOn && AdobeApp(focus)=="ae";
+        }
+        internal void ReadKeys(ref Input input,double now,Func<int,bool> down,bool typing=false,IntPtr focus=default(IntPtr))
+        {
+            bool still=input.p.x==lastPoint.x && input.p.y==lastPoint.y;
+            lastPoint=input.p;
+            input.escape=(input.left || input.middle || input.panCursor) && down(27);
+            bool ctrl=down(17), c=ctrl && down(67), v=ctrl && down(86);
+            bool system=down(18) || down(91) || down(92);
+            bool z=ctrl && down(90), y=ctrl && down(89), x=ctrl && down(88), shift=ctrl && down(16);
+            input.gesture=EditGesture.None;
+            if(!system)
+            {
+                if(z && !undo) input.gesture=shift?EditGesture.Redo:EditGesture.Undo;
+                else if(y && !redo && !shift) input.gesture=EditGesture.Redo;
+                else if(x && !cut && !shift) input.gesture=EditGesture.Cut;
+            }
+            input.undo=input.gesture==EditGesture.Undo;
+            undo=z; redo=y; cut=x;
+            input.cancelTyping|=down(9) || down(27);
+            bool suppress=ctrl || system || input.cancelTyping;
+            if (!system)
+            {
+                input.editing=!suppress && (down(8) || down(46) || down(13));
+                if (c&&!copy) input.shortcut="copy";
+                if (v&&!paste) input.shortcut="paste";
+            }
+            bool caret=input.kind=="text" || Motion.AdobeText(input.kind);
+            if (input.activity && (typing || still || caret || suppress)) checkKeysUntil=now+28;
+            if (!input.left && (now<checkKeysUntil || pressed!=0 || input.cancelTyping))
+            {
+                var gui=new ThreadInfo {size=72};
+                // In Adobe editors a bare letter usually selects a tool.
+                if (suppress || typing || caret || (GetGUIThreadInfo(0,ref gui) && gui.caret!=IntPtr.Zero) ||
+                    (input.kind=="dot" && still && (focus==IntPtr.Zero || AdobeApp(focus)==null)))
+                {
+                    // Track held shortcut keys too, so releasing a modifier cannot create a new character.
+                    ulong mask=down(32)?1UL:0;
+                    for (int i=48;i<=57;i++) if (down(i)) mask|=1UL<<(i-47);
+                    for (int i=65;i<=90;i++) if (down(i)) mask|=1UL<<(i-54);
+                    for (int i=96;i<=105;i++) if (down(i)) mask|=1UL<<(i-59);
+                    for (int i=186;i<=192;i++) if (down(i)) mask|=1UL<<(i-139);
+                    for (int i=219;i<=222;i++) if (down(i)) mask|=1UL<<(i-165);
+                    if (!suppress)
+                        for (ulong n=mask&~pressed;n!=0;n&=n-1) input.chars++;
+                    if (input.chars>0) input.editing=true;
+                    pressed=mask;
+                }
+                else pressed=0;
+            }
+            copy=c; paste=v;
+        }
+        public void Dispose()
+        {
+            browser.Clear();
+            var device=new Device {page=1,usage=2,flags=1};
+            RegisterRawInputDevices(ref device,1,Marshal.SizeOf(device));
+            DestroyHandle();
+        }
+    }
+}

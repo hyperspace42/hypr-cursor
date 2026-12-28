@@ -1,0 +1,466 @@
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Diagnostics;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace Hypr
+{
+    // The guard owns independent recovery for visibility and for the temporary shell cursor.
+    internal sealed class Visibility : IDisposable
+    {
+        [DllImport("Magnification.dll")] static extern bool MagInitialize();
+        [DllImport("Magnification.dll")] static extern bool MagUninitialize();
+        [DllImport("Magnification.dll")] static extern bool MagShowSystemCursor(bool show);
+        readonly EventWaitHandle hidden;
+        readonly Process guard;
+        readonly MenuPointer menu;
+        int menuRole;
+        bool active;
+        internal Visibility()
+        {
+            string token=Guid.NewGuid().ToString("N");
+            hidden=new EventWaitHandle(false,EventResetMode.ManualReset,token);
+            menu=new MenuPointer(token);
+            using (var ready=new EventWaitHandle(false,EventResetMode.ManualReset,token+"-ready"))
+            {
+                guard=Process.Start(new ProcessStartInfo(Application.ExecutablePath,
+                    "--guard "+Process.GetCurrentProcess().Id+" "+token) { UseShellExecute=false, CreateNoWindow=true });
+                if (!ready.WaitOne(5000) || guard.HasExited || !MagInitialize())
+                    throw new InvalidOperationException("Не удалось запустить безопасное управление курсором.");
+            }
+        }
+        internal static void Guard(string parent,string token)
+        {
+            using (var p=Process.GetProcessById(int.Parse(parent)))
+            using (var flag=EventWaitHandle.OpenExisting(token))
+            using (var ready=EventWaitHandle.OpenExisting(token+"-ready"))
+            using (var recovery=new MenuPointer(token,true))
+            {
+                ready.Set();
+                p.WaitForExit();
+                if (flag.WaitOne(0) && MagInitialize())
+                {
+                    MagShowSystemCursor(true);
+                    MagUninitialize();
+                }
+            }
+        }
+        internal void Cover(bool value)
+        {
+            if (value==active) return;
+            if (value)
+            {
+                CheckGuard();
+                hidden.Set();
+            }
+            if (!MagShowSystemCursor(!value))
+                throw new InvalidOperationException("Windows не разрешила изменить видимость указателя.");
+            if (!value) hidden.Reset();
+            active=value;
+        }
+        internal void CheckGuard()
+        {
+            if (guard.HasExited) throw new InvalidOperationException("Завершился процесс восстановления курсора.");
+        }
+        internal void Menu(int role,Settings s,double scale)
+        {
+            if(role!=0 && menuRole!=role)CheckGuard();
+            menuRole=role;
+            menu.Update(role,s,scale);
+        }
+        public void Dispose()
+        {
+            try { using(menu) Cover(false); }
+            finally { MagUninitialize(); hidden.Dispose(); guard.Dispose(); }
+        }
+    }
+
+    internal sealed class Scene : IDisposable
+    {
+        internal readonly Layer pointer=new Layer();
+        readonly Renderer renderer=new Renderer();
+        readonly Interactions state=new Interactions();
+        readonly EyeSampler sampler=new EyeSampler();
+        readonly BackgroundContrast contrast=new BackgroundContrast();
+        XY pickPoint;
+        internal bool IsTyping(Settings s,double now) { return pointer.visible && state.IsTyping(s,now); }
+        class Ring
+        {
+            internal Layer layer=new Layer();
+            internal XY point;
+            internal bool inward;
+            internal string color,penBorder;
+            internal double diameter,start,scale;
+        }
+        readonly Ring[] rings=new Ring[4];
+        int next;
+        int pointerSize=144;
+        double lastScale, lastFrame;
+        IntPtr lastPanel;
+        bool moving;
+        double shrinkAt=-1;
+        Settings last;
+        XY previous;
+
+        internal bool Animating
+        {
+            get
+            {
+                if(!pointer.visible)return false;
+                if(shrinkAt>=0 || moving && !state.motion.ambientOnly)return true;
+                foreach(Ring w in rings)if(w!=null && w.layer.visible)return true;
+                return false;
+            }
+        }
+
+        void StartRing(Input f, Settings s, double now, double scale, bool inward, bool pen=false)
+        {
+            int n=next++%rings.Length;
+            Ring w=rings[n]??(rings[n]=new Ring());
+            w.point=f.p; w.scale=scale; w.diameter=state.motion.b.value.diameter;
+            w.inward=inward; w.start=now;
+            w.color=inward||pen||state.kind=="link"?s.accent:s.color;
+            w.penBorder=pen?renderer.Border:null;
+            if(pen)w.diameter=s.size;
+        }
+        void Draw(Settings s,double now,double scale,XY p,double size=1)
+        {
+            pointer.Begin(scale,pointerSize);
+            renderer.Draw(pointer.bits,pointer.width,pointer.width,pointer.stride,scale*size,state.motion,s,now);
+            pointer.Present(p);
+        }
+        void HideRings()
+        {
+            foreach (Ring w in rings) if (w!=null) { w.layer.Hide(); w.color=null; }
+        }
+        internal void Hide()
+        {
+            shrinkAt=-1;
+            sampler.Reset();
+            pointer.Hide();
+            HideRings();
+        }
+        internal bool ShrinkVideo(XY point,double now)
+        {
+            if(!pointer.visible || point.x!=previous.x || point.y!=previous.y)return false;
+            if(shrinkAt<0) { shrinkAt=now; HideRings(); }
+            double t=(now-shrinkAt)/320;
+            if(t>=1)return false;
+            double u=Math.Max(0,(t-.12)/.88), rise=Math.Sin(Math.PI*Math.Min(1,t/.42));
+            double size=1+.07*rise*rise-u*u*(3-2*u);
+            if(size<.003)return false;
+            Draw(last,lastFrame,lastScale,point,size);
+            return true;
+        }
+        bool SampleColor(Input f,Settings s,double now)
+        {
+            var m=state.motion;
+            bool enabled=s.pickOn && s.aeOn && s.context;
+            bool picking=enabled && state.kind=="aePick";
+            bool click=picking && (f.taps&1)!=0;
+            if(click){pickPoint=f.p;m.pickAt=now;}
+            else if(!enabled || f.taps!=0)m.pickAt=-1e9;
+            int before=m.picked;
+            double age=now-m.pickAt;
+            if(picking || age<100 && state.kind=="dot")
+            {
+                int rgb=sampler.Sample(pointer.Handle,age<100?pickPoint:f.p,now,click,s.hideCapture);
+                if(rgb>=0 || age>=100)m.picked=rgb;
+            }
+            else
+            {
+                sampler.Reset();
+                bool visible=m.b.effect=="aePick" && m.b.value.reaction>0;
+                for(int i=0;i<m.b.count;i++)visible|=m.b.sources[i]=="aePick";
+                if(!enabled || !visible && (age>=440 || state.kind!="dot" || s.reduced))m.picked=-1;
+            }
+            return before!=m.picked || age<440;
+        }
+        internal void Frame(Input f,Settings s,double now,double dt,double scale,IntPtr panel=default(IntPtr))
+        {
+            if (f.kind==null || !s.enabled) { Hide(); return; }
+            if (s!=last)
+            {
+                if(last!=null && last.hideCapture!=s.hideCapture)sampler.Reset();
+                pointer.Capture(s.hideCapture);
+                // Reserve room for the outermost Adobe modifier during a spring overshoot.
+                double reach=s.trailSize+s.size*Math.Max(1,s.hoverSize/100)*.5;
+                pointerSize=Math.Max(144,(int)Math.Ceiling(Math.Max(2.5*reach+6,9.5*s.size)));
+            }
+            bool fresh=!pointer.visible;
+            bool rescale=lastScale!=scale;
+            if (fresh)
+            {
+                // A brief native cursor gap during navigation must not cancel a tab reaction.
+                bool resume=panel!=IntPtr.Zero && panel==lastPanel && lastScale==scale && s==last &&
+                    now-lastFrame<=120 && !f.left && !f.middle &&
+                    (f.browser && state.motion.web.action!=WebAction.None ||
+                     f.kind==state.kind && f.kind.StartsWith("ae",StringComparison.Ordinal));
+                if (!resume) state.Reset(f.p,scale,now);
+            }
+            else if (rescale || pointer.NeedsRedraw) state.motion.Place(f.p.x/scale,f.p.y/scale);
+            lastPanel=panel; lastFrame=now;
+            string before=state.kind;
+            bool changed=state.Step(f,s,now,dt,scale);
+            changed|=SampleColor(f,s,now);
+            string border=s.adaptiveOn && s.outline=="auto" && s.edge>0?
+                contrast.Update(f.p,s,now,scale):null;
+            changed|=renderer.adaptiveBorder!=border;
+            renderer.adaptiveBorder=border;
+            if (shrinkAt>=0 || fresh || rescale || pointer.NeedsRedraw || moving || changed || s!=last || before!=state.kind ||
+                f.p.x!=previous.x || f.p.y!=previous.y || f.taps!=0)
+                Draw(s,now,scale,f.p);
+            shrinkAt=-1;
+            bool pen=s.context && s.aeOn && s.penOn && PointerHistory.Pen(state.kind);
+            if (!s.reduced)
+            {
+                if ((f.taps&1)!=0 && (pen || s.ripple && !(s.pickOn && state.kind=="aePick")))
+                    StartRing(f,s,now,scale,false,pen);
+                if (s.ripple && s.context && (f.taps&2)!=0) StartRing(f,s,now,scale,true);
+            }
+            foreach (Ring w in rings)
+            {
+                if (w==null || w.color==null) continue;
+                Layer l=w.layer;
+                l.Capture(s.hideCapture);
+                l.Begin(w.scale,76);
+                if (!s.reduced && (w.penBorder!=null ?
+                    s.context && s.aeOn && s.penOn && Wave.Pen(l.bits,l.width,l.stride,w.scale,now-w.start,w.diameter,w.color,w.penBorder,s.edge) :
+                    s.ripple && Wave.Draw(l.bits,l.width,l.stride,w.scale,now-w.start,w.diameter,w.inward,w.color)))
+                    l.Present(w.point,pointer.Handle);
+                else { l.Hide(); w.color=null; }
+            }
+            moving=changed; lastScale=scale; last=s; previous=f.p;
+        }
+        internal bool AnyVisible()
+        {
+            foreach (Ring w in rings) if (w!=null && w.layer.visible) return true;
+            return pointer.visible;
+        }
+        public void Dispose()
+        {
+            sampler.Dispose();
+            pointer.Dispose();
+            foreach (Ring w in rings) if (w!=null) w.layer.Dispose();
+        }
+    }
+
+    internal sealed class Engine : IDisposable
+    {
+        [StructLayout(LayoutKind.Sequential)] struct Rect { public int l,t,r,b; }
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr window,ref XY p);
+        [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window,out Rect bounds);
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(XY point);
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,int flags);
+        [DllImport("winmm.dll")] static extern int timeBeginPeriod(int period);
+        [DllImport("winmm.dll")] static extern int timeEndPeriod(int period);
+
+        internal static IntPtr RootAt(XY point) { return GetAncestor(WindowFromPoint(point),2); }
+
+        static bool AdobeEnabled(Settings s,string app)
+        {
+            return s.context && (app=="ae" && s.aeOn || app=="pr" && s.prOn);
+        }
+
+        internal static string CustomCursor(AdobeCatalog catalog,string app,IntPtr cursor,Settings s,ref Input f)
+        {
+            if (!s.context) return null;
+            string browser=catalog.BrowserCursor(cursor);
+            if (browser=="pan")
+            {
+                f.panCursor=true;
+                return "dot";
+            }
+            if (browser!=null) return browser;
+            if (!AdobeEnabled(s,app)) return null;
+            string kind=catalog.Identify(app,cursor);
+            if (kind=="aeSelect" || kind=="prSelect") return "dot";
+            return kind ?? (catalog.Visible(cursor)?"dot":null);
+        }
+
+        internal static string ShellFallback(Pointers.Info info,bool taskbar)
+        {
+            return taskbar && (info.flags==0 || info.flags==1 && info.cursor==IntPtr.Zero) ? "dot" : null;
+        }
+
+        internal static bool InsideStudio(IntPtr window,IntPtr root,XY p)
+        {
+            return window!=IntPtr.Zero && window==root && InClient(window,p);
+        }
+        internal static bool InClient(IntPtr window,XY p)
+        {
+            Rect rect;
+            return ScreenToClient(window,ref p) && GetClientRect(window,out rect)
+                && p.x>=0 && p.y>=0 && p.x<rect.r && p.y<rect.b;
+        }
+
+        internal volatile Settings settings;
+        internal IntPtr studio;
+        readonly Action<string> onError;
+        readonly Thread thread;
+        volatile bool stopping;
+        internal Engine(Settings initial,Action<string> failed)
+        {
+            settings=initial; onError=failed;
+            thread=new Thread(Run) { IsBackground=true, Name="hypr Cursor" };
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+        }
+        void Run()
+        {
+            try
+            {
+                using (var scene=new Scene())
+                using (var mouse=new InputWindow())
+                using (var visibility=new Visibility())
+                using (var clock=new FrameClock())
+                {
+                    var shapes=new Pointers();
+                    var adobe=new AdobeCatalog();
+                    var shell=new ShellCursors(adobe.Fingerprint);
+                    Settings applied=null;
+                    var history=new PointerHistory();
+                    var watch=Stopwatch.StartNew();
+                    var display=new Display();
+                    var policy=new SystemPolicy();
+                    IntPtr blocked=IntPtr.Zero;
+                    double last=0, retry=0, fastUntil=0, lastAngle=0, checkGuard=1000;
+                    XY previous=new XY();
+                    bool timing=false;
+                    try
+                    {
+                        while (!stopping)
+                        {
+                            Application.DoEvents();
+                            if (scene.pointer.SettingsChanged)
+                            {
+                                scene.pointer.SettingsChanged=false;
+                                shapes=new Pointers();
+                                blocked=IntPtr.Zero; retry=0;
+                            }
+                            Settings s=settings;
+                            if (applied==null || s.bindings!=applied.bindings) adobe.SetBindings(s.bindings);
+                            applied=s;
+                            double now=watch.Elapsed.TotalMilliseconds, dt=(now-last)/1000;
+                            last=now;
+                            if (now>=checkGuard) { visibility.CheckGuard(); checkGuard=now+1000; }
+                            Input f=new Input();
+                            int menuRole=0;
+                            bool video=false;
+                            IntPtr target=IntPtr.Zero, root=IntPtr.Zero;
+                            Pointers.Info info;
+                            if (s.enabled && Pointers.Read(out info))
+                            {
+                                f.p=info.point;
+                                f.left=mouse.PrimaryDown;
+                                string kind=shapes.Identify(info,out f.angle);
+                                bool arrow=kind=="dot";
+                                if (kind!=null) lastAngle=f.angle;
+                                else f.angle=lastAngle;
+                                IntPtr window=Interlocked.CompareExchange(ref studio,IntPtr.Zero,IntPtr.Zero);
+                                target=WindowFromPoint(f.p);
+                                root=GetAncestor(target,2);
+                                IntPtr focus=GetForegroundWindow();
+                                var panel=info.flags==1 && info.cursor!=IntPtr.Zero ?
+                                    shell.NativePanel(root,focus,f.p) : ShellCursors.Panel.Desktop;
+                                bool paused=policy.Pause(s,root,focus,now);
+                                if (paused)
+                                {
+                                    shell.Reset();
+                                    mouse.browser.Clear();
+                                }
+                                else if (panel!=ShellCursors.Panel.Desktop)
+                                {
+                                    shell.Reset();
+                                    if(panel==ShellCursors.Panel.Shell)menuRole=shapes.MenuRole(info.cursor);
+                                }
+                                else if (shell.Allow(s,info,target,root,f.left,ref kind,now,
+                                    f.left && kind==null && s.context && s.prOn && mouse.AdobeApp(root)=="pr") &&
+                                    (shell.MissingPointer || root!=blocked || now>=retry) && !InsideStudio(window,root,f.p))
+                                {
+                                    if (kind==null && info.flags==1 && info.cursor!=IntPtr.Zero && s.context)
+                                        kind=CustomCursor(adobe,mouse.AdobeApp(root),info.cursor,s,ref f);
+                                    if (kind==null) kind=ShellFallback(info,scene.pointer.IsShell(root));
+                                    if (history.HasTool || kind!=null && !arrow)
+                                    {
+                                        bool active=s.context && s.aeOn && !(root==focus && (arrow || f.left) && mouse.Selecting);
+                                        kind=history.ResolveTool(kind,arrow && active,target,f.p,now,active && f.left && focus==root);
+                                    }
+                                    f.cancelTyping=history.ChangedFocus(focus);
+                                    bool typing=!f.cancelTyping && scene.IsTyping(s,now);
+                                    f.kind=history.Candidate(kind,info,root,focus,now,typing);
+                                    if (f.kind!=null)
+                                    {
+                                        mouse.Read(ref f,s,now,target,root,typing,focus);
+                                        if (!history.Accept(f,kind==null,root,focus,now,typing)) f.kind=null;
+                                    }
+                                }
+                                // The fullscreen player decides when to hide the pointer.
+                                if(!paused && f.kind==null && s.browserVideoOn && s.context && !s.reduced && !f.left &&
+                                    scene.pointer.visible && panel==ShellCursors.Panel.Desktop && (info.flags&~1)==0 &&
+                                    mouse.browser.Video(root,focus,f.p))
+                                    video=info.flags==0 || info.cursor==IntPtr.Zero || kind==null && !adobe.Visible(info.cursor);
+                                if (f.p.x!=previous.x || f.p.y!=previous.y || f.activity) fastUntil=now+180;
+                                previous=f.p;
+                            }
+                            else shell.Reset();
+                            bool needTiming=s.enabled && !clock.HighResolution;
+                            if (needTiming!=timing)
+                            {
+                                if (needTiming) timeBeginPeriod(1); else timeEndPeriod(1);
+                                timing=needTiming;
+                            }
+                            if(f.kind!=null || menuRole!=0)
+                            {
+                                display.Update(f.p,now,scene.pointer.DisplayChanged);
+                                scene.pointer.DisplayChanged=false;
+                            }
+                            if (f.kind==null)
+                            {
+                                visibility.Menu(menuRole,s,display.scale);
+                                visibility.Cover(false);
+                                if(!video || !scene.ShrinkVideo(f.p,now) || !scene.pointer.EnsureAbove(root,f.p,now))
+                                { scene.Hide(); mouse.Clear(mouse.browser.CanResume(root,now)); history.Clear(); }
+                            }
+                            else
+                            {
+                                if (s.context && !shell.MissingPointer) mouse.Refine(ref f,target);
+                                if (f.kind=="move" && AdobeEnabled(s,mouse.AdobeApp(root))) f.kind="dot";
+                                scene.Frame(f,s,now,dt,display.scale,f.browser?root:target);
+                                // SysDragImage is transparent to WindowFromPoint but can still cover the pointer.
+                                if (scene.pointer.EnsureAbove(root,f.p,now))
+                                {
+                                    blocked=IntPtr.Zero;
+                                    visibility.Cover(!shell.MissingPointer);
+                                }
+                                else
+                                {
+                                    visibility.Cover(false);
+                                    if (!shell.MissingPointer)
+                                    {
+                                        blocked=root; retry=now+(scene.pointer.IsShell(root)?8:50);
+                                        scene.Hide(); history.Clear();
+                                    }
+                                }
+                                visibility.Menu(0,s,display.scale);
+                            }
+                            bool quiet=s.enabled && now>=fastUntil && !scene.Animating && !f.left && !f.middle;
+                            int rate=quiet?display.quiet:now<fastUntil?display.active:display.steady;
+                            clock.Wait(!s.enabled?20:SystemPolicy.Rate(rate,policy.Saving(s,now),quiet),quiet);
+                        }
+                    }
+                    finally { if (timing) timeEndPeriod(1); }
+                }
+            }
+            catch (Exception ex) { if (!stopping) onError(ex.Message); }
+        }
+        public void Dispose()
+        {
+            stopping=true;
+            thread.Join(2000);
+        }
+    }
+}

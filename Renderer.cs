@@ -1,0 +1,815 @@
+using System;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+
+namespace Hypr
+{
+    // The DIB belongs to the layered window. All coordinates up to Tile are in DIP.
+    internal sealed unsafe partial class Renderer
+    {
+        const double Pi = Math.PI;
+        internal const double ZoomExit=230;
+
+        internal static void ZoomTail(double progress,ref double mid,ref double sweep,ref double orbit,ref double width)
+        {
+            double t=Clamp(progress),caught=sweep*Smooth(t/.72);
+            mid+=caught+.54*t*(2-t);
+            sweep-=caught;
+            orbit*=1-Smooth((t-.58)/.42);
+            width*=1+.17*Smooth((t-.38)/.34);
+        }
+
+        void DrawZoom(double progress,double orbit,double width,double sweep=Pi)
+        {
+            double mid=-Pi/2;
+            ZoomTail(progress,ref mid,ref sweep,ref orbit,ref width);
+            double e=orbit+width,edge=Math.Min(settings.edge,.44*width);
+            if(sweep==0)Capsule(orbit*Math.Cos(mid),orbit*Math.Sin(mid),0,width,accent,edge);
+            else Stroke(Bounds(-e,-e,e,e),0,width,accent,edge,1,orbit,mid,sweep);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static double Clamp(double x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static double Clamp(double x, double lo, double hi) { return x < lo ? lo : x > hi ? hi : x; }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static double Lerp(double a, double b, double t) { return a + (b - a) * t; }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static double Smooth(double t) { t = Clamp(t); return t * t * (3 - 2 * t); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static double Norm(double x, double y) { return Math.Sqrt(x * x + y * y); }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static double Join(double a, double b, double k)
+        {
+            double overlap = k - Math.Abs(a - b), min = Math.Min(a, b);
+            return overlap <= 0 ? min : min - .25 * overlap * overlap / k;
+        }
+
+        struct Rgb
+        {
+            public int r, g, b;
+            public double accentShare;
+            public int luma { get { return 299*r+587*g+114*b; } }
+            string hex;
+
+            public Rgb(int r, int g, int b)
+            {
+                this.r = r; this.g = g; this.b = b;
+                hex = null; accentShare = 0;
+            }
+
+            public void Set(string value)
+            {
+                if (value == hex) return;
+                int n;
+                if (value == null || value.Length != 7 ||
+                    !int.TryParse(value.Substring(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out n)) return;
+                this = new Rgb(n >> 16, (n >> 8) & 255, n & 255);
+                hex = value;
+            }
+
+            public Rgb Mix(Rgb tip, double tint)
+            {
+                return new Rgb((int)(Lerp(r, tip.r, tint) + .5), (int)(Lerp(g, tip.g, tint) + .5),
+                               (int)(Lerp(b, tip.b, tint) + .5)) { accentShare=Lerp(accentShare,tip.accentShare,tint) };
+            }
+        }
+
+        struct Transform
+        {
+            public double a, b, c, d, x, y;
+            public void Translate(double u, double v) { x += a * u + c * v; y += b * u + d * v; }
+            public void Scale(double u, double v) { a *= u; b *= u; c *= v; d *= v; }
+            public void Apply(double xx, double xy, double yx, double yy)
+            {
+                double ax = a, bx = b;
+                a = ax * xx + c * xy; b = bx * xx + d * xy;
+                c = ax * yx + c * yy; d = bx * yx + d * yy;
+            }
+            public void Rotate(double angle)
+            {
+                double cos = Math.Cos(angle), sin = Math.Sin(angle);
+                Apply(cos, sin, -sin, cos);
+            }
+        }
+
+        struct Tile
+        {
+            public int left, right, top, bottom;
+            public double x, y, ax, ay, bx, by;
+        }
+
+        byte* bits;
+        int width, height, stride, samples;
+        double now, unit, weight;
+        Motion motion;
+        Settings settings;
+        Body body;
+        Pose p;
+        Transform tr;
+        Rgb baseColor, normal, accent, disk, outline;
+        internal string Border { get; private set; }
+        internal string adaptiveBorder;
+        bool opposing;
+
+        // Invert the transform once, then walk the covered pixels in local shape space.
+        Tile Bounds(double x0, double y0, double x1, double y1)
+        {
+            double w = (x1 - x0) * .5, h = (y1 - y0) * .5;
+            double cx = tr.x + tr.a * (x0 + w) + tr.c * (y0 + h);
+            double cy = tr.y + tr.b * (x0 + w) + tr.d * (y0 + h);
+            double ex = Math.Abs(tr.a) * w + Math.Abs(tr.c) * h + 1;
+            double ey = Math.Abs(tr.b) * w + Math.Abs(tr.d) * h + 1;
+            Tile t = new Tile();
+            t.left = Math.Max(0, (int)Math.Floor(cx - ex));
+            t.right = Math.Min(width, (int)Math.Ceiling(cx + ex));
+            t.top = Math.Max(0, (int)Math.Floor(cy - ey));
+            t.bottom = Math.Min(height, (int)Math.Ceiling(cy + ey));
+            double inv = 1 / ((tr.a * tr.d - tr.b * tr.c) * samples);
+            t.ax = tr.d * inv; t.ay = -tr.b * inv;
+            t.bx = -tr.c * inv; t.by = tr.a * inv;
+            double u = (t.left - tr.x) * samples + .5, v = (t.top - tr.y) * samples + .5;
+            t.x = t.ax * u + t.bx * v; t.y = t.ay * u + t.by * v;
+            return t;
+        }
+
+        // Source and destination are both premultiplied. Round just once per output pixel.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void Over(byte* dst, double r, double g, double b, double a)
+        {
+            double k = 1 - a;
+            dst[0] = (byte)(b + dst[0] * k + .5);
+            dst[1] = (byte)(g + dst[1] * k + .5);
+            dst[2] = (byte)(r + dst[2] * k + .5);
+            dst[3] = (byte)(255 * a + dst[3] * k + .5);
+        }
+
+        struct Segment
+        {
+            public double x, y, dx, dy, inv;
+            public void Set(double x0, double y0, double x1, double y1)
+            {
+                x = x0; y = y0; dx = x1 - x0; dy = y1 - y0;
+                double d = dx * dx + dy * dy;
+                inv = d > 0 ? 1 / d : 0;
+            }
+        }
+        readonly Segment[] path = new Segment[48];
+
+        double PathDistance(double x,double y,int count)
+        {
+            double best=double.MaxValue;
+            for(int i=0;i<count;i++)
+            {
+                double a=x-path[i].x,b=y-path[i].y;
+                double f=Clamp((a*path[i].dx+b*path[i].dy)*path[i].inv);
+                a-=f*path[i].dx;b-=f*path[i].dy;
+                best=Math.Min(best,a*a+b*b);
+            }
+            return Math.Sqrt(best);
+        }
+
+        // A uniform fade between black and white would vanish on the neutral outline's grey.
+        double Wash(Rgb color,double radius)
+        {
+            double tint=color.accentShare;
+            return opposing && settings.edge>0 && tint>0 && tint<1 ? 4*tint*(1-tint)*samples/(unit*Math.Max(.75,radius-.75)) : 0;
+        }
+
+        Rgb WashRow(Rgb color,double slope,int row,double offset=0)
+        {
+            return baseColor.Mix(accent,Clamp(color.accentShare-slope*(row+.5-tr.y-offset*unit/samples)));
+        }
+
+        // Round strokes, full circles and the two arcs of the middle button.
+        void Stroke(Tile tile, int count, double r, Rgb color, double edge, double alpha,
+                    double orbit = 0, double mid = 0, double sweep = Pi, double yOffset = 0)
+        {
+            if (r <= 0 || alpha <= 0) return;
+            bool point=count==1 && path[0].inv==0;
+            double cx=path[0].x,cy=path[0].y;
+            double cos = Math.Cos(mid), sin = Math.Sin(mid), endX = Math.Cos(sweep), endY = Math.Sin(sweep);
+            double factor = weight * Clamp(alpha), outer = r * unit + .5, inner = outer - edge * unit;
+            double wash=Wash(color,r-edge);
+            Rgb source=color;
+            int n = samples;
+            // Only pixels touching the rim of a circle need all subpixel samples.
+            double half=(n-1)*.5, mx=half*(tile.ax+tile.bx)-cx, my=half*(tile.ay+tile.by)-cy;
+            double margin=point ? half*unit*Math.Max(Norm(tile.ax+tile.bx,tile.ay+tile.by),
+                Norm(tile.ax-tile.bx,tile.ay-tile.by)) : 0;
+            double solid=n*n*factor;
+            for (int j = tile.top; j < tile.bottom; j++, tile.x += n * tile.bx, tile.y += n * tile.by)
+            {
+                if(wash>0)color=WashRow(source,wash,j,yOffset);
+                byte* dst = bits + j * stride + tile.left * 4;
+                double x0 = tile.x, y0 = tile.y;
+                for (int i = tile.left; i < tile.right; i++, dst += 4, x0 += n * tile.ax, y0 += n * tile.ay)
+                {
+                    if(point)
+                    {
+                        double center=Norm(x0+mx,y0+my)*unit;
+                        if(center>=outer+margin)continue;
+                        if(center<=inner-1-margin)
+                        {
+                            Over(dst,solid*color.r,solid*color.g,solid*color.b,solid);
+                            continue;
+                        }
+                    }
+                    double opacity = 0, ink = 0;
+                    for (int v = 0; v < n; v++)
+                    {
+                        double x = x0 + v * tile.bx, y = y0 + v * tile.by;
+                        for (int u = 0; u < n; u++, x += tile.ax, y += tile.ay)
+                        {
+                            double d;
+                            if (count == 0)
+                            {
+                                double a = x * cos + y * sin, b = Math.Abs(y * cos - x * sin);
+                                d = sweep >= Pi || a * endY >= b * endX ? Math.Abs(Norm(x, y) - orbit)
+                                    : Norm(a - orbit * endX, b - orbit * endY);
+                            }
+                            else if(point)d=Norm(x-cx,y-cy);
+                            else d=PathDistance(x,y,count);
+                            double at = d * unit;
+                            opacity += Clamp(outer - at);
+                            ink += Clamp(inner - at);
+                        }
+                    }
+                    if (opacity <= 0) continue;
+                    double border = (opacity - ink) * factor;
+                    ink *= factor;
+                    Over(dst, ink * color.r + border * outline.r, ink * color.g + border * outline.g,
+                        ink * color.b + border * outline.b, opacity * factor);
+                }
+            }
+        }
+
+        void Capsule(double x, double y, double h, double r, Rgb color, double edge = 0, double alpha = 1)
+        {
+            path[0].Set(x, y - h, x, y + h);
+            Stroke(Bounds(x - r, y - h - r, x + r, y + h + r), 1, r, color, edge, alpha,yOffset:y);
+        }
+
+        struct Contour
+        {
+            public int count;
+            public double minX,minY,maxX,maxY,endX,endY;
+        }
+
+        Contour Curve(double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3)
+        {
+            // Bound the cubic chord error by a fraction of a subpixel, including tight reversals.
+            double bend = Math.Max(Norm(x2 - 2 * x1 + x0, y2 - 2 * y1 + y0),
+                                   Norm(x3 - 2 * x2 + x1, y3 - 2 * y2 + y1));
+            int count = Math.Min(path.Length, Math.Max(1, (int)Math.Ceiling(Math.Sqrt(bend * 3 * unit))));
+            double x = x0, y = y0, minX = x, minY = y, maxX = x, maxY = y;
+            for (int i = 0; i < count; i++)
+            {
+                double t = (i + 1.0) / count, u = 1 - t;
+                double a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+                double nx = x0 * a + x1 * b + x2 * c + x3 * d, ny = y0 * a + y1 * b + y2 * c + y3 * d;
+                path[i].Set(x, y, nx, ny);
+                x = nx; y = ny;
+                minX = Math.Min(minX, x); minY = Math.Min(minY, y);
+                maxX = Math.Max(maxX, x); maxY = Math.Max(maxY, y);
+            }
+            return new Contour {count=count,minX=minX,minY=minY,maxX=maxX,maxY=maxY,endX=x3,endY=y3};
+        }
+
+        void DrawCurve(Contour curve,double r,double edge)
+        {
+            Stroke(Bounds(curve.minX-r,curve.minY-r,curve.maxX+r,curve.maxY+r),curve.count,r,normal,edge,1);
+        }
+
+        struct Glyph
+        {
+            public double x, y, h, size, tint;
+        }
+        readonly Glyph[] glyphs = new Glyph[3];
+
+        // Per-draw additions to the shared Pose. Never mutate the spring simulation while painting.
+        struct Ink
+        {
+            public double axis, xx, xy, yy, scrollX, scrollY;
+            public double duplicate, lift, bead, dye, neck;
+            public bool dots;
+            public double nx, ny, boundX, boundY, rhythm, glue, retire;
+            public Contour trail;
+        }
+        Ink ink;
+
+        void Paint(double diameter, double pressure = 0, double press = 0)
+        {
+            int caret = body.text;
+            double grip = Clamp(p.grip);
+            double r = Math.Max(1, diameter * .5), stem = Math.Max(0, p.bar);
+            double extent = stem / (6.8 * Math.Sqrt(settings.size / 6));
+            double serif = caret != 0 ? Smooth(extent - (ink.dots ? 1.15 * p.typing : 0)) : 0;
+            double bend = caret == 2 ? serif : 0;
+            double reach = (1.48 + .2 * bend) * r * serif, rise = .46 * r * bend;
+            double arcRadius = rise > 0 ? (reach * reach + rise * rise) / (2 * rise) : 0;
+            double axis = Math.Max(0, ink.axis), cross = Math.Max(0, p.cross), span = axis + cross;
+            double cos = Math.Cos(p.angle), sin = Math.Sin(p.angle);
+            double xx = 1 + ink.xx, xy = ink.xy, yy = 1 + ink.yy;
+            double hx = span * (xx * cos + xy * sin), hy = span * (yy * sin + xy * cos);
+            double vx = cross * (xy * cos - xx * sin), vy = cross * (yy * cos - xy * sin);
+            double xSpan = Math.Max(Norm(hx, hy), Norm(vx, vy));
+            double travel = Norm(ink.scrollX, ink.scrollY), depth = Clamp(travel);
+            bool scrolling = travel > .001;
+            double ux = scrolling ? ink.scrollX / travel : 0, uy = scrolling ? ink.scrollY / travel : 0;
+            double rush = scrolling && settings.fastScrollOn && !settings.reduced ? motion.rush : 0;
+            double crest = (now%460)/460*1.6-.3;
+            double kick=Clamp(pressure*1.65);
+            double wheel = scrolling ? 12.4 * Math.Pow(r / 3, .55) * settings.scrollSize * .01 * travel * (.88 + .31*kick + .26*rush) : 0;
+            bool pair = scrolling && xSpan > .001 && cross == 0;
+            bool writing = scrolling && stem > 0;
+            double bar = writing ? stem + wheel * .5 : ink.dots ? stem + p.typing * 6.8 * Math.Sqrt(settings.size / 6) : stem;
+            double sideSign=p.wheelSide==0 ? 1 : p.wheelSide;
+            double turnCos=1,turnSin=0;
+            double turn=p.wheelTurn;
+            if(writing || pair)turn+=Math.Atan2(uy*p.scrollX-ux*p.scrollY,ux*p.scrollX+uy*p.scrollY);
+            if (writing)
+            {
+                double bearing=turn*travel/(travel+extent);
+                turnCos=Math.Cos(bearing);turnSin=Math.Sin(bearing);
+                ux=0;uy=sideSign;
+            }
+            double progress = pair ? travel / (travel + xSpan / (r + p.gap * .5)) : 0;
+            if (pair)
+            {
+                double angle = p.angle + turn * progress;
+                ux = sideSign * Math.Cos(angle); uy = sideSign * Math.Sin(angle);
+            }
+            double gather = scrolling && !writing && !pair ? Smooth(p.tail) * (1 - depth) : 0;
+            double direction = 1 - 2*Clamp(p.reverse);
+            double bias = direction * (.105 + .105*kick + .14*gather);
+            double front = wheel * (.5 + bias) + (pair ? xSpan : 0);
+            double back = wheel * (.5 - bias) + (pair ? xSpan : 0);
+            double split = pair ? xSpan * (1 - Smooth(progress)) : 0;
+            double neck = pair ? r * Math.Sin(Pi * Clamp(split / (1.45 * r))) : 0;
+            double inkRadius = r * (1 + .19 * depth);
+            double spanWheel=Math.Max(front,back);
+            double ex = Math.Max(Math.Max(r + xSpan, inkRadius + Math.Abs(ux) * spanWheel), Math.Max(serif * r * 2.7, ink.boundX)) + 1;
+            double ey = Math.Max(Math.Max(r + xSpan + bar, inkRadius + Math.Abs(uy) * spanWheel), ink.boundY) + 1;
+            var trail=ink.trail;
+            if(writing)ex=Math.Max(ex,inkRadius+Math.Abs(turnSin)*(bar+wheel*.02)+reach+1);
+            double junction=Math.Min(r,Math.Min(wheel,1.35*Math.Abs((ux*turnCos-uy*turnSin)*trail.endY-(uy*turnCos+ux*turnSin)*trail.endX)));
+            Tile tile=Bounds(Math.Min(-ex,trail.minX-r),Math.Min(-ey-ink.lift,trail.minY-r),
+                             Math.Max(ex,trail.maxX+r),Math.Max(ey,trail.maxY+r));
+
+            double edge = Math.Min(settings.edge, r * Lerp(.46, .3, Clamp(stem / r))) * unit;
+            double edgeFactor = Clamp(edge);
+            double fusion = xSpan < 1.45 * r ? Math.Sin(Pi * xSpan / (1.45 * r)) * r : 0;
+            bool two = xSpan > .001, four = cross > .001;
+            double blend = Clamp(p.blend), bx = Math.Cos(p.heading), by = Math.Sin(p.heading);
+            double h2 = hx * hx + hy * hy, v2 = vx * vx + vy * vy;
+            double gripTint = grip * Smooth(cross / r - .5), pairTint = Clamp(press) * Smooth(axis / r);
+            double shorten = (.49 * serif + .4 * bend) * r;
+            double wheelMix = Clamp(travel * 2.4 + gather), wheelTint = pair ? progress : depth * (1 - .5 * gather);
+            double wash=Wash(normal,r-edge/unit);
+            int n = samples;
+            for (int j = tile.top; j < tile.bottom; j++, tile.x += n * tile.bx, tile.y += n * tile.by)
+            {
+                Rgb row=wash>0?WashRow(normal,wash,j):normal;
+                byte* dst = bits + j * stride + tile.left * 4;
+                double x0 = tile.x, y0 = tile.y;
+                for (int i = tile.left; i < tile.right; i++, dst += 4, x0 += n * tile.ax, y0 += n * tile.ay)
+                {
+                    double opacity = 0, fill = 0, tip = 0;
+                    for (int v = 0; v < n; v++)
+                    {
+                        double px = x0 + v * tile.bx, py = y0 + v * tile.by;
+                        for (int u = 0; u < n; u++, px += tile.ax, py += tile.ay)
+                        {
+                            double x=px,y=py;
+                            if(writing)
+                            {
+                                x=px*turnCos+py*turnSin;
+                                y=py*turnCos-px*turnSin-sideSign*wheel*.02;
+                            }
+                            double ax = Math.Abs(x), ay = Math.Abs(y), d, tint = 0;
+                            if (!two) d = Norm(x, Math.Max(0, ay - bar + shorten));
+                            else
+                            {
+                                double sum = x * x + y * y + h2, proj = 2 * Math.Abs(x * hx + y * hy);
+                                d = Math.Sqrt(Math.Max(0, sum - proj));
+                                if (fusion > 0) d = Join(d, Math.Sqrt(sum + proj), fusion);
+                                if (four)
+                                {
+                                    double other = Math.Sqrt(Math.Max(0, x * x + y * y + v2 - 2 * Math.Abs(x * vx + y * vy)));
+                                    tint = gripTint * Smooth(.5 + (d - other) / r);
+                                    d = Join(d, other, Math.Min(fusion, cross * 1.3));
+                                }
+                                else tint = ink.duplicate != 0 ? ink.duplicate * Smooth(.5 + x / r * .63) : pairTint;
+                            }
+                            if (ink.lift != 0)
+                            {
+                                double incoming = Norm(x, y + ink.lift) + r - ink.bead;
+                                tint = Smooth(.5 + (d - incoming) / r) * ink.dye;
+                                d = Join(d, incoming, ink.neck);
+                            }
+                            if (serif > 0)
+                            {
+                                double delta = ay - bar + .35 * r * bend, h = arcRadius - delta;
+                                double line = rise == 0 ? Norm(Math.Max(0, ax - reach), delta)
+                                    : ax * (arcRadius - rise) > h * reach ? Norm(ax - reach, delta - rise)
+                                    : Math.Abs(Norm(x, h) - arcRadius);
+                                d = Join(d, line + r * (.24 - .08 * bend), r * (.22 * serif + .53 * bend));
+                                tint = bend * Smooth((ay / r - 1.36) * .59 + Smooth(ax / reach) * .26);
+                            }
+                            if (caret == 0 && bar > 0) tint = Clamp(bar / r) * Smooth(.34 - y / (bar + r));
+                            if (ink.dots)
+                            {
+                                d += ink.retire;
+                                for (int k = 0; k < 3; k++)
+                                {
+                                    Glyph dot = glyphs[k];
+                                    double a = x - dot.x, b = y - dot.y;
+                                    double h = Clamp(a * ink.nx + b * ink.ny, -dot.h, dot.h);
+                                    double other = Norm(a - h * ink.nx, b - h * ink.ny) + r - dot.size;
+                                    tint = Lerp(tint, dot.tint, Smooth(.5 + (d - other) / r) * ink.rhythm);
+                                    d = Join(d, other, ink.glue);
+                                }
+                            }
+                            if (scrolling)
+                            {
+                                double along = x * ux + y * uy, side = x * uy - y * ux;
+                                double station = Math.Abs(along) < split ? (along < 0 ? -split : split) : Clamp(along, -back, front);
+                                double f = .5 + direction * ((station + back) / (front + back)-.5);
+                                double thickness = r * depth * ((.16+.03*kick)*Smooth((f-.18)/.78)+.042*Smooth(1-f/.4));
+                                if (writing) d -= thickness;
+                                else
+                                {
+                                    double stroke = Norm(side, along - station) - thickness;
+                                    if (neck > 0) stroke = Join(stroke, Norm(side, Math.Abs(along) + split), neck);
+                                    d = pair ? stroke : Lerp(d, stroke, wheelMix);
+                                }
+                                if (pair && ink.duplicate != 0) tint = ink.duplicate * Smooth(.5 + along * sideSign / r * .63);
+                                double dye = Smooth(f * 1.32 - .17 + kick * .11);
+                                if (rush>0) dye += (1-dye)*.78*rush*Smooth(1-Math.Abs(f-crest)/.34);
+                                tint = Lerp(tint, dye, wheelTint);
+                            }
+                            // Join the real trailing curve at the hotspot. Extruding the whole wheel
+                            // along a second axis produced a rectangle on sideways movement.
+                            if(trail.count>0)
+                            {
+                                double tail=PathDistance(px,py,trail.count)+xSpan;
+                                if(tail<d)tint*=1-Smooth((d-tail)/r);
+                                d=Join(d,tail,junction);
+                            }
+                            double coverage = (r - d) * unit + .5;
+                            if (coverage <= 0) continue;
+                            double trim = Clamp(1 - coverage + edge) * edgeFactor;
+                            if (blend > 0) tint = Lerp(tint, Smooth(.46 + .42 * (x * bx + y * by) / r), .74 * blend);
+                            double alpha = Clamp(coverage), amount = alpha * (1 - trim);
+                            opacity += alpha;
+                            fill += amount;
+                            tip += amount * tint;
+                        }
+                    }
+                    if (opacity <= 0) continue;
+                    double border = (opacity - fill) * weight;
+                    fill = (fill - tip) * weight; tip *= weight;
+                    Over(dst, fill * row.r + tip * accent.r + border * outline.r,
+                              fill * row.g + tip * accent.g + border * outline.g,
+                              fill * row.b + tip * accent.b + border * outline.b, opacity * weight);
+                }
+            }
+        }
+
+        void TypingLayout(double r, double t, double time, double blend, double xx, double xy, double yy)
+        {
+            double pulse = body.typing == 1 ? .06 * t : 0;
+            double center = r * (1 + pulse * (1 + Math.Sin(time)));
+            for (int i = -1; i <= 1; i++)
+            {
+                double beat = Math.Sin(time - i * 1.45), size = r * (1 + pulse * (1 + beat));
+                double dx = i * (size + center + p.gap) * t;
+                double dy = body.typing == 0 ? -beat * r * .82 * t : 0;
+                glyphs[i + 1] = new Glyph {
+                    x = dx * (1 + xx) + dy * xy, y = dy * (1 + yy) + dx * xy,
+                    h = body.typing == 2 ? r * (.78 + .65 * beat) * t : 0,
+                    size = size, tint = Lerp(t * (beat + 1) * .5, .52, blend)
+                };
+            }
+        }
+
+        void TypingDots(double r, double xx, double xy, double yy)
+        {
+            double lift = .12 * (xx + yy);
+            TypingLayout(r, Clamp(p.typing), settings.reduced ? 1.5 : now * .008, .31 * Clamp(p.blend), xx + lift, xy, yy + lift);
+            double edge = Math.Min(r * .46, settings.edge);
+            for (int pass = edge > 0 ? 0 : 1; pass < 2; pass++)
+            {
+                foreach (Glyph dot in glyphs)
+                {
+                    Rgb color = pass == 0 ? outline : normal.Mix(accent, dot.tint);
+                    Capsule(dot.x, dot.y, dot.h, dot.size - (pass == 0 ? 0 : edge), color);
+                }
+            }
+        }
+
+        void WriteTransition(double r,double xx,double xy,double yy)
+        {
+            double full = 6.8 * Math.Sqrt(settings.size / 6);
+            double amount = p.typing + p.bar / full, t = Clamp(p.typing / amount);
+            double turn = Lerp(t, Smooth(t), .36) * Pi / 2;
+            ink.dots = true;
+            ink.nx = Math.Sin(turn); ink.ny = Math.Cos(turn);
+            ink.rhythm = Smooth((t - .15) / .85);
+            // Thin the entire spine between its two tips, without leaving a stump on the middle dot.
+            ink.glue = .56 * r * Math.Sin(t * Pi)*Clamp(amount);
+            ink.retire = 1.65 * r * Smooth((t - .12) / .61)*Clamp(amount);
+            double flex=Smooth(t),lift=.12*(xx+yy);
+            TypingLayout(r,1,now*.008,0,(xx+lift)*flex,xy*flex,(yy+lift)*flex);
+            tr.Apply(1+(xx-.34*yy)*(1-flex),1.34*xy*(1-flex),1.34*xy*(1-flex),1+(yy-.34*xx)*(1-flex));
+            for (int i = 0; i < 3; i++)
+            {
+                Glyph dot = glyphs[i];
+                double tip = (i - 1) * (full - (body.text == 2 ? .35 * r : 0));
+                double along = Lerp(tip, dot.x, Smooth(t)) * Clamp(amount);
+                double across = dot.y * ink.rhythm * Clamp(amount);
+                dot.x = ink.nx * across; dot.y = -along + ink.ny * across; dot.h *= ink.rhythm*Clamp(amount);
+                dot.tint*=Clamp(amount);
+                dot.size = Lerp(r * (body.text != 0 ? .67 : .92), dot.size, Smooth(t/.68));
+                ink.boundX = Math.Max(ink.boundX, Math.Abs(dot.x) + dot.h + dot.size);
+                ink.boundY = Math.Max(ink.boundY, Math.Abs(dot.y) + dot.h + dot.size);
+                glyphs[i] = dot;
+            }
+            tr.Rotate(turn);
+            Paint(2 * r);
+        }
+
+        void ReactionShape(double r)
+        {
+            string kind = String.IsNullOrEmpty(body.effect) ? body.nextEffect : body.effect;
+            bool reduced = settings.reduced;
+            double time = reduced ? .26 : Math.Max(0, (now - body.started) / 1000);
+            double t = Clamp(p.reaction), rise = Smooth(time / .25), late = Clamp((time - .09) / .56);
+            double fall = Smooth(late * late), contact = Clamp((time - .4) / .59);
+            double bounce = t * Math.Sin(contact * Pi * 3) * Math.Exp(-4.3 * contact);
+            double edge = Math.Min(r * .46, settings.edge);
+            if (Motion.Adobe(kind))
+            {
+                AdobeShape(kind, r, t);
+                return;
+            }
+            if (kind == "longPress")
+            {
+                double growth = reduced ? .78 : Smooth(time/.68);
+                double orbit = r*(1+1.23*t), width=.41*r*t;
+                double sweep=Pi*growth*t, e=orbit+width;
+                Stroke(Bounds(-e,-e,e,e),0,width,accent,Math.Min(edge,.39*width),t,orbit,sweep-Pi/2,sweep);
+                Capsule(0,0,0,r,normal,edge);
+            }
+            else if (kind == "busy")
+            {
+                // A background task keeps the hotspot still as the smaller drop orbits.
+                double work=Clamp(p.background);
+                double spread=t;
+                tr.Rotate(reduced?.75:time*4.65);
+                ink.lift=spread*r*2.52;
+                ink.neck=r*spread*.97;
+                ink.bead=r*t*Lerp(.93,.65,work);
+                ink.dye=spread;
+                tr.Translate(0,ink.lift*.5*(1-work));
+                Paint(2*r*(1-.07*spread*(1-work)));
+            }
+            else if (kind == "copy")
+            {
+                ink.axis += (r + p.gap * .5) * Clamp(p.reaction, 0, 1.1) * (1 - fall);
+                ink.duplicate = t * (1 - Smooth(fall));
+                tr.Scale(1 - .16 * bounce, 1 + .3 * bounce);
+                Paint(2 * r);
+            }
+            else if (kind == "right")
+            {
+                double extent,stroke,opacity;
+                Wave.Inward(reduced ? .32 : time*1000/Wave.RightMs,2*r,out extent,out stroke,out opacity);
+                Stroke(Bounds(-extent, -extent, extent, extent), 0, stroke*.5, accent, 0, opacity, extent-stroke*.5);
+                Capsule(0, 0, 0, r, normal, edge);
+            }
+            else if (kind == "middle" || kind == "pan")
+            {
+                bool pan = kind == "pan";
+                double spin = reduced || pan ? 0 : Math.Exp(-time * 9.5) * Math.Cos(time * 16);
+                double sweep = reduced || pan ? 1 : Smooth(time / .225);
+                double reach = r * (pan ? 1.16 + 1.28 * t : 1.84 + .32 * t);
+                double angle = t * (pan ? .21 : .14 + .72 * sweep), width = (pan ? .44 : .48) * r * t;
+                double retreat = body.goal != null && body.goal.reaction == 0 ? 1 - t : 0;
+                double extent = reach + width;
+                Tile tile = Bounds(-extent, -extent, extent, extent);
+                for (int i = 0; i < (pan ? 4 : 2); i++)
+                {
+                    double mid = pan ? i * Pi / 2 : (2 * i - 1) * Pi / 2 - 1.04 * spin - .41 * (1 - sweep) + retreat * .87;
+                    Stroke(tile, 0, width, accent, Math.Min(edge, width * .38), 1, reach, mid, angle);
+                }
+                Capsule(0, 0, 0, r, normal, edge);
+            }
+            else if (kind == "sleep")
+            {
+                double phase = time * 2.35, breath = Math.Sin(phase), rock = Math.Sin(phase * .5);
+                double arc=t*(1-motion.deep);
+                double span = r * arc * (1.48 + .21 * breath), sag = r * arc * (.88 - .23 * breath);
+                double width = r * (1 - arc * (.30 + .065 * breath) - motion.deep*t*(.29-.085*breath));
+                tr.Rotate(.18 * arc * rock);
+                DrawCurve(Curve(-span,-sag*.5,-span/3,sag*5/6,(span+.001)/3,sag*5/6,span+.001,-sag*.5),
+                          width,Math.Min(edge,width*.44));
+            }
+            else
+            {
+                double arrive = t * rise;
+                ink.lift = (2 * r + Math.Min(p.gap, 1.14 * r)) * (.74 + .28 * rise) * (1 - fall) * (1 - Clamp(p.blend));
+                ink.bead = r * arrive;
+                ink.dye = arrive * (1 - Smooth(fall));
+                ink.neck = r * arrive * Math.Sin(Pi * Math.Sqrt(fall));
+                tr.Translate(0, .31 * ink.lift * arrive + .22 * r * bounce);
+                tr.Scale(1 + .3 * bounce, 1 - .16 * bounce);
+                Paint(2 * r);
+            }
+        }
+
+        static string AutoOutline(int a,int b)
+        {
+            // Either black or white alone would erase one end of this palette on a matching background.
+            if(Math.Min(a,b)<55000 && Math.Max(a,b)>210000)return "#767676";
+            return a+b>=300000?"#000000":"#ffffff";
+        }
+
+        public void Draw(IntPtr bits, int width, int height, int stride, double scale, Motion m, Settings s, double now)
+        {
+            if (bits == IntPtr.Zero || width <= 0 || height <= 0 || stride < width * 4 || !(scale > 0)) return;
+            this.bits = (byte*)bits; this.width = width; this.height = height; this.stride = stride;
+            this.now = now; motion = m; settings = s; body = m.b; p = body.value;
+            baseColor.Set(s.color); accent.Set(s.accent); disk.Set(s.diskColor);
+            // Resolve the whole outline once. The sample can be outside the chosen palette.
+            string border=s.outline=="auto" ? AutoOutline(baseColor.luma,accent.luma) : s.outline;
+            if(s.outline=="auto" && m.picked>=0)
+            {
+                int sample=Picked().luma;
+                int rim=border=="#767676"?118000:border=="#ffffff"?255000:0;
+                if(Math.Abs(sample-rim)<62000)
+                    border=rim==118000?(sample>=118000?"#000000":"#ffffff"):"#767676";
+            }
+            if(s.outline=="auto" && m.picked<0 && adaptiveBorder!=null)border=adaptiveBorder;
+            Border=border;
+            outline.Set(border);
+            opposing=border=="#767676" && s.outline=="auto";
+            accent.accentShare=1;
+            normal = p.ink <= 0 ? baseColor : p.ink >= 1 ? accent : baseColor.Mix(accent, Smooth(p.ink));
+            tr = new Transform { a = scale, d = scale, x = width * .5, y = height * .5 };
+            samples = Math.Max(1, Math.Min(4, (int)Math.Ceiling(4 / scale)));
+            unit = samples * scale; weight = 1.0 / (samples * samples);
+            Springs v = m.springValues;
+            double wheel = Norm(p.scrollX, p.scrollY);
+            double diameter = Lerp(p.diameter, s.size, Smooth(Math.Max(wheel, p.typing) / .86));
+            ink = new Ink { axis = p.axis, scrollX = p.scrollX, scrollY = p.scrollY };
+            double r = Math.Max(.65, diameter * .5);
+            double press = Clamp(v.press, -.3, 1.22), pop = Clamp(v.pop, -.4, 1), pressure = Clamp(v.pressure, -.25, 1.6);
+            double active = Clamp(Math.Max(Math.Max(p.cross, p.axis) / r,
+                                  Math.Max(Math.Max(p.bar / (r * 2.4), wheel), Math.Max(p.typing, p.reaction))));
+            double free = Smooth(p.tail) * (1 - Smooth(.8*active));
+            double wake=Clamp((now-m.wakeAt)/600);
+            double bloom=wake>0 && wake<.64 ? Math.Pow(Math.Sin(Pi*wake/.64),2) : 0;
+            if (bloom>0) normal=normal.Mix(accent,.68*bloom);
+            if(m.picked>=0 && m.pickAt<=now && now-m.pickAt<440 && !s.reduced && p.reaction<=0)
+                normal=normal.Mix(Picked(),1-Smooth((now-m.pickAt-195)/245));
+            if (s.diskOn && s.backing>0 && m.faded<1)
+            {
+                bool sleeping = body.effect == "sleep";
+                double breathing = sleeping && !s.reduced ? Math.Sin((now - body.started) * .00235) : 0;
+                double halo = 1 - .12 * press + .14 * pop - (sleeping ? (.17 - .08 * breathing) * Clamp(p.reaction) : 0);
+                Capsule(0, 0, 0, halo * (1+.24*bloom) * s.diskSize * .5, disk, 0, s.backing * .01*(1-.22*m.relaxed)*(1-m.faded));
+            }
+            if(m.web.action!=WebAction.None)BrowserAccent(m.web,s.size*.5);
+            if(ActionAccent(m.actions,s.size*.5))return;
+            double ringProgress=(now-m.ringAt)/440;
+            if (m.zoomOrbit>0 && m.zoomExit<1)
+                DrawZoom(m.zoomExit,m.ringSize*m.zoomOrbit,m.ringSize*m.zoomRim,Pi*m.ringSweep);
+            else if (m.zoomOrbit==0 && ringProgress>=0 && ringProgress<1)
+            {
+                double eased=1-Math.Pow(1-ringProgress,3);
+                double orbit=m.ringSize*(1+1.23*m.ringPower+1.58*eased);
+                double rim=m.ringSize*m.ringPower*(.41-.19*eased);
+                double e=orbit+rim,sweep=Pi*m.ringSweep;
+                if(rim>0 && sweep>0)Stroke(Bounds(-e,-e,e,e),0,rim,accent,Math.Min(settings.edge,.39*rim),
+                       m.ringPower*(1-Smooth(ringProgress)),orbit,sweep-Pi/2,sweep);
+            }
+            if (s.profile == 1 && free > 0 && s.trailSize > 0)
+            {
+                for (int i = 2; i >= 0; i--)
+                {
+                    double x = m.trail[i].x - m.point.x, y = m.trail[i].y - m.point.y;
+                    double k = Clamp(Norm(x, y) / (s.trailSize * (i + 1) / 3 * .7)) * free;
+                    if (k <= 0) continue;
+                    double size = r * (.83 - .16 * i) * Math.Sqrt(k);
+                    Capsule(x * free, y * free, 0, size, normal, Math.Min(size * .45, s.edge), k);
+                }
+            }
+            double tap = 1 - Clamp(Math.Max(Math.Max((p.axis + p.cross) / r,p.bar/(2.4*r)), Math.Max(wheel, p.typing)));
+            if (Motion.Adobe(body.effect) || body.effect=="longPress")
+                tap *= 1-Clamp(p.reaction);
+            double pressScale = 1 + tap * (-.16 * press + .18 * pop);
+            tr.Scale(pressScale, pressScale);
+            double contact=Smooth(p.tail)*(1-active);
+            double deformation=s.otherDeform*.01;
+            // Fade out directional strain on contact. Keep slider travel on its own axis.
+            double strain=deformation*(1-Smooth(2*press));
+            double pullX=v.pullX*strain,pullY=v.pullY*strain,stretch=Norm(pullX,pullY);
+            if(stretch>.18)
+            {
+                double limit=(.18+.12*Math.Tanh((stretch-.18)/.12))/stretch;
+                pullX*=limit;pullY*=limit;
+            }
+            // Braking deforms the free dot, never the hotspot of a held drag.
+            if (contact>0 && (v.brakeX!=0 || v.brakeY!=0 || v.recoil!=0))
+            {
+                double x=v.brakeX-m.recoilX*v.recoil,y=v.brakeY-m.recoilY*v.recoil;
+                double k=contact/Math.Sqrt(1+(x*x+y*y)/.0529);
+                tr.Apply(1+k*x,k*y,k*y,1-k*x);
+            }
+            if (wake>=0 && wake<1)
+            {
+                double impulse=.54*Math.Sin(2.5*Pi*wake)*Math.Pow(1-wake,1.55);
+                double x=m.wakeX,y=m.wakeY;
+                tr.Scale(1+.28*bloom,1+.28*bloom);
+                tr.Apply(1+impulse*(x*x-.48*y*y),1.48*impulse*x*y,1.48*impulse*x*y,1+impulse*(y*y-.48*x*x));
+            }
+            if (p.blend > 0)
+            {
+                double bend = .19 * Clamp(p.blend) * (1 - .64 * active);
+                tr.Rotate(p.heading); tr.Scale(1 + bend, 1 - .23 * bend); tr.Rotate(-p.heading);
+            }
+            double xx = v.xx * active * strain, xy = v.xy * active * strain, yy = v.yy * active * strain;
+            if (p.reaction > 0)
+            {
+                if(body.effect=="longPress")xx=xy=yy=0;
+                else if(Motion.Adobe(body.effect))
+                {
+                    double flex=.68;
+                    if(p.typing>0)flex*=1-Smooth(p.typing/(p.typing+p.reaction));
+                    xx*=flex;xy*=flex;yy*=flex;
+                    if(body.effect=="aeSlip" || body.effect=="prSlip" || body.effect=="prSlipNA" ||
+                        body.effect=="prSlide" || body.effect=="prSlideNA") xy=0;
+                    if(body.effect=="aeHand" || body.effect=="prHand" || body.effect=="prFist")
+                    {
+                        xx+=pullX*.54;yy-=pullX*.54;
+                    }
+                }
+                tr.Apply(1 + xx - .34 * yy, 1.34 * xy, 1.34 * xy, 1 + yy - .34 * xx);
+                ReactionShape(r);
+                return;
+            }
+            if (p.typing > 0)
+            {
+                if (p.bar > 0) WriteTransition(r,xx,xy,yy);
+                else TypingDots(r, xx, xy, yy);
+                return;
+            }
+            diameter = Math.Max(2, diameter);
+            if (s.profile == 0 && free > 0)
+            {
+                Vec a=m.trail[0], b=m.trail[1], end=m.trail[2], origin=m.point;
+                double x=(end.x-origin.x)*free,y=(end.y-origin.y)*free;
+                if(x*x+y*y>=.0025)
+                {
+                    // Deform the cross section, keeping all control points on the actual mouse path.
+                    double ax=(a.x-origin.x)*free,ay=(a.y-origin.y)*free;
+                    double bx=(b.x-origin.x)*free,by=(b.y-origin.y)*free;
+                    double k=scale*pressScale/(tr.a*tr.d-tr.b*tr.c);
+                    ink.trail=Curve(0,0,(tr.d*ax-tr.c*ay)*k,(tr.a*ay-tr.b*ax)*k,
+                        (tr.d*bx-tr.c*by)*k,(tr.a*by-tr.b*bx)*k,(tr.d*x-tr.c*y)*k,(tr.a*y-tr.b*x)*k);
+                }
+            }
+            if (active < .001 && p.blend == 0)
+            {
+                double edge=Math.Min(settings.edge,diameter*.23);
+                if(ink.trail.count==0)Capsule(0,0,0,diameter*.5,normal,edge);
+                else DrawCurve(ink.trail,diameter*.5,edge);
+                return;
+            }
+            if (p.axis != 0 || p.cross != 0)
+            {
+                double lift = .18 * (xx + yy);
+                ink.axis *= 1 + .18 * press;
+                if(m.actions.onTrack)
+                    ink.axis*=1+1.6*m.actions.slider*deformation;
+                else
+                {
+                    ink.xx = xx + lift+pullX*.64; ink.xy = xy+pullY*.64; ink.yy = yy + lift-pullX*.64;
+                }
+            }
+            else if (wheel != 0)
+            {
+                double lift = .25 * (xx + yy), release = Math.Sin(Pi * Clamp(1 - wheel) * Smooth(p.tail));
+                diameter *= 1 + .075 * release * release;
+                var tail=ink.trail;
+                double gather=1/(1+(tail.endX*tail.endX+tail.endY*tail.endY)/(r*r*2.25));
+                ink.scrollX = gather*(p.scrollX * (1 + xx + lift) + p.scrollY * xy);
+                ink.scrollY = gather*(p.scrollY * (1 + yy + lift) + p.scrollX * xy);
+            }
+            else tr.Apply(1 + xx - .34 * yy, 1.34 * xy, 1.34 * xy, 1 + yy - .34 * xx);
+            Paint(diameter,pressure,press);
+        }
+    }
+}
