@@ -577,7 +577,8 @@ namespace Hypr
             var b=motion.b;
             foreach(string kind in new[]{"aeScaleTRBL","prResizeVertical","prScaleTLBR","aeResizeHorizontal",
                 "prRazor","prRazorNA","prMultiRazor","prRazorNA","prSlideNA","prExtract","prUIFInsert","prSlideNA",
-                "aeTextEdit","aeVerticalText","aeHorizontalText","aeVerticalTextBox"})
+                "aeTextEdit","aeVerticalText","aeHorizontalText","aeVerticalTextBox",
+                "aeHand","aeZoomIn","aeHand","prHand","prZoomIn","prSlip","prSlide","prSlip"})
             {
                 var before=Raster(renderer,motion,s);
                 b.nextEffect=kind;b.Retarget();
@@ -853,6 +854,8 @@ namespace Hypr
                 try
                 {
                     Motion.SelfTest(); Wave.SelfTest(); OutlineTest(); RetargetTest(); InteractionTests.Run(); AdobeCatalog.SelfTest(); ShellCursors.SelfTest();
+                    BrowserTransitions.Run(); HandoffTests.Run(); Renderer.CheckToolBridges();
+                    log.WriteLine("OK typing, paste, autoscroll, tab reversals and Adobe tool transitions");
                     Displays(log);
                     log.WriteLine("OK release, AE picker, pen and reduced motion");
                     log.WriteLine("OK browser-only tab shortcuts, middle click, autoscroll and load exits");

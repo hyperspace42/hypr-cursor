@@ -3,9 +3,14 @@
 function toolBlend(previous,kind,progress){
   const shape=adobeMarks[kind];
   if(progress>=1)return [{kind,weight:1,angle:shape.angle,offset:0}];
+  const list=typeof previous==='string'?[{kind:previous,weight:1,angle:adobeMarks[previous].angle}]:previous;
+  const reverse=list.length===1&&adobeMarks[list[0].kind].bridge;
+  if(reverse&&reverse.from===kind){
+    const tail=reverse.ms-reverse.travel,elapsed=progress*(reverse.travel+.2*tail);
+    progress=(elapsed+Math.min(.8*tail,4*elapsed))/reverse.ms;
+  }
   const mix=smooth(progress),rise=smooth(clamp(progress/.69)),settle=smooth(clamp((progress-.69)/.31));
   const lead=rise*(1+.12*Math.sqrt(+spring.value/100)*(1-settle))-mix;
-  const list=typeof previous==='string'?[{kind:previous,weight:1,angle:adobeMarks[previous].angle}]:previous;
   let angle=shape.angle;
   if(shape.family==='resize'){
     let sum=0,turn=0;
@@ -23,6 +28,38 @@ function toolBlend(previous,kind,progress){
 }
 function conflicting(a,b){
   return a.corner&&a.corner===b.corner&&!!a.marks[a.split].orbit!==!!b.marks[b.split].orbit;
+}
+function bridgeStrokes(parts,t,press,wheel,tip,lines){
+  for(const {shape,weight:target} of parts){
+    const path=shape.bridge;
+    if(!path)continue;
+    const source=parts.find(p=>p.shape===adobeMarks[path.from])?.weight;
+    if(!source)continue;
+    const weight=source+target;
+    let amount=smooth(clamp((weight-.6)/.4))*smooth(clamp((t-.55)/.45));
+    amount*=smooth(clamp(Math.min(source,target)/(.02*(1-amount)+.0001)));
+    if(!amount)continue;
+    // Invert the smoothstep used for the weights, including after an interrupted switch.
+    const mix=clamp(target/weight),frame=path.steps*(.5+Math.sin(Math.asin(2*mix-1)/3));
+    const n=Math.min(Math.floor(frame),path.steps-1);
+    tip.ink=lerp(tip.ink,opposing?0:.38*press,amount);
+    if(amount>=1)lines.clear();
+    else for(const line of lines.values())if(line!==tip)line.values[4]*=1-amount;
+    path.tracks.forEach((row,k)=>{
+      const size=row.length/(2*(path.steps+1)),values=[];
+      for(let d=0;d<size;d++){
+        const a=n*size*2+d,b=a+size*2;
+        values.push(lerp(row[a]+press*row[a+size],row[b]+press*row[b+size],frame-n));
+      }
+      if(!k)tip.values[4]=lerp(tip.values[4],values[4],amount);
+      else if(values[4]>0){
+        if(size===6&&path.from!=='prSlip')values[2]+=.21*wheel*mix;
+        values[4]*=amount;
+        lines.set(k,{values,ink:1,turn:0});
+      }
+    });
+    return;
+  }
 }
 function penBead(c,r,t,edge){
   if(!(t>0&&t<1))return;
@@ -106,6 +143,7 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
       lines.set(m.channel,line);
     });
   }
+  if(parts.length>1)bridgeStrokes(parts,t,press,action?.wheel||0,tip,lines);
   const taken=action?.taken||0;
   tip.values[4]+=.18*taken;
   if(action?.pen)penBead(c,r,action.pen,edge);

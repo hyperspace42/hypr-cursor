@@ -15,7 +15,7 @@ const labels={dot:'Точка',flow:'В движении',link:'Ссылка',te
 const duration=$('duration'),stretch=$('stretch');
 const typingThreshold=$('typingThreshold'),typingStartDelay=$('typingStartDelay'),typingDelay=$('typingDelay');
 const sleepOn=$('sleepOn'),sleepDelay=$('sleepDelay');
-const poses=['flow','link','text','typing','copy','paste','right','middle','pan','scrollY','scrollX','slider','resize','grab','move','hold','sleep','dot'];
+const poses=['flow','link','text','typing','text','copy','paste','typing','paste','right','middle','pan','scrollY','scrollX','slider','resize','grab','move','hold','sleep','dot','typing','dot'];
 let wheelMode='',wheelSign=1,wheelTimer=0,wheelX=0,wheelY=0;
 let held=null,holdTimer=0,settleTimer=0,burst=0,lastWheel=-1e9;
 let mode='dot',angle=0,frame=0,previous=0,demoTimer=0,previewMode='dot',demoIndex=0;
@@ -90,6 +90,9 @@ const isZoomTool=kind=>kind==='prZoomIn'||kind==='prZoomOut'||kind==='aeZoomIn'|
 const zoomHold=320,zoomRise=160,zoomCycle=zoomHold+2*zoomRise+200;
 const revealTime=kind=>isZoomTool(kind)?zoomRise:clamp(+duration.value*.79,280,740)/(kind&&kind!=='aeHand'?1.22:1);
 function toolTime(a,b){
+  const forward=adobeMarks[b]?.bridge,reverse=adobeMarks[a]?.bridge;
+  if(forward&&forward.from===a)return forward.ms;
+  if(reverse&&reverse.from===b)return reverse.travel+.2*(reverse.ms-reverse.travel);
   if(isZoomTool(b))return isZoomTool(a)?130:175;
   if(isZoomTool(a))return 175;
   return relatedTool(a,b)&&!conflicting(adobeMarks[a],adobeMarks[b])
@@ -233,8 +236,9 @@ function animateCard(card,kind){
   card.onpointerenter=card.onfocus=e=>{
     if(reduce.matches||e.pointerType==='touch'||e.type==='focus'&&!card.matches(':focus-visible'))return;
     stopCard();
+    const bridge=adobeMarks[displayedTool]?.bridge?.from===kind||adobeMarks[kind]?.bridge?.from===displayedTool;
     activeCard={card,kind,canvas:card.querySelector('canvas'),start:previewClock()+165,
-      previous:relatedTool(displayedTool,kind)?displayedTool:''};
+      previous:bridge||relatedTool(displayedTool,kind)?displayedTool:''};
     wake();
   };
   card.onpointerleave=card.onpointercancel=card.onblur=()=>{
@@ -518,6 +522,7 @@ function body(){
 const cursorBody=body(),sample=body();
 function aim(b,kind,now=bodyClock(b)){
   if(b===sample)kind=demoPose(kind,now);
+  kind=handoffTarget(b,kind,now);
   if(b.effect==='longPress'&&kind!=='longPress'){
     const remaining=(b.ringPower||0)*(1-smooth(clamp((now-b.ringAt)/440)));
     if((b===sample||over&&custom&&morph.checked&&$('longPressOn').checked)&&!reduce.matches&&b.value.reaction>0&&b.value.reaction>=remaining){
@@ -600,6 +605,7 @@ function orientWheel(b){
 }
 function stepBody(b,step,wheel){
   const v=b.value,g=b.goal,u=b.velocity;
+  if(b.handoff)advanceHandoff(b,step);
   // Hover changes only the palette, independently of any ongoing shape transition.
   const rate=6800/+duration.value,fade=step?step[4]/rate/.17:1;
   v.ink+=clamp(g.ink-v.ink,-fade,fade);
@@ -722,7 +728,7 @@ function stepBody(b,step,wheel){
     if(!g[key]&&key!=='angle'&&prior*v[key]<=0)v[key]=u[key]=0;
   }
   if(g.tail&&(v.reaction>0||v.typing>0))v.tail=u.tail=0;
-  return active;
+  return active||!!b.handoff;
 }
 const stamp=document.createElement('canvas'),detail=document.createElement('canvas');
 const brush=stamp.getContext('2d'),fine=detail.getContext('2d');
@@ -751,6 +757,24 @@ function join(a,b,k){
 }
 function scrollSpan(d){
   return 12.4*(d/6)**.55*+$('scrollSize').value/100;
+}
+function inkTile(ctx,w,h){
+  let image=ctx===fine?finePixels:pixels;
+  if(!image||w+4>image.width||h+4>image.height){
+    const surface=ctx.canvas;
+    surface.width=Math.max(surface.width,Math.ceil((w+4)/128)*128);
+    surface.height=Math.max(surface.height,Math.ceil((h+4)/128)*128);
+    image=ctx.createImageData(surface.width,surface.height);
+    if(ctx===fine)finePixels=image;else pixels=image;
+  }
+  return image;
+}
+function stampTile(c,ctx,image,w,h,startX,startY,unit){
+  // Resampling can read neighbours left by a larger stamp.
+  ctx.clearRect(w,0,4,h+4);ctx.clearRect(0,h,w,4);
+  ctx.putImageData(image,0,0,0,0,w,h);
+  c.imageSmoothingQuality=ctx===fine?'low':'high';
+  c.drawImage(ctx.canvas,0,0,w,h,-startX/unit,-startY/unit,w/unit,h/unit);
 }
 // The same ink stretches into a line or splits into pairs. Only the small cursor tile is sampled.
 function paint(c,p,resolution,cap,press,tone){
@@ -845,14 +869,7 @@ function paint(c,p,resolution,cap,press,tone){
     }
     previewKey=key;
   }
-  let image=preview?finePixels:pixels;
-  if(!image||w+4>image.width||h+4>image.height){
-    const surface=ctx.canvas;
-    surface.width=Math.max(surface.width,Math.ceil((w+4)/128)*128);
-    surface.height=Math.max(surface.height,Math.ceil((h+4)/128)*128);
-    image=ctx.createImageData(surface.width,surface.height);
-    if(preview)finePixels=image;else pixels=image;
-  }
+  const image=inkTile(ctx,w,h);
   const edge=Math.min(+$('edge').value,r*lerp(.46,.3,clamp(stem/r)));
   const wash=washSlope(tone.t,r-edge),matrix=wash?c.getTransform():null;
   const slope=wash?wash/Math.hypot(matrix.b,matrix.d):0;
@@ -954,11 +971,7 @@ function paint(c,p,resolution,cap,press,tone){
       ink[offset+3]=255*clamp(coverage);
     }
   }
-  // Resampling can read neighbours left by a larger stamp.
-  ctx.clearRect(w,0,4,h+4);ctx.clearRect(0,h,w,4);
-  ctx.putImageData(image,0,0,0,0,w,h);
-  c.imageSmoothingQuality=preview?'low':'high';
-  c.drawImage(ctx.canvas,0,0,w,h,-startX/unit,-startY/unit,w/unit,h/unit);
+  stampTile(c,ctx,image,w,h,startX,startY,unit);
 }
 function disc(c,x,y,r,fill,alpha=1){
   if(r<=0||alpha<=0)return;
@@ -1177,13 +1190,17 @@ function render(c,b,scale,phase,live,mini=false){
     const shear=1.48*impulse*x*y;
     c.transform(1+impulse*(x*x-.48*y*y),shear,shear,1+impulse*(y*y-.48*x*x),0,0);
   }
-  if(p.blend>0){
+  if(p.blend>0&&!b.handoff){
     // Keep the ink travelling toward the new axis while the two contours exchange.
     const bend=.19*clamp(p.blend)*(1-.64*active);
     c.rotate(p.heading);c.scale(1+bend,1-.23*bend);c.rotate(-p.heading);
   }
   const strain=live&&!(p.reaction>0&&b.effect==='longPress')?freedom*active*(p.reaction>0&&b.effect==='grab'?.68:1):0;
   const xx=v.xx*strain,xy=v.xy*strain,yy=v.yy*strain;
+  if(b.handoff){
+    paintHandoff(c,b,xx,xy,yy);
+    c.restore();return;
+  }
   if(p.reaction>0){
     c.transform(1+xx-.34*yy,1.34*xy,1.34*xy,1+yy-.34*xx,0,0);
     if(b.effect==='grab')c.scale(1+.72*pullX,1-.72*pullX);
@@ -1383,7 +1400,8 @@ function clearEffect(){
 }
 function react(kind){
   if(!custom||!morph.checked||!over||touch||down||drag||wheelMode)return;
-  const brief=kind==='cut'||(mode==='text'||cursorBody.clipboard)&&clipboardActions.includes(kind);
+  const brief=kind==='cut'||(mode==='text'||cursorBody.clipboard)&&clipboardActions.includes(kind)
+    ||kind==='paste'&&cursorBody.goal.typing&&cursorBody.value.typing>=.8;
   clearEffect();
   effect=kind;
   cursorBody.replay=cursorBody.effect===kind;

@@ -270,7 +270,50 @@ function turned([x,y,a,b],[u,v,c,d]){
   return Math.abs((a-x)*(d-v)-(b-y)*(c-u))>1e-8 ||
     Math.abs((x+a)*(v+d)-(y+b)*(u+c))>1e-8;
 }
-module.exports=function animate(shape,style){
+// Sample both relaxed and pressed poses. One timeline drives the native pointer and the canvas.
+function bridge(from,travel,ms,pose){
+  const steps=Math.ceil(ms/6),tracks=[];
+  for(let n=0;n<=steps;n++){
+    const time=n*ms/steps;
+    const ease=(a,b)=>{const u=Math.max(0,Math.min(1,(time-a)/(b-a)));return u**3*(10+u*(6*u-15))};
+    const bump=(a,b,c)=>ease(a,b)*(1-ease(b,c));
+    const base=pose(ease,bump,0),down=pose(ease,bump,1);
+    base.forEach((v,i)=>{
+      if(!n)tracks.push([]);
+      tracks[i].push(...v,...down[i].map((x,j)=>x-v[j]));
+    });
+  }
+  for(const row of tracks){
+    if(!row.every(Number.isFinite))throw Error('Invalid transition from '+from);
+    row.forEach((v,i)=>row[i]=Math.round(v*10000)/10000);
+  }
+  return {from,travel,ms,steps,tracks};
+}
+function closeRing(ease,bump,press){
+  const k=ease(0,222),reach=ease(1,184);
+  const radius=mix(2.18-.26*press,2.79+.21*press,reach)+.083*bump(63,142,265);
+  const core=1+(.34+.12*press)*ease(39,257)+.067*bump(123,212,345);
+  const sweep=mix(.24+.325*press,pi/2,k),w=mix(.43-.03*press,.54,k);
+  return [[0,0,0,0,core],[0,0,radius,0,w,sweep],[0,0,radius,pi,w,sweep]];
+}
+function roundCorner(ease,bump,press){
+  const g=ease(0,306),hit=bump(171,290,438),extra=.078*hit;
+  const y=1.47+.101*hit-.018*bump(281,393,540)+press*mix(.1176,-.28,g);
+  const x=2.32+press*mix(-.28,.128,g);
+  const bend=.53,turn=bend*pi/2,w=.53+.03*g;
+  // Slide a single stroke around each elbow. Both ends travel the same path in reverse.
+  const a=-2.94*(1+.08*press)*(1-g)+g*(turn+.19)-extra;
+  const b=g*(turn+3.39+.256*press)+extra;
+  const lo=Math.max(0,Math.min(1,a/turn)),hi=Math.min(1,b/turn);
+  const marks=[[0,0,0,0,1]];
+  for(const i of [-1,1]){
+    marks.push([i*x,i*(y+Math.min(0,a)),i*x,i*y,a<0?w:0],
+      [i*(x-bend),i*y,bend,(i>0?0:pi)+(lo+hi)*pi/4,hi>lo?w:0,(hi-lo)*pi/4],
+      [i*(x-bend-Math.max(0,a-turn)),i*(y+bend),i*(x-bend-Math.max(0,b-turn)),i*(y+bend),b>turn?w:0]);
+  }
+  return marks;
+}
+module.exports=function animate(shape,style,kind){
   if(shape.marks.filter(m=>m.core).length!==1)throw Error('Expected one primary stroke: '+shape.family);
   // Match small symbols by corner and stroke type, independently of the underlying tool.
   const first=shape.marks[shape.split];
@@ -300,6 +343,8 @@ module.exports=function animate(shape,style){
   if(style!=='fist'&&!shape.marks.some(m=>m.track.slice(m.orbit?-6:-5).some(Boolean)))
     throw Error('Missing press response for '+shape.family);
   shape.family=skeleton[shape.family]||shape.family;
+  if(kind==='aeZoomIn'||kind==='prZoomIn')shape.bridge=bridge(kind.slice(0,2)+'Hand',257,345,closeRing);
+  if(kind==='prSlide')shape.bridge=bridge('prSlip',306,540,roundCorner);
   return shape;
 };
 module.exports.grip=grip;

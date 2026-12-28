@@ -172,7 +172,8 @@ namespace Hypr
                 {
                     bool middle=(f.taps&4)!=0;
                     effect=middle?"middle":f.shortcut;
-                    bool brief=effect=="cut" || (f.kind=="text" || motion.b.clipboard) && Motion.Clipboard(effect);
+                    bool brief=effect=="cut" || (f.kind=="text" || motion.b.clipboard) && Motion.Clipboard(effect)
+                        || effect=="paste" && motion.b.goal.typing>0 && motion.b.value.typing>=.8;
                     effectEnd=now+(middle?Math.Max(410,s.duration*.85+70):brief?390:Math.Max(1120,s.duration+480));
                     if (effect!=null && motion.b.effect==effect) motion.Replay();
                     if (middle) { origin=f.p; tracking=true; autoScroll=false; }

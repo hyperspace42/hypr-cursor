@@ -112,6 +112,7 @@ namespace Hypr
         internal bool ambientOnly;
         internal readonly BrowserMotion web=new BrowserMotion();
         internal readonly ActionMotion actions=new ActionMotion();
+        internal Handoff handoff;
         internal double ringAt=-1e9, ringSize, ringPower, ringSweep;
         internal const double ZoomHold=320,ZoomRise=160;
         internal static bool Zoom(string kind)
@@ -163,6 +164,7 @@ namespace Hypr
             pickAt=-1e9; picked=-1;
             web.Reset();
             actions.Reset();
+            handoff = new Handoff();
             speed = new Springs();
             springValues = new Springs();
             b = new Body();
@@ -372,8 +374,7 @@ namespace Hypr
                 b.Retarget();
             if (b.toolFrom != null)
             {
-                double seconds=Renderer.ToolSeconds(b.toolFrom,b.effect,s.duration);
-                b.toolProgress = Math.Min(1, b.toolProgress + toolDt/seconds);
+                b.toolProgress=Renderer.AdvanceTool(b,s.duration,toolDt);
                 if (b.toolProgress == 1) { b.toolFrom = null; b.count=0; }
             }
             bool switched = (from == "typing" && b.typing != s.typingChoice) ||
@@ -577,6 +578,7 @@ namespace Hypr
                 b.value.reaction=b.velocity.reaction=b.fold=0;
             }
             if (s.reduced || !s.context || !s.enabled || !s.longPressOn) ringAt=-1e9;
+            kind = handoff.Update(b, s, kind, sx, sy, now, dt);
             Aim(s, kind, angle, sx, sy);
             bool soft = s.reduced || !s.enabled;
             double bounce = Clamp(s.spring / 100), inertia = soft ? 0 : Clamp(s.stretch / 100);
@@ -642,6 +644,7 @@ namespace Hypr
             }
             else v.pullX=v.pullY=speed.pullX=speed.pullY=v.recoil=speed.recoil=0;
             moving |= StepBody(s, now, dt, step, wheel);
+            moving |= handoff.path != null;
             OrientWheel();
             ambientOnly=ambient && !moving;
             return moving || ambient;

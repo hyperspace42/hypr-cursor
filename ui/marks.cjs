@@ -224,5 +224,5 @@ module.exports=function strokes([kind,,,names,style,variant]){
     case 'point':dot(x,y,.85);break;
     default:throw Error('Undefined modifier '+kind+' '+badge);
   }
-  return animate({marks,split,family,angle,badge,x,y},style);
+  return animate({marks,split,family,angle,badge,x,y},style,kind);
 };

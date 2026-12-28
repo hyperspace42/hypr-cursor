@@ -63,7 +63,13 @@ function browserAccent(c,kind,elapsed,r,edge){
     c.strokeStyle=accent;c.stroke();c.restore();
     return;
   }
-  const ms=elapsed%1200;
+  const ms=elapsed%1200,cycle=Math.floor(elapsed/1200);
+  const ease=(t,a,b)=>{
+    const u=clamp((t-a)/(b-a));
+    return u*u*u*(10+u*(6*u-15));
+  };
+  // Alternate a single shortcut with the transition to its opposite.
+  const closing=kind==='browserCloseOn'&&cycle%2&&$('browserOpenOn').checked;
   function bead(x,y,size,alpha){
     if(size<=0||alpha<=0)return;
     const rim=Math.min(edge,.44*size);
@@ -73,7 +79,7 @@ function browserAccent(c,kind,elapsed,r,edge){
       c.beginPath();c.arc(x,y,size-rim/2,0,2*Math.PI);c.stroke();c.restore();
     }
   }
-  if(kind==='browserCloseOn'){
+  if(kind==='browserCloseOn'&&!closing){
     const p=ms/470,k=ramp((p-.04)/.76);
     for(const side of [-1,1])bead(side*3.25*r*(1-k),0,.68*r*ramp(p/.2),1-ramp((p-.58)/.24));
     return;
@@ -85,7 +91,23 @@ function browserAccent(c,kind,elapsed,r,edge){
     c.strokeStyle=accent;c.lineWidth=2*(size-Math.min(edge,.41*size));c.stroke();
     c.restore();
   }
-  if(kind==='browserOpenOn'){
+  if(closing&&ms>=350){
+    const t=ms-350;
+    if(t>=411)return;
+    const bump=(a,b,d)=>ease(t,a,b)*(1-ease(t,b,d));
+    const close=ease(t,0,159),run=ease(t,92,346),pull=.114*bump(0,62,162);
+    const x=2.48*(1-run)+pull,y=-1.98*(1-run)-.69*Math.sin(Math.PI*run)-pull;
+    const arm=.86*(1-close),dye=1-ease(run,.60,1);
+    const width=.437+.326*close-.35*ease(run,.61,1),contact=bump(169,269,411);
+    const shapes=[
+      {ax:0,ay:0,bx:0,by:0,width:1+.083*contact,dye:.12*contact,merge:0},
+      {ax:x-arm,ay:y,bx:x+arm,by:y,width,dye,merge:.46*Math.sin(Math.PI*run),edge:.41*width}
+    ];
+    if(arm)shapes.push({ax:x,ay:y-arm,bx:x,by:y+arm,width,dye,merge:0,edge:.41*width});
+    drawHandoff(c,r,edge,shapes);
+    return true;
+  }
+  if(kind==='browserOpenOn'||closing){
     if(ms>=580)return;
     const exit=clamp((ms-360)/220),flight=ramp(ms/205),tension=4*flight*(1-flight);
     const rest=ramp((ms-232)/116),lift=ramp(exit);
@@ -101,22 +123,29 @@ function browserAccent(c,kind,elapsed,r,edge){
     tabStroke(width);
     return;
   }
-  const p=ms/540,dir=Math.floor(elapsed/1200)%2?-1:1;
-  if(p>=1)return;
-  function point(t){
+  const p=ms/540,dir=Math.floor(cycle/2)%2?-1:1;
+  const turn=cycle%2&&ms>=225,age=ms-225;
+  if(turn?age>=399:p>=1)return;
+  function point(clock){
+    let t=clock/540;
+    if(turn&&clock>225){
+      const v=clamp((clock-225)/355),u=1-v;
+      t=(u*u*(225*u+1030*v)+225*u*v*v)/540;
+    }
     const wind=ramp(t/.17),land=ramp((t-.62)/.24);
     const k=ramp((t-.12)/.56);
     return [dir*(-2.55-.42*wind+6.21*k-.62*land),.18*wind-2.64*Math.sin(Math.PI*k)-.34*land];
   }
-  const [hx,hy]=point(p);
+  const [hx,hy]=point(ms),count=turn?12:4;
+  const life=turn?1-ease(age,260,399):ramp(p/.165)*(1-ramp((p-.735)/.265));
   let x=hx,y=hy;
   c.beginPath();c.moveTo(r*x,r*y);
-  for(let i=1;i<=4;i++){
-    [x,y]=point(p-.112*i/4);
+  for(let i=1;i<=count;i++){
+    [x,y]=point(ms-60.48*(turn?life:1)*i/count);
     c.lineTo(r*x,r*y);
   }
   const stretch=Math.hypot(x-hx,y-hy);
-  const size=r*(.94-.29*ramp(stretch/1.82))*ramp(p/.165)*(1-ramp((p-.735)/.265));
+  const size=r*(.94-.29*ramp(stretch/1.82))*life;
   tabStroke(size);
 }
 function drawExperiment(c,now){
@@ -163,8 +192,7 @@ function drawExperiment(c,now){
     disc(c,x,y,.12*d,accent);
   }else if(kind.startsWith('browser')){
     halo();
-    if(enabled)browserAccent(c,kind,elapsed,r,edge);
-    drawDrop(c,cap,false,cursorTint());
+    if(!enabled||!browserAccent(c,kind,elapsed,r,edge))drawDrop(c,cap,false,cursorTint());
   }else if(kind==='pickOn'||kind==='penOn'){
     const tool=kind==='pickOn'?'aePick':'aePen';
     const press=toolPressure(ms-860);

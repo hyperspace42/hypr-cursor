@@ -21,6 +21,13 @@ namespace Hypr
             public int split,corner;
             public string family,badge;
             public double angle;
+            public Bridge bridge;
+        }
+        public sealed class Bridge
+        {
+            public string from;
+            public int steps,travel,ms;
+            public double[][] tracks;
         }
 #pragma warning restore 0649
         static readonly Dictionary<string,Drawing> drawings;
@@ -44,10 +51,24 @@ namespace Hypr
         }
         internal static double ToolSeconds(string a,string b,double duration)
         {
+            var path=drawings[b].bridge;
+            if(path!=null && path.from==a)return path.ms*.001;
+            path=drawings[a].bridge;
+            if(path!=null && path.from==b)return (path.travel+.2*(path.ms-path.travel))*.001;
             if(Motion.Zoom(b))return Motion.Zoom(a) ? .13 : .175;
             if(Motion.Zoom(a))return .175;
             return Related(a,b) && !Conflicting(drawings[a],drawings[b])
                 ? Clamp(duration*.00043,.19,.405) : Clamp(duration*.00064,.315,.585);
+        }
+        internal static double AdvanceTool(Body b,double duration,double dt)
+        {
+            var reverse=drawings[b.toolFrom].bridge;
+            if(reverse==null || reverse.from!=b.effect || b.count!=1 || b.sources[0]!=b.toolFrom)
+                return Math.Min(1,b.toolProgress+dt/ToolSeconds(b.toolFrom,b.effect,duration));
+            // Cross the quiet settling tail quickly when leaving a fully formed tool.
+            double tail=reverse.ms-reverse.travel,ms=b.toolProgress*reverse.ms;
+            double elapsed=ms-.8*Math.Min(tail,ms)+dt*1000;
+            return Math.Min(1,(elapsed+Math.Min(.8*tail,4*elapsed))/reverse.ms);
         }
         internal static double ToolAngle(Body body,string kind)
         {
@@ -109,6 +130,61 @@ namespace Hypr
         readonly double[] shares=new double[Body.MaxSources+1];
         readonly double[] offsets=new double[Body.MaxSources+1];
         readonly StrokePose[] strokes=new StrokePose[1+maxMarks*(Body.MaxSources+1)];
+
+        // Recover the path from the visible blend so reversing or interrupting a turn keeps its pose.
+        int BridgeStrokes(int last,int count,double t,double pressure,double wheel)
+        {
+            for(int i=0;i<=last;i++)
+            {
+                var path=sources[i].bridge;
+                if(path==null || shares[i]<=0)continue;
+                var from=drawings[path.from];
+                double source=0,target=0;
+                for(int k=0;k<=last;k++)
+                {
+                    if(sources[k]==from)source+=shares[k];
+                    if(sources[k]==sources[i])target+=shares[k];
+                }
+                double weight=source+target;
+                double amount=Smooth((weight-.6)/.4)*Smooth((t-.55)/.45);
+                amount*=Smooth(Math.Min(source,target)/(.02*(1-amount)+.0001));
+                if(amount<=0)continue;
+                double mix=Clamp(target/weight);
+                double frame=path.steps*(.5+Math.Sin(Math.Asin(2*mix-1)/3));
+                int n=Math.Min((int)frame,path.steps-1);
+                double contact=path.from=="prSlip"?pressure:Lerp(Math.Max(pressure,Clamp(p.grip)),pressure,mix);
+                strokes[0].tint=Lerp(strokes[0].tint,opposing?0:.38*contact,amount);
+                if(amount>=1)count=1;
+                else for(int k=1;k<count;k++)strokes[k].w*=1-amount;
+                for(int k=0;k<path.tracks.Length;k++)
+                {
+                    double[] row=path.tracks[k];
+                    int size=row.Length/(2*(path.steps+1));
+                    var m=new StrokePose{arc=size==6,tint=1};
+                    double press=m.arc?contact:pressure;
+                    for(int d=0;d<size;d++)
+                    {
+                        int a=n*size*2+d,b=a+size*2;
+                        double v=Lerp(row[a]+press*row[a+size],row[b]+press*row[b+size],frame-n);
+                        if(d==0)m.x=v;
+                        else if(d==1)m.y=v;
+                        else if(d==2)m.a=v;
+                        else if(d==3)m.b=v;
+                        else if(d==4)m.w=v;
+                        else m.sweep=v;
+                    }
+                    if(k==0)strokes[0].w=Lerp(strokes[0].w,m.w,amount);
+                    else if(m.w>0)
+                    {
+                        if(m.arc && path.from!="prSlip")m.a+=.21*wheel*mix;
+                        m.w*=amount;
+                        strokes[count++]=m;
+                    }
+                }
+                return count;
+            }
+            return count;
+        }
 
         // The stems of the I and its two caps become the same three dots used by Windows.
         void TypeFromTool(double r,double amount,double presence)
@@ -249,6 +325,7 @@ namespace Hypr
                     if(stroke.w>0 || typing>0)strokes[count++]=stroke;
                 }
             }
+            if(last>0)count=BridgeStrokes(last,count,t,pressure,.7*Clamp(motion.springValues.pressure));
             if(typing>0 && count>=3)
             {
                 TypeFromTool(r,typing,t);

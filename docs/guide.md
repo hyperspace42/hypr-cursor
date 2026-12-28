@@ -52,6 +52,8 @@ Select **Windows → Typing** and press **1–3** to choose an animation. Set it
 
 If the pause ends before the entry delay, the indicator never appears. To change the speed of the transition itself, use **Motion → Transition time**.
 
+After a pause, the two outside dots rejoin the center one at a time. Over text, all three merge and stretch into the caret. Press **Ctrl+V** while the typing indicator is visible to see the upper bead slide down the caret. You can replay each transition in **Two states**.
+
 Moving the mouse across standard controls preserves the count and animation. If you resume typing within 650 ms of the indicator starting to disappear, it returns immediately. Clicking, changing windows, or pressing Tab or Esc resets the count. Shortcuts with Ctrl, Alt, or the Windows key don’t count, even if you release the modifier first.
 
 hypr Cursor counts keystrokes without recording text. With the pointer still, unmodified letter shortcuts can trigger the indicator in apps that don’t expose a system caret. In After Effects and Premiere Pro, typing requires a text pointer or a system caret so single-key tool shortcuts don’t trigger it.
@@ -86,8 +88,8 @@ In **Effects → Browsers**, preview or toggle each reaction. These reactions wo
 | Action | What you’ll see |
 | --- | --- |
 | Open or restore a tab with Ctrl+T or Ctrl+Shift+T | A drop separates from the dot and unfolds into a plus. |
-| Close a tab with Ctrl+W | Two dots meet in the center. |
-| Switch tabs with Ctrl+Tab or Ctrl+Shift+Tab | The animation follows the direction of the switch. |
+| Close a tab with Ctrl+W | Two dots meet in the center. If you close a tab while the opening animation is playing, the plus folds into a bead and arcs back to the center. |
+| Switch tabs with Ctrl+Tab or Ctrl+Shift+Tab | The bead follows the direction of the switch. Reverse direction mid-flight and it slows down, then retraces its arc. |
 | Hold Ctrl and use the wheel, +, −, or 0 | The cursor shows zooming in, zooming out, or resetting the zoom. |
 | Follow a link, press F5 or Ctrl+R, or trigger a browser loading signal | A wave travels around the dot. It’s brief if the browser provides no timing information. The animation doesn’t measure progress. |
 | Leave the pointer still in full screen | When the browser hides the pointer, the dot and halo shrink into the center. This can happen outside video playback, too. |
@@ -103,6 +105,7 @@ Press **1–7** to preview common tools. **All cursors** opens the catalog of 48
 The click position stays fixed when you switch tools. Related tools share strokes, so switching from Razor to an unavailable Razor adds only the prohibition mark. If you switch again mid-transition, the next animation starts from the current shape.
 
 - Selection, direct selection, and ordinary movement use a plain dot. Rotation handles share a design across corners. Trim start, trim end, copy, and unavailable actions have distinct indicators.
+- When you switch from Hand to Zoom In, the side arcs join to form a ring. In Premiere Pro, the bars move around opposite corners when switching between Slip and Slide.
 - Ordinary input fields use the same gradient caret as Windows. Horizontal and vertical type tools have matching shapes rotated by 90 degrees. Their text-frame variants have four corner dots. Typing uses the same delays as in Windows.
 - Scrolling after typing, reversing the wheel, or moving immediately after zooming starts the next transition from the visible shape.
 

@@ -707,7 +707,7 @@ namespace Hypr
                 double halo = 1 - .12 * press + .14 * pop - (sleeping ? (.17 - .08 * breathing) * Clamp(p.reaction) : 0);
                 Capsule(0, 0, 0, halo * (1+.24*bloom) * s.diskSize * .5, disk, 0, s.backing * .01*(1-.22*m.relaxed)*(1-m.faded));
             }
-            if(m.web.action!=WebAction.None)BrowserAccent(m.web,s.size*.5);
+            if(m.web.action!=WebAction.None && BrowserAccent(m.web,s.size*.5))return;
             if(ActionAccent(m.actions,s.size*.5))return;
             double ringProgress=(now-m.ringAt)/440;
             if (ringProgress>=0 && ringProgress<1)
@@ -748,12 +748,17 @@ namespace Hypr
                 tr.Scale(1+.28*bloom,1+.28*bloom);
                 tr.Apply(1+impulse*(x*x-.48*y*y),1.48*impulse*x*y,1.48*impulse*x*y,1+impulse*(y*y-.48*x*x));
             }
-            if (p.blend > 0)
+            if (p.blend > 0 && m.handoff.path == null)
             {
                 double bend = .19 * Clamp(p.blend) * (1 - .64 * active);
                 tr.Rotate(p.heading); tr.Scale(1 + bend, 1 - .23 * bend); tr.Rotate(-p.heading);
             }
             double xx = v.xx * active * strain, xy = v.xy * active * strain, yy = v.yy * active * strain;
+            if (m.handoff.path != null)
+            {
+                DrawHandoff(m.handoff, s.size * .5, xx, xy, yy);
+                return;
+            }
             if (p.reaction > 0)
             {
                 if(body.effect=="longPress")xx=xy=yy=0;
