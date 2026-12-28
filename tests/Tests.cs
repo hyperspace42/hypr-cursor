@@ -87,6 +87,15 @@ namespace Hypr
                     field.value=field.defaultValue;
                     return document.querySelectorAll('.tabMark').length===4;")=="true","switch languages without resetting edits");
                 Wait(()=>app.settings.language=="ru","Russian interface");
+                Check(Js(w,@"const target=$('rollY');
+                    const event=(type,y)=>target.dispatchEvent(new PointerEvent(type,
+                        {bubbles:true,isPrimary:true,pointerType:'mouse',button:1,clientX:40,clientY:y}));
+                    event('pointerdown',30);event('pointermove',80);
+                    const start=pan;
+                    target.dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-120}));
+                    const ok=pan===start && pan?.uy===1 && mode==='scrollY' && !wheelMode;
+                    event('pointerup',80);
+                    return ok && !pan && !wheelMode;")=="true","wheel during preview autoscroll");
                 Check(Js(w,@"const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
                     ctx.canvas.width=ctx.canvas.height=96;
                     ctx.translate(48,48);

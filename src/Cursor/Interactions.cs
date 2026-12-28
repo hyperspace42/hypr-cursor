@@ -94,6 +94,7 @@ namespace Hypr
             if(f.kind=="forbidden")system=true;
             // A browser can keep its pan cursor for a few frames after cancellation.
             bool stopPan=tracking && autoScroll && (f.taps!=0 || f.escape);
+            bool panInput=f.panCursor || f.middle && f.kind!="grab" && f.kind!="grabbing" && !Motion.Adobe(f.kind);
             panDismissed=f.panCursor && (panDismissed || stopPan);
             bool action=f.taps!=0 || f.wheel!=0 || edit || f.shortcut!=null || f.left || f.middle || f.panCursor ||
                 f.web!=WebAction.None || webBusy || command;
@@ -198,7 +199,8 @@ namespace Hypr
                     else if (typed<s.typingThreshold && typed+f.chars>=s.typingThreshold) thresholdAt=now;
                     typed+=f.chars; lastTyped=now;
                 }
-                if (f.wheel!=0 && !edit && now>=editEnd && f.shortcut==null)
+                // The wheel still reaches the app. Keep the pan origin even on the first frame of a drag.
+                if (f.wheel!=0 && !(tracking && panInput) && !edit && now>=editEnd && f.shortcut==null)
                 {
                     // Integrate fractions of a Windows wheel detent, including high-resolution trackpads.
                     string axis=f.zoom??(f.horizontal?"scrollX":"scrollY");
@@ -227,7 +229,7 @@ namespace Hypr
             else if (tracking)
             {
                 double x=(f.p.x-origin.x)/scale, y=(f.p.y-origin.y)/scale, d=Math.Sqrt(x*x+y*y);
-                pan=d>9 && (f.panCursor || (kind!="grab" && kind!="grabbing" && !Motion.Adobe(kind)));
+                pan=d>9 && panInput;
                 autoScroll|=f.panCursor || pan;
                 if (autoScroll) effect=null;
                 if (pan)

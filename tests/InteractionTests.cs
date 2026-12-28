@@ -975,24 +975,32 @@ namespace Hypr
             input.shortcut = "paste"; expect(8, "paste"); input.chars = 1; expect(8, "text");
             input.shortcut = "copy"; expect(8, "copy"); input.taps = 1; expect(8, "text");
 
-            input.kind = "dot"; input.taps = 4;
+            input.kind = "dot"; input.taps = 4; input.horizontal=false;
             expect(8, "middle"); expect(545, "middle"); expect(1, "dot");
             input.middle = true; input.taps = 4; expect(8, "middle");
             input.p.x += 18; expect(600, "dot"); Check(!model.pan, "unconfirmed click expires inside dead zone");
             input.p.x++; expect(8, "scrollX");
             Check(model.pan && model.sx > 0 && model.sy == 0, "horizontal autoscroll");
             Check(model.motion.rush==0,"pan has no rapid wheel impulse");
+            var anchor=model.origin;
+            input.wheel=-120; expect(4,"scrollX");
+            Check(model.pan && model.sx>0 && model.sy==0 && model.motion.rush==0,"wheel preserves held pan");
             input.p = new XY(model.origin.x - 24, model.origin.y + 32); expect(8, "scrollY");
+            input.horizontal=true; input.wheel=30; expect(4,"scrollY"); input.horizontal=false;
             Check(model.pan && model.sx < 0 && model.sy > 0 && Math.Abs(model.sx / model.sy + .75) < 1e-8,
                   "diagonal autoscroll");
             input.p=model.origin; expect(8,"pan"); Check(!model.pan,"return to stationary pan marker");
+            input.wheel=120; expect(4,"pan");
+            Check(model.origin.x==anchor.x && model.origin.y==anchor.y,"wheel keeps the original pan centre");
             input.escape = true; expect(8, "dot"); Check(!model.pan, "escape");
-            input.taps = 4; expect(8, "middle"); input.p.y -= 50; expect(8, "scrollY");
+            input.taps = 4; expect(8, "middle"); input.p.y -= 50; input.wheel=120; expect(8, "scrollY");
             Check(model.sy < 0, "upward autoscroll");
             input.middle = false; expect(8, "dot"); Check(!model.pan, "middle release");
+            input.wheel=120; expect(4,"scrollY"); Check(model.sy>0,"wheel resumes after pan");
             input.panCursor=true; expect(8,"pan"); expect(1800,"pan");
             Check(model.motion.b.nextEffect=="pan","browser center distinct from a click");
             input.p.y+=26; expect(8,"scrollY");
+            input.wheel=-120; expect(4,"scrollY"); expect(8,"scrollY");
             Check(model.pan && model.sy>0 && model.sx==0,"latched browser autoscroll");
             input.p=model.origin; expect(8,"pan");
             input.taps=4; expect(8,"dot"); expect(8,"dot");

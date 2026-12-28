@@ -1603,7 +1603,7 @@ $('rollX').addEventListener('wheel',e=>{
   $('rollX').scrollLeft+=e.deltaY*(e.deltaMode===1?32:e.deltaMode===2?260:1);
 },{passive:false});
 document.addEventListener('wheel',e=>{
-  if(!custom||!morph.checked||e.ctrlKey||down||(!e.deltaX&&!e.deltaY))return;
+  if(!custom||!morph.checked||e.ctrlKey||down||pan||(!e.deltaX&&!e.deltaY))return;
   if(document.activeElement===title&&(e.target===title||typed))return;
   resumeUntil=0;
   const sideways=e.shiftKey||e.target.closest('#rollX');
