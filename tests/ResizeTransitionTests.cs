@@ -7,7 +7,7 @@ namespace Hypr
         internal static unsafe void Run()
         {
             var m = new Motion();
-            var s = new Settings { reduced=true, diskOn=false, gap=5 };
+            var s = new Settings { reduced=true, diskOn=false, size=6, gap=5 };
             var renderer = new Renderer();
             const int n = 64;
             byte[] pixels = new byte[n*n*4];

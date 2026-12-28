@@ -16,6 +16,8 @@ An animated dot for Windows 10 and 11 x64. It stretches as you move, leans into 
 
 **Ctrl+Alt+Shift+F** switches between hypr Cursor and your regular pointer. Change or disable the shortcut in **System**.
 
+On a fresh install, the 8 px dot grows to 110% on links. The typing animation starts on the fourth character and ends after a 500 ms pause. The cursor falls asleep after 10 seconds. Upgrades keep your saved settings.
+
 Choose **English** or **Русский** next to the theme button in the top bar. New installations start in English. Upgrades keep Russian if your existing settings have no language preference.
 
 The app requires .NET Framework 4.8. Install [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) for the full settings window. Basic controls remain available without it.

@@ -9,7 +9,7 @@ namespace Hypr
 {
     public sealed class Settings
     {
-        public double size=6, trailSize=15, hoverSize=100, gap=3, edge=1, diskSize=20, backing=25;
+        public double size=8, trailSize=15, hoverSize=110, gap=3, edge=1, diskSize=20, backing=25;
         public double duration=560, spring=45, stretch=55, scrollSize=85;
         public string feel="elastic";
         public string language="en";
@@ -19,7 +19,7 @@ namespace Hypr
         public int hotkeyMods=7,hotkeyKey=70;
         public bool browserZoomOn=true,historyOn=true,cutOn=true,sliderOn=true;
         public int typingChoice;
-        public int typingThreshold=3, typingStartDelay, typingDelay=900, sleepDelay=5;
+        public int typingThreshold=4, typingStartDelay, typingDelay=500, sleepDelay=10;
         public bool context=true, diskOn=true, ripple=true, enabled=true, hotkeyOn=true, light=true;
         public bool aeOn=true, prOn=true;
         public bool releaseOn=true, pickOn=true, penOn=true;

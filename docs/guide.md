@@ -1,4 +1,4 @@
-# hypr Cursor 2.3 user guide
+# hypr Cursor 2.4 user guide
 
 [Project on GitHub](https://github.com/hyperspace42/hypr-cursor) · [Download for Windows](https://github.com/hyperspace42/hypr-cursor/releases/latest)
 
@@ -28,7 +28,7 @@ The **Windows**, **After Effects**, and **Premiere Pro** tabs control the previe
 
 ## Shape, color, and motion
 
-**Shape** controls dot diameter, trail length, dot spacing, and size on links. The dot takes on the accent color over links. Set **Size on links** to **100%** to keep its diameter unchanged. Turn on **Halo** to adjust its diameter and opacity.
+**Shape & halo** starts with an 8 px dot, a 15 px trail and 3 px between dots. Over a link, the dot takes on the accent color and grows to 110% of its normal size. Set **Size on links** to **100%** to keep its diameter unchanged. The halo starts at 20 px and 25% opacity.
 
 **Color** lets you choose the cursor color, accent, and outline. **Halo color** becomes available when the halo is on.
 
@@ -36,7 +36,7 @@ Under **Outline**, **Auto** uses white for dark fills, black for light fills, an
 
 **Adaptive contrast** adjusts the outline to the brightness around the dot. In the preview, it uses the selected backdrop. Picking a manual outline color turns this option off.
 
-**Motion** controls morphing, transition time, bounce, trail inertia, and scroll length. Choose **Soft**, **Elastic**, or **Precise**, then adjust **Stretch** separately for the dot and other shapes. The dot stays round while dragging.
+**Motion** starts with morphing enabled, the **Elastic** profile, a 560 ms transition time, 45% bounce, 55% trail inertia and 85% scroll length. **Stretch** starts at 100% for both the dot and other shapes. You can adjust them independently or try **Soft** and **Precise**. The dot stays round while dragging.
 
 [Compare all three profiles](https://github.com/hyperspace42/hypr-cursor/blob/main/docs/hypr-motion-profiles.mp4) along the same path at normal and quarter speed. Watch the stops and sharp turns. The numbers on the right show trail length in pixels, measured from the dot’s center.
 
@@ -46,9 +46,9 @@ Select **Windows → Typing** and press **1–3** to choose an animation. Set it
 
 | Setting | What it controls | Default |
 | --- | --- | --- |
-| Typing threshold | Number of characters needed to start the timer, from 1 to 10 | 3 |
+| Typing threshold | Number of characters needed to start the timer, from 1 to 10 | 4 |
 | Start delay | Delay after reaching the threshold, from 0 to 2,000 ms. More characters don’t restart this timer. | 0 ms |
-| After the last key | Pause after the last key, from 200 to 3,000 ms in 50 ms steps | 900 ms |
+| After the last key | Pause after the last key, from 200 to 3,000 ms in 50 ms steps | 500 ms |
 
 If the pause ends before the entry delay, the indicator never appears. To change the speed of the transition itself, use **Motion → Transition time**.
 
@@ -62,7 +62,7 @@ hypr Cursor counts keystrokes without recording text. With the pointer still, un
 
 Preview an accelerated cycle in **Windows → Reactions → Sleep**. In **Typing & sleep**, turn **Sleep** on or off, set **Sleep after** to 1–60 seconds, and toggle **Adaptive idle** and **Wake response** independently.
 
-With the defaults, the halo dims slightly after 1.6 seconds. The dot keeps its shape and size until it becomes a gently swaying arc at 5 seconds. The halo disappears by 12 seconds. By 20 seconds, only a small, breathing dot remains. The first movement wakes the cursor.
+By default, the halo starts dimming after 3.2 seconds. The dot keeps its shape and size until it becomes a gently swaying arc at 10 seconds. The halo disappears by 17 seconds. By 25 seconds, only a small, breathing dot remains. The first movement wakes the cursor.
 
 ## Windows interactions
 
@@ -159,6 +159,8 @@ In Start, Search, and taskbar menus, Windows displays a static dot with your col
 ## Presets, startup, and removal
 
 Open **Presets** to save a style or import and export JSON files. A preset includes shape, colors, motion, and effects. Language, startup, shortcuts, tool bindings, and exclusions stay on your computer.
+
+Upgrades keep your existing settings. To try the new defaults, save your style as a preset, then click **Reset** above the settings and confirm. This also resets your keyboard shortcut. Your saved presets and Windows startup setting stay intact.
 
 | File | Location |
 | --- | --- |

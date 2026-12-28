@@ -517,7 +517,7 @@ function canvasSize(canvas,w,h){
   return true;
 }
 function body(){
-  const initial={diameter:6,bar:0,background:0,ban:0,ink:0,angle:0,axis:0,cross:0,grip:0,scrollX:0,scrollY:0,reverse:0,rush:0,flow:0,typing:0,tail:1,gap:+$('gap').value,blend:0,reaction:0,heading:0,pickup:0};
+  const initial={diameter:+radius.value,bar:0,background:0,ban:0,ink:0,angle:0,axis:0,cross:0,grip:0,scrollX:0,scrollY:0,reverse:0,rush:0,flow:0,typing:0,tail:1,gap:+$('gap').value,blend:0,reaction:0,heading:0,pickup:0};
   const velocity=Object.fromEntries(Object.keys(initial).map(k=>[k,0]));
   return {value:{...initial},velocity,goal:initial,typing:typingChoice,fold:0,started:0,
     ringAt:-1e9,ringSize:0,wakeAt:-1e9,restAt:Infinity,relaxed:0,faded:0,deep:0,idleMs:0};

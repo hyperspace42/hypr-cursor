@@ -52,7 +52,7 @@ namespace Hypr
             {
                 var history=new PointerHistory();
                 var model=new Interactions();
-                var settings=new Settings { typingChoice=style };
+                var settings=new Settings { typingChoice=style, typingThreshold=3, typingDelay=900 };
                 var info=new Pointers.Info { point=new XY(40,70), flags=1 };
                 IntPtr window=(IntPtr)1, focus=(IntPtr)2;
                 model.Reset(info.point,1,0);
@@ -492,7 +492,7 @@ namespace Hypr
             Check(web.action==WebAction.None,"reduced browser motion");
             f.browser=false;s.reduced=false;model.Step(f,s,1420,.01,1);
             Check(web.action==WebAction.None,"no leak to other programs");
-            f=new Input {kind="text",browser=true,editing=true,chars=3};
+            f=new Input {kind="text",browser=true,editing=true,chars=s.typingThreshold};
             model.Step(f,s,1450,.03,1);
             Check(model.kind=="typing","typing in browser");
             f.editing=false; f.chars=0; f.web=WebAction.Close;
@@ -647,7 +647,6 @@ namespace Hypr
             CheckAfterEffects();
             CheckCursorGaps();
             var s = new Settings();
-            Check(s.sleepOn && s.sleepDelay==5 && s.typingStartDelay==0,"default sleep and typing times");
             var limits=new Settings {sleepDelay=0,typingStartDelay=2050}.Validate();
             Check(limits.sleepDelay==1 && limits.typingStartDelay==2000,"timing limits");
             Check(new Settings {typingStartDelay=-10}.Validate().typingStartDelay==0,"minimum entry delay");
@@ -668,11 +667,12 @@ namespace Hypr
                 input.cancelTyping = input.escape = input.activity = false;
             };
 
-            expect(4999, "dot"); expect(1, "sleep");
-            Check(model.motion.idleMs==5000,"idle clock includes sleep");
+            expect(9999, "dot"); expect(1, "sleep");
+            Check(model.motion.idleMs==10000,"idle clock includes sleep");
             input.activity = true; expect(8, "sleep");
             input.editing = true; expect(8, "dot");
             Check(model.motion.idleMs==0 && model.motion.wakeAt<0,"keyboard activity without wake impulse");
+            s.sleepDelay=5;
             expect(5000, "sleep");
             input.p.x += 2; expect(8, "dot");
             Check(model.motion.point.x == -159 && model.motion.point.y == 90, "DIP conversion");
@@ -748,14 +748,14 @@ namespace Hypr
             input.taps = 1; input.left = true; expect(8, "hold");
             input.kind = "text"; expect(16, "hold");
             input.left = false; expect(16, "text");
-            input.chars = 2; expect(8, "text");
+            input.chars = 3; expect(8, "text");
             input.p.x+=80; input.kind="link"; expect(40,"link");
             input.kind="text";
-            input.chars = 1; expect(8, "typing"); expect(899, "typing"); expect(1, "text");
-            input.chars = 3; expect(8, "typing");
+            input.chars = 1; expect(8, "typing"); expect(499, "typing"); expect(1, "text");
+            input.chars = 4; expect(8, "typing");
             input.p.x += 90; input.kind="link"; expect(8, "typing");
-            input.p.y -= 110; input.kind="dot"; expect(891,"typing"); expect(1,"dot");
-            input.kind="text"; input.chars=3; expect(8,"typing");
+            input.p.y -= 110; input.kind="dot"; expect(491,"typing"); expect(1,"dot");
+            input.kind="text"; input.chars=4; expect(8,"typing");
             input.taps=1; expect(8,"text");
             s.typingThreshold=1; s.typingDelay=200;
             input.editing=true; expect(8,"text");
@@ -846,7 +846,7 @@ namespace Hypr
                 input.kind="text";
                 input.wheel=120; expect(8,horizontal?"scrollX":"scrollY");
                 input.wheel=120; input.chars=1; expect(8,"text");
-                input.chars=2; expect(60,"typing");
+                input.chars=s.typingThreshold-1; expect(60,"typing");
                 input.editing=true; input.wheel=-60; expect(60,"typing");
                 input.editing=true; expect(70,"typing");
                 input.wheel=-120; expect(80,"typing");
@@ -900,11 +900,11 @@ namespace Hypr
             Check(model.motion.b.goal.grip==0,"released hand");
 
             s.context = false; input.kind = "link"; input.shortcut = "paste";
-            input.wheel = 120; input.chars = 3; input.taps = 4; expect(8, "dot");
+            input.wheel = 120; input.chars = s.typingThreshold; input.taps = 4; expect(8, "dot");
             s.context = true; s.reduced = true; expect(8, "link");
             Check(model.motion.b.value.ink == 1, "reduced motion");
             model.Reset(input.p, scale, now); input.kind = "dot"; expect(8, "dot");
-            expect(5000,"sleep"); input.p.y++; expect(8,"dot");
+            expect(10000,"sleep"); input.p.y++; expect(8,"dot");
             input.horizontal=true; input.wheel=480; expect(8,"scrollX");
             Check(model.motion.rush==0 && model.motion.wakeAt<0 && model.motion.idleMs==0,"reduced effects");
         }

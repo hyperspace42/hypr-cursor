@@ -15,6 +15,15 @@ namespace Hypr
         {
             if (!ok) throw new Exception(info);
         }
+        static void CheckDefaults(Settings s)
+        {
+            Check(s.size==8 && s.trailSize==15 && s.hoverSize==110 && s.gap==3 &&
+                s.diskOn && s.diskSize==20 && s.backing==25,"default shape and halo");
+            Check(s.context && s.feel=="elastic" && s.duration==560 && s.spring==45 &&
+                s.dotDeform==100 && s.otherDeform==100 && s.stretch==55 && s.scrollSize==85,"default motion");
+            Check(s.typingThreshold==4 && s.typingStartDelay==0 && s.typingDelay==500 &&
+                s.sleepOn && s.sleepDelay==10 && s.wakeOn && s.idleOn,"default typing and sleep");
+        }
         static void Wait(Func<bool> ready,string description)
         {
             Stopwatch timer=Stopwatch.StartNew();
@@ -206,7 +215,7 @@ namespace Hypr
                         if(toggle.checked || q('state').textContent!==(cycle?'Покой':labels[b.dataset.reaction]))return false;
                         if(!cycle)return true;
                         if(q('timingPanel').hidden || !q('sleepDelay').disabled)return false;
-                        if(demoPose('sleep',demoStart+2000)!=='sleep' || sample.idleMs<=5000)return false;
+                        if(demoPose('sleep',demoStart+2000)!=='sleep' || sample.idleMs<=1000*q('sleepDelay').valueAsNumber)return false;
                         return demoPose('sleep',demoStart+6100)==='dot' && sample.wakeAt===demoStart+6000;
                     })")=="true","reaction demos independent of toggles");
                 Check(Js(w,@"const keys=['releaseOn','pickOn','penOn','historyOn','sliderOn'];
@@ -333,18 +342,16 @@ namespace Hypr
                     q('cancelReset').click();if(q('size').valueAsNumber!==9)return false;
                     q('reset').click();q('confirmReset').click();
                     return !q('resetPrompt').open;")=="true","reset confirmation and cancellation");
-                Wait(()=>app.settings.enabled && app.settings.size==6,"reset");
+                Wait(()=>app.settings.enabled && app.settings.size==8,"reset");
                 app.Flush();
                 var reset=storage.Load();
                 Check(reset.outline=="auto" && Js(w,"return borderColor==='#ffffff'")=="true","reset outline");
-                Check(reset.typingThreshold==3 && reset.typingDelay==900,"reset typing settings");
-                Check(reset.typingStartDelay==0 && reset.sleepOn && reset.sleepDelay==5,"reset timings");
-                Check(reset.longPressOn && reset.busyOn && reset.workingOn &&
-                    reset.wakeOn && reset.idleOn,"reset reactions");
+                CheckDefaults(reset);
+                Check(reset.longPressOn && reset.busyOn && reset.workingOn,"reset reactions");
                 Check(reset.releaseOn && reset.pickOn && reset.penOn,"reset effects");
                 Check(reset.browserOpenOn && reset.browserCloseOn && reset.browserSwitchOn &&
                     reset.browserLoadOn && reset.browserVideoOn,"reset browser reactions");
-                Check(reset.enabled && reset.hotkeyOn && reset.size==6 && reset.hoverSize==100 && reset.aeOn && reset.prOn &&
+                Check(reset.enabled && reset.hotkeyOn && reset.aeOn && reset.prOn &&
                     reset.bindings.ContainsKey("prSlip"),"reset keeps custom mapping");
                 log.WriteLine("OK WebView2 bridge, themes, choices, live toggle, isolated startup, PNG, autosave, reopen, reset");
                 w.Basic(new InvalidOperationException("test renderer exit"));
@@ -566,12 +573,18 @@ namespace Hypr
             Check(automatic.SequenceEqual(Raster(renderer,motion,s)),
                 "dark and light accents need a single contrasting outline");
             s.outline="auto";
-            motion.Reset(0,0);
-            motion.Tick(s,"dot",0,0,false,0,0,0,1,.004);
-            motion.b.value.ink=.44;
-            var transition=Raster(renderer,motion,s);
-            Check(transition[(37*80+40)*4]-transition[(42*80+40)*4]>100 &&
-                  transition[(35*80+40)*4]==transition[(44*80+40)*4],"link fade vanished on grey or tinted the outline");
+            foreach(int size in new[]{6,8})
+            {
+                s.size=size;
+                motion.Reset(0,0);
+                motion.Tick(s,"dot",0,0,false,0,0,0,1,.004);
+                motion.b.value.ink=.44;
+                var transition=Raster(renderer,motion,s);
+                // At 2x scale the radius in pixels equals the logical diameter.
+                int top=40-size+1,bottom=39+size-1;
+                Check(transition[((top+2)*80+40)*4]-transition[((bottom-2)*80+40)*4]>100 &&
+                      transition[(top*80+40)*4]==transition[(bottom*80+40)*4],"link fade vanished on grey or tinted the outline");
+            }
             foreach(string kind in new[]{"aeSelect","prSelect","prCursorID-5"})
             {
                 motion.Reset(0,0);
@@ -762,7 +775,7 @@ namespace Hypr
                     }
                     finally { DestroyWindow(menu); }
                 }
-                f.taps=0; f.chars=3;
+                f.taps=0; f.chars=s.typingThreshold;
                 scene.Frame(f,s,16,.001,1); f.chars=0;
                 Check(scene.IsTyping(s,16),"typing before display change");
                 SendMessage(handle,0x7e,(IntPtr)32,IntPtr.Zero);
@@ -836,6 +849,7 @@ namespace Hypr
                 Marshal.Copy(scene.pointer.bits,mid,0,mid.Length);
                 for(int i=0;i<mid.Length;i++)Check(mid[i]==grip[i],"AE slip restarted after a short gap");
                 scene.Hide();
+                s.hoverSize=100;
                 f=new Input {kind="dot",p=new XY(-27000,-27000)};
                 scene.Frame(f,s,100,.01,1);
                 byte[] dot=new byte[scene.pointer.width*scene.pointer.stride], link=new byte[dot.Length];
@@ -927,6 +941,7 @@ namespace Hypr
                     SceneTest();
                     log.WriteLine("OK native menus, unknown and distant panels, transparency, custom cursor, resume, 100-500% DPI");
                     log.WriteLine("OK shell gaps, Premiere wheel axes, no animations on Backspace, Delete or Enter");
+                    CheckDefaults(new Preferences(Path.Combine(directory,"empty-profile")).Load());
                     var prefs=new Preferences(Path.Combine(directory,"profile"));
                     OptionsTest(prefs);
                     log.WriteLine("OK preset round trip, system policy, shortcut validation, adaptive outline, capture flags");
@@ -937,19 +952,23 @@ namespace Hypr
                     timing=new Settings {typingThreshold=0,typingDelay=3100}.Validate();
                     Check(timing.typingThreshold==1 && timing.typingDelay==3000,"typing limits");
                     Check(new Settings {typingDelay=170}.Validate().typingDelay==200,"minimum typing delay");
+                    prefs.Save(new Settings {size=6,hoverSize=100,typingThreshold=3,typingDelay=900,sleepDelay=5});
+                    var existing=prefs.Load();
+                    Check(existing.size==6 && existing.hoverSize==100 && existing.typingThreshold==3 &&
+                        existing.typingDelay==900 && existing.sleepDelay==5,"preserve saved defaults from earlier versions");
                     File.WriteAllText(prefs.file,prefs.json.Serialize(new {linkChoice=3,hoverSize=160,light=false}));
                     var migrated=prefs.Load();
                     Check(!migrated.light && migrated.hoverSize==100,"legacy dot size");
                     Check(migrated.language=="ru" && new Settings{language="invalid"}.Validate().language=="en","language migration");
                     Check(migrated.releaseOn && migrated.pickOn &&
                         migrated.penOn,"default effects when upgrading");
-                    Check(migrated.typingThreshold==3 && migrated.typingDelay==900,"legacy typing settings");
+                    Check(migrated.typingThreshold==4 && migrated.typingDelay==500,"default missing typing settings");
                     File.WriteAllText(prefs.file,prefs.json.Serialize(new {linkChoice=3,hoverSize=125}));
                     Check(prefs.Load().hoverSize==125,"keep custom scale");
                     File.WriteAllText(prefs.file,prefs.json.Serialize(new {hoverSize=160,profile=1,trailSize=27,selectionOn=false,fastScrollOn=false,wakeOn=false,duration=730,textChoice=1,typingChoice=2,typingIn=230,typingOut=510,typingDelay=1250}));
                     var upgraded=prefs.Load();
                     Check(upgraded.typingStartDelay==0 && upgraded.typingDelay==1250 && upgraded.duration==730 &&
-                        upgraded.sleepOn && upgraded.sleepDelay==5,"keep saved pause without treating morph speeds as delays");
+                        upgraded.sleepOn && upgraded.sleepDelay==10,"keep saved pause without treating morph speeds as delays");
                     string saved=prefs.json.Serialize(upgraded);
                     Check(upgraded.hoverSize==160 && !upgraded.wakeOn && !saved.Contains("selectionOn") &&
                         !saved.Contains("fastScrollOn") && upgraded.trailSize==27 && !saved.Contains("\"profile\"") &&

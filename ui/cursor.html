@@ -54,13 +54,13 @@
       <div id="panels">
     <div class="panel" id="formPanel">
       <div data-preview="dot"><label class="setting" for="size">Диаметр точки<output for="size" id="pixels" class="value"></output></label>
-        <input id="size" type="range" min="5" max="20" value="6">
+        <input id="size" type="range" min="5" max="20" value="8">
       </div>
       <div data-preview="flow"><label class="setting" for="trailSize">Длина капли<output for="trailSize" class="value"></output></label>
         <input id="trailSize" type="range" min="0" max="48" value="15">
       </div>
       <div data-preview="link"><label class="setting" for="hoverSize">Размер на ссылках<output for="hoverSize" class="value"></output></label>
-        <input id="hoverSize" type="range" min="85" max="230" step="5" value="100">
+        <input id="hoverSize" type="range" min="85" max="230" step="5" value="110">
       </div>
       <div data-preview="slider"><label class="setting" for="gap">Интервал между точками<output for="gap" class="value"></output></label>
         <input id="gap" type="range" min="1" max="12" value="3">
@@ -142,19 +142,19 @@
       <div id="typingTiming" role="group" aria-labelledby="typingTimingTitle">
         <div id="typingTimingTitle">Набор текста</div>
         <div><label class="setting" for="typingThreshold">Порог набора<output for="typingThreshold" class="value"></output></label>
-          <input id="typingThreshold" type="range" min="1" max="10" value="3">
+          <input id="typingThreshold" type="range" min="1" max="10" value="4">
         </div>
         <div title="Вход после достижения порога символов"><label class="setting" for="typingStartDelay">Задержка входа<output for="typingStartDelay" class="value"></output></label>
           <input id="typingStartDelay" type="range" min="0" max="2000" step="50" value="0" aria-label="Вход после достижения порога символов">
         </div>
         <div title="Возврат после последней клавиши"><label class="setting" for="typingDelay">После последней клавиши<output for="typingDelay" class="value"></output></label>
-          <input id="typingDelay" type="range" min="200" max="3000" step="50" value="900" aria-label="Возврат после последней клавиши">
+          <input id="typingDelay" type="range" min="200" max="3000" step="50" value="500" aria-label="Возврат после последней клавиши">
         </div>
       </div>
       <h3><label class="toggle">Сон<input id="sleepOn" type="checkbox" role="switch" aria-label="Покой, сон и пробуждение" checked></label></h3>
       <div id="sleepTiming">
         <label class="setting" for="sleepDelay">Засыпать через<output for="sleepDelay" class="value"></output></label>
-        <input id="sleepDelay" type="range" min="1" max="60" value="5">
+        <input id="sleepDelay" type="range" min="1" max="60" value="10">
         <label class="toggle" title="Перед сном ореол слегка тускнеет. В глубоком сне остаётся маленькая дышащая точка.">Адаптивный покой<input id="idleOn" type="checkbox" role="switch" checked></label>
         <label class="toggle" title="Упругий отклик при первом движении после сна">Пробуждение<input id="wakeOn" type="checkbox" role="switch" checked></label>
       </div>
@@ -342,7 +342,7 @@
         <button data-reaction="fastScroll" title="Показать несколько быстрых шагов колеса подряд"><canvas width="144" height="108" aria-hidden="true"></canvas><span>Прокрутка<small>Частые шаги</small></span></button>
       </div>
       <div>
-        <button data-reaction="sleep" title="Ускоренный показ всего цикла от покоя до пробуждения. Задержка настраивается в разделе «Набор и сон»."><canvas width="144" height="108" aria-hidden="true"></canvas><span>Сон<small id="sleepHint">Через 5 с</small></span></button>
+        <button data-reaction="sleep" title="Ускоренный показ всего цикла от покоя до пробуждения. Задержка настраивается в разделе «Набор и сон»."><canvas width="144" height="108" aria-hidden="true"></canvas><span>Сон<small id="sleepHint"></small></span></button>
       </div>
       </div>
     </div>
