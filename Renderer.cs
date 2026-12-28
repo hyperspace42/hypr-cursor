@@ -299,11 +299,14 @@ namespace Hypr
             bool pair = scrolling && xSpan > .001 && cross == 0;
             bool writing = scrolling && (stem>0 || ink.clip>0);
             double axial=ink.clip>0 ? Smooth(1-p.angle*4/Pi) : 0;
-            double separate=ink.clip*(r+p.gap*.5);
-            double bar = stem*(1-(1-axial)*Smooth(ink.clip/.78)) + axial*separate +
+            double pickup=Clamp(1.12*p.pickup);
+            double separate=Lerp(ink.clip*(r+p.gap*.5),pickup*(r+Math.Max(1.5,p.gap*.5)),axial);
+            double bar = stem*(1-Smooth(ink.clip/.78)) +
                 (writing ? wheel*.5 : ink.dots ? p.typing*6.8*Math.Sqrt(settings.size/6) : 0);
-            double beadY=separate+axial*stem+(writing?wheel*.5:0);
-            double waist=Math.Min(beadY,ink.glue*8);
+            double beadY=separate+(writing?wheel*.5:0);
+            // Shift the pair by half its span so the dark bead stays exactly on the hotspot.
+            double shift=separate*axial, beadTint=Lerp(1,Smooth(pickup*2),axial);
+            double waist=Math.Min(beadY,ink.glue*8*(1-axial*pickup)+r*axial*4*pickup*(1-pickup));
             double stemCos=cos,stemSin=sin;
             if(ink.clip>0 && writing)
             {
@@ -340,10 +343,10 @@ namespace Hypr
             double inkRadius = r * (1 + .26 * depth);
             double spanWheel=Math.Max(front,back);
             double ex = Math.Max(Math.Max(r + xSpan, inkRadius + Math.Abs(ux) * spanWheel), ink.boundX) + 1;
-            double ey = Math.Max(Math.Max(r + xSpan + Math.Max(bar,beadY), inkRadius + Math.Abs(uy) * spanWheel), ink.boundY) + 1;
+            double ey = Math.Max(Math.Max(r + xSpan + Math.Max(bar,beadY+shift), inkRadius + Math.Abs(uy) * spanWheel), ink.boundY) + 1;
             var trail=ink.trail;
             if(ink.clip>0)ex=Math.Max(ex,r+Math.Abs(sin)*stem+1);
-            if(writing)ex=Math.Max(ex,inkRadius+Math.Abs(turnSin)*(Math.Max(bar,beadY)+wheel*.02)+1);
+            if(writing)ex=Math.Max(ex,inkRadius+Math.Abs(turnSin)*(Math.Max(bar,beadY+shift)+wheel*.02)+1);
             double junction=Math.Min(r,Math.Min(wheel,1.35*Math.Abs((ux*turnCos-uy*turnSin)*trail.endY-(uy*turnCos+ux*turnSin)*trail.endX)));
             Tile tile=Bounds(Math.Min(-ex,trail.minX-r),Math.Min(-ey-ink.lift,trail.minY-r),
                              Math.Max(ex,trail.maxX+r),Math.Max(ey,trail.maxY+r));
@@ -403,12 +406,11 @@ namespace Hypr
                             if (bar > 0) tint = Clamp(bar / r) * Smooth(.34 - stemY / (bar + r));
                             if (ink.clip>0)
                             {
-                                double offset=Math.Abs(y);
+                                double offset=Math.Abs(y+shift);
                                 if(offset<waist) offset=.5*(waist+offset*offset/waist);
                                 offset-=beadY;
-                                d = Lerp(d,Norm(x,offset),ink.rhythm)-ink.glue*(1-axial);
-                                if(axial>0 && offset<0) d=Lerp(d,Norm(x,offset*ink.rhythm),axial);
-                                tint=Lerp(tint,Smooth(.5-y/r*.63),ink.rhythm);
+                                d = Lerp(d,Norm(x,offset),ink.rhythm)-ink.glue;
+                                tint=Lerp(tint,beadTint*Smooth(.5-(y+shift)/r*.63),ink.rhythm);
                             }
                             if (ink.dots)
                             {

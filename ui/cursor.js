@@ -498,7 +498,7 @@ function canvasSize(canvas,w,h){
   return true;
 }
 function body(){
-  const initial={diameter:6,bar:0,background:0,ink:0,angle:0,axis:0,cross:0,grip:0,scrollX:0,scrollY:0,reverse:0,rush:0,flow:0,typing:0,tail:1,gap:+$('gap').value,blend:0,reaction:0,heading:0};
+  const initial={diameter:6,bar:0,background:0,ink:0,angle:0,axis:0,cross:0,grip:0,scrollX:0,scrollY:0,reverse:0,rush:0,flow:0,typing:0,tail:1,gap:+$('gap').value,blend:0,reaction:0,heading:0,pickup:0};
   const velocity=Object.fromEntries(Object.keys(initial).map(k=>[k,0]));
   return {value:{...initial},velocity,goal:initial,typing:typingChoice,fold:0,started:0,
     ringAt:-1e9,ringSize:0,wakeAt:-1e9,restAt:Infinity,relaxed:0,faded:0,deep:0,idleMs:0};
@@ -674,6 +674,8 @@ function stepBody(b,step,wheel){
     v.scrollX=-v.scrollX;v.scrollY=-v.scrollY;u.scrollX=-u.scrollX;u.scrollY=-u.scrollY;
     v.reverse=1-v.reverse;u.reverse=-u.reverse;
   }
+  const age=bodyClock(b)-b.started;
+  g.pickup=b.clipboard&&clip&&b.effect==='paste'&&age>=55&&age<285?1:0;
   for(const key in g){
     if(key==='ink')continue;
     if(key==='rush'){
@@ -742,11 +744,13 @@ function paint(c,p,resolution,cap,press,tone){
   const pair=scrolling&&xSpan>.001&&!cross;
   // The caret and the wheel share the same centreline. Only the ends change.
   const writing=scrolling&&(stem>0||clip);
-  const axial=clip?smooth(clamp(1-p.angle*4/Math.PI)):0,separate=clip*(r+p.gap*.5);
-  const bar=stem*(1-(1-axial)*smooth(clamp(clip/.78)))+axial*separate+
+  const axial=clip?smooth(clamp(1-p.angle*4/Math.PI)):0,pickup=clip?clamp(1.12*p.pickup):0;
+  const separate=lerp(clip*(r+p.gap*.5),pickup*(r+Math.max(1.5,p.gap*.5)),axial);
+  const bar=stem*(1-smooth(clamp(clip/.78)))+
     (writing?length*.5:p.glyphs?p.typing*6.8*Math.sqrt(+radius.value/6):0);
-  const beadY=separate+axial*stem+(writing?length*.5:0);
-  const waist=clip?Math.min(beadY,p.glue*8):0;
+  const beadY=separate+(writing?length*.5:0),shift=separate*axial;
+  const beadTint=lerp(1,smooth(clamp(pickup*2)),axial);
+  const waist=clip?Math.min(beadY,p.glue*8*(1-axial*pickup)+r*axial*4*pickup*(1-pickup)):0;
   const tilt=clip&&writing?p.angle*extent/(extent+travel):p.angle;
   const stemCos=tilt===p.angle?cos:Math.cos(tilt),stemSin=tilt===p.angle?sin:Math.sin(tilt);
   const sideSign=p.wheelSide||1,rawX=p.rawX??p.scrollX,rawY=p.rawY??p.scrollY;
@@ -772,8 +776,8 @@ function paint(c,p,resolution,cap,press,tone){
   const dots=p.glyphs;
   const spanWheel=Math.max(front,back);
   const ex=Math.max(r+xSpan,inkRadius+Math.abs(ux)*spanWheel,clip?r+Math.abs(sin)*stem:0,p.boundX||0,
-    writing?inkRadius+Math.abs(turnSin)*(Math.max(bar,beadY)+length*.02):0)+1;
-  const ey=Math.max(r+xSpan+Math.max(bar,beadY),inkRadius+Math.abs(uy)*spanWheel,p.boundY||0)+1+.08*cap.length;
+    writing?inkRadius+Math.abs(turnSin)*(Math.max(bar,beadY+shift)+length*.02):0)+1;
+  const ey=Math.max(r+xSpan+Math.max(bar,beadY+shift),inkRadius+Math.abs(uy)*spanWheel,p.boundY||0)+1+.08*cap.length;
   const dx=cap.length*cap.x,dy=cap.length*cap.y-(p.lift||0);
   const junction=Math.min(r,length,1.35*Math.abs((ux*turnCos-uy*turnSin)*dy-(uy*turnCos+ux*turnSin)*dx));
   const path=[];
@@ -851,12 +855,11 @@ function paint(c,p,resolution,cap,press,tone){
       }
       if(bar>0)tint=clamp(bar/r)*smooth(clamp(.34-stemY/(bar+r)));
       if(clip){
-        let offset=Math.abs(y);
+        let offset=Math.abs(y+shift);
         if(offset<waist)offset=.5*(waist+offset*offset/waist);
         offset-=beadY;
-        d=lerp(d,Math.sqrt(x*x+offset*offset),p.rhythm)-p.glue*(1-axial);
-        if(axial>0&&offset<0)d=lerp(d,Math.sqrt(x*x+(offset*p.rhythm)**2),axial);
-        tint=lerp(tint,smooth(clamp(.5-y/r*.63)),p.rhythm);
+        d=lerp(d,Math.sqrt(x*x+offset*offset),p.rhythm)-p.glue;
+        tint=lerp(tint,beadTint*smooth(clamp(.5-(y+shift)/r*.63)),p.rhythm);
       }
       if(dots){
         d+=p.retire;

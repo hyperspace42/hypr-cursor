@@ -17,7 +17,7 @@ namespace Hypr
     internal sealed class Pose
     {
         public double diameter, bar, ink, angle, axis, cross, grip, scrollX, scrollY, reverse;
-        public double flow, typing, tail, gap, blend, reaction, heading;
+        public double flow, typing, tail, gap, blend, reaction, heading, pickup;
         public double background,wheelTurn,wheelSide;
         public Pose Clone() { return (Pose)MemberwiseClone(); }
     }
@@ -456,6 +456,13 @@ namespace Hypr
             bool active = pen.Step(ref p.diameter, ref u.diameter, g.diameter);
             active |= wheel.Step(ref p.background, ref u.background, g.background);
             active |= pen.Step(ref p.bar, ref u.bar, g.bar);
+            // Let the stem gather before the accent lifts, then land before the caret reopens.
+            if (b.clipboard || p.pickup!=0)
+            {
+                double age=now-b.started;
+                bool lift=clip && b.effect=="paste" && age>=55 && age<285;
+                active |= pen.Step(ref p.pickup,ref u.pickup,lift?1:0);
+            }
             active |= p.ink != g.ink;
             active |= pen.Step(ref p.angle, ref u.angle, g.angle, false);
             active |= pen.Step(ref p.axis, ref u.axis, g.axis);
@@ -712,6 +719,15 @@ namespace Hypr
             run("text",12,0);
             if (Math.Abs(model.b.value.angle-Math.PI/2)>.001 || model.b.fold!=0)
                 throw new InvalidOperationException("Copy spun back into caret");
+            run("text",120,0);
+            run("paste",6,0);
+            if (model.b.value.pickup!=0) throw new InvalidOperationException("Paste rose before the stem gathered");
+            run("paste",26,0);
+            if (model.b.value.pickup<.8) throw new InvalidOperationException("Paste bead did not lift");
+            run("paste",14,0);
+            if (model.b.value.pickup>.75) throw new InvalidOperationException("Paste bead did not return");
+            run("text",60,0);
+            if (model.b.value.pickup!=0) throw new InvalidOperationException("Paste bead lingered");
             run("middle",18,0); run("pan",54,0);
             if (model.b.effect!="pan" || model.b.value.reaction<.99)
                 throw new InvalidOperationException("Autoscroll marker missing");
