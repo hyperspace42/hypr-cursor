@@ -20,7 +20,7 @@ namespace Hypr
         public bool browserZoomOn=true,historyOn=true,cutOn=true,sliderOn=true;
         public int typingChoice;
         public int typingThreshold=4, typingStartDelay, typingDelay=500, sleepDelay=10;
-        public bool context=true, diskOn=true, ripple=true, enabled=true, hotkeyOn=true, light=true;
+        public bool context=true, diskOn=true, ripple=true, followRipple, enabled=true, hotkeyOn=true, light=true;
         public bool aeOn=true, prOn=true;
         public bool releaseOn=true, pickOn=true, penOn=true;
         public bool browserOpenOn=true, browserCloseOn=true, browserSwitchOn=true, browserLoadOn=true, browserVideoOn=true;

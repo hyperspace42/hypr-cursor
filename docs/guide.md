@@ -74,7 +74,9 @@ Open **Windows → Reactions** and click a card to preview it. Cards with switch
 - **Busy** and **Working in background** follow the Windows busy indicators. As a task moves into the background, one dot settles at the center while the other keeps orbiting. Click the card again to stop the preview.
 - **Dragging.** A plus beside the dot means Windows is offering to copy the item. When you move from a blocked area to a valid copy target, the slash swings out of the circle and becomes the plus. Try **Unavailable action → Drag to copy** in **Two states**. Move and create-shortcut actions keep their system pointers. If File Explorer or OneCommander hides the pointer during a drag, a plain dot remains visible.
 
-Open **Effects → General & Ae** to customize the left-click ripple, bounce after dragging, undo and redo (**Ctrl+Z**, **Ctrl+Y**, **Ctrl+Shift+Z**), and reactions to native Windows sliders. Hover over a row or focus it with **Tab** to preview it. **Unavailable action** always appears when Windows signals that an action is blocked. Click the row to replay it.
+Open **Effects → General & Ae** to customize click ripples, bounce after dragging, undo and redo (**Ctrl+Z**, **Ctrl+Y**, **Ctrl+Shift+Z**), and reactions to native Windows sliders. Enable **Follow cursor** to move both left- and right-click ripples with the pointer. By default they stay where you clicked. The After Effects pen marker stays on the anchor point.
+
+Hover over a row or focus it with **Tab** to preview it. **Unavailable action** always appears when Windows signals that an action is blocked. Click the row to replay it.
 
 ### Scrolling and middle-click
 
@@ -125,7 +127,7 @@ Dragging a clip keeps the dot under the pointer. When Premiere Pro signals that 
 In **Effects → General & Ae**, enable the reactions for the tools you use. Both depend on recognizing the active tool.
 
 - **Pen** stays visible while you drag a tangent in the same panel. When you add an anchor point, a round marker appears at the click position and fades away.
-- **Eyedropper** samples the on-screen RGB value of a single pixel and keeps it only in memory. HDR, linear color, and averaged sampling can produce different values in After Effects. Windows excludes the cursor layer from screen capture during sampling, so the eyedropper may be missing from recordings. If exclusion is unavailable, including on Windows 10 before version 2004, the tool retains its normal color.
+- **Eyedropper** samples the on-screen RGB value of a single pixel and keeps it only in memory. Hold the left mouse button to keep the pipette filled. The fill recedes when you release it. HDR, linear color, and averaged sampling can produce different values in After Effects. Windows excludes the cursor layer from screen capture during sampling, so the eyedropper may be missing from recordings. If exclusion is unavailable, including on Windows 10 before version 2004, the tool retains its normal color.
 
 Both zoom directions are recognized. A ring grows from the dot and starts shrinking back 320 ms after the last wheel step. To help detect wheel zoom in an unnamed Composition panel, move the Zoom tool over it. hypr Cursor remembers a separate panel until you switch windows. If several panels share a window, the wheel may still show scrolling.
 
@@ -134,6 +136,8 @@ On panel dividers, the cursor shape helps identify the resize direction. If Afte
 ### If the wrong tool appears
 
 hypr Cursor matches visible pointers against images from your local Adobe installation in Program Files. It accounts for differences in scale, color, and transparency. For similar tools, it also compares the full image and margins to distinguish zoom directions or regular and ripple trims. Unrecognized visible pointers fall back to a dot. Hidden or transparent pointers stay hidden.
+
+In After Effects, clicking a numeric value draws the side strokes into a single text caret. Dragging the value still gives horizontal feedback. Holding **Ctrl+Alt** over 3D text suppresses temporary camera and orbit icons. Selecting either tool directly still shows its cursor. **Space** starts or stops playback without flashing the hand. Hold **Space** and drag to pan with the hand.
 
 To override a match, select the desired shape in the catalog, choose the zoom direction if applicable, and click **Bind**. Move over the corresponding tool in the editor and press **F8** within 30 seconds. The app saves only an image fingerprint for that application. Click **Unbind** to restore automatic detection. You may need to repeat the binding after changing display scaling.
 

@@ -124,6 +124,16 @@ namespace Hypr
         internal double recoilX,recoilY;
         internal int picked=-1;
         internal double pickAt=-1e9;
+        bool picking;
+        internal double PickAge(double now,bool click,bool held,bool cancel)
+        {
+            if(click)pickAt=now;
+            else if(cancel)pickAt=-1e9;
+            // Hold the filled frame. A short tap still gets the full rise and release.
+            else if(picking)pickAt=Math.Max(pickAt,now-195);
+            picking=held && (click || picking && !cancel);
+            return now-pickAt;
+        }
         internal bool longLink;
         static readonly double[] weights = { .41, .33, .26 };
         readonly Vec[] momentum = { new Vec(), new Vec(), new Vec() };
@@ -161,7 +171,7 @@ namespace Hypr
             undoUntil = 0;
             rush = idleMs = relaxed = faded = deep = 0;
             wakeAt = ringAt = -1e9; longLink = false;
-            pickAt=-1e9; picked=-1;
+            pickAt=-1e9; picked=-1; picking=false;
             web.Reset();
             actions.Reset();
             handoff = new Handoff();
@@ -258,6 +268,10 @@ namespace Hypr
         {
             return kind=="aeTextEdit" || kind=="prTextEdit" || kind=="aeVerticalText" || kind=="prVerticalText" ||
                 kind=="aeHorizontalText" || kind=="prHorizontalText" || kind=="aeVerticalTextBox" || kind=="prVerticalTextBox";
+        }
+        internal static bool NumberTool(string kind)
+        {
+            return kind=="aeHandPointSlider" || kind=="aeResizeHorizontal";
         }
 
         void Aim(Settings s, string kind, double angle, double sx, double sy)
@@ -391,7 +405,8 @@ namespace Hypr
                 // Retract an existing trail before the first separate strokes replace it.
                 double length=Length(trail[2].x-point.x,trail[2].y-point.y);
                 u.tail=0;
-                p.tail=Clamp(p.tail-dt/(zooming ? .022 : Math.Min(.12,.055+.002*length)));
+                bool aeTool=b.nextEffect!="aeHand" && b.nextEffect.StartsWith("ae",StringComparison.Ordinal);
+                p.tail=Clamp(p.tail-dt/(zooming ? .022 : aeTool ? .032 : Math.Min(.12,.055+.002*length)));
                 if(length*Smooth(p.tail)>.15)return true;
                 p.tail=0;
             }
@@ -426,6 +441,14 @@ namespace Hypr
                 from == "wheel" && (targetPair || (to == "text" && p.axis == 0));
             bool writing = (from == "text" || from == "typing") && (to == "text" || to == "typing") &&
                 (from != to || (p.typing != 0 && p.bar != 0)) && p.scrollX == 0 && p.scrollY == 0 && !switched;
+            bool numberEdit=!soft && b.count==0 && p.typing==0 &&
+                (to=="text" && from=="reaction" && NumberTool(b.effect) ||
+                 NumberTool(b.nextEffect) && p.bar>0 && (from=="text" || b.effect==b.nextEffect));
+            if(numberEdit)
+            {
+                if(from=="text")b.effect=b.nextEffect;
+                writing=true;
+            }
             bool toolWriting=!soft && b.count==0 && (from=="reaction" && AdobeText(b.effect) &&
                 (to=="typing" || (p.typing>0 && b.effect==b.nextEffect)) || from=="typing" && AdobeText(b.nextEffect));
             if(toolWriting)
@@ -459,6 +482,7 @@ namespace Hypr
             double rate = 6800 / s.duration;
             bool typing = g.typing>0 || p.typing>0 && (writing || to=="");
             Spring pen = !soft && b.effect=="busy" ? new Spring(dt,Clamp(10500/s.duration,14,26),1) :
+                numberEdit ? new Spring(dt,Clamp(10500/s.duration,15,26),.8) :
                 lettering ? new Spring(dt,Clamp(7900/s.duration,12.5,17),.82) :
                 !soft && typing ? new Spring(dt,5100/s.duration,.86) : step;
             if(from!="wheel" || g.tail==0)wheelCatch=false;
@@ -508,7 +532,9 @@ namespace Hypr
             active |= wheel.Step(ref p.tail, ref u.tail, g.tail);
             active |= pen.Step(ref p.gap, ref u.gap, g.gap);
             active |= pen.Step(ref p.blend, ref u.blend, g.blend);
-            if (!soft && !toolWriting && Adobe(b.effect))
+            if(numberEdit)
+                active |= pen.Step(ref p.reaction,ref u.reaction,g.reaction);
+            else if (!soft && !toolWriting && Adobe(b.effect))
             {
                 // Stroke trajectories already contain acceleration, recoil and settling.
                 double travel=Zoom(b.effect) ? dt*1000/ZoomRise

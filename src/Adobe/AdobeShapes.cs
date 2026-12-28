@@ -57,8 +57,9 @@ namespace Hypr
             if(path!=null && path.from==b)return (path.travel+.2*(path.ms-path.travel))*.001;
             if(Motion.Zoom(b))return Motion.Zoom(a) ? .13 : .175;
             if(Motion.Zoom(a))return .175;
-            return Related(a,b) && !Conflicting(drawings[a],drawings[b])
-                ? Clamp(duration*.00043,.19,.405) : Clamp(duration*.00064,.315,.585);
+            if(Related(a,b) && !Conflicting(drawings[a],drawings[b]))return Clamp(duration*.00043,.19,.405);
+            return b.StartsWith("ae",StringComparison.Ordinal) ? Clamp(duration*.00048,.225,.45)
+                : Clamp(duration*.00064,.315,.585);
         }
         internal static double AdvanceTool(Body b,double duration,double dt)
         {
@@ -331,6 +332,22 @@ namespace Hypr
                 TypeFromTool(r,typing,t);
                 for(int i=3;i<count;i++)strokes[i].w*=1-Smooth(typing/.46);
             }
+            // Pull both rails into the same stem that becomes the native text caret.
+            double edit=Motion.NumberTool(kind) && p.bar>0 ? Clamp(p.bar/(6.8*Math.Sqrt(settings.size/6))) : 0;
+            bool number=kind=="aeHandPointSlider" && last==0;
+            if(edit>0 || number)
+            {
+                double stem=p.bar/r;
+                strokes[0].y=strokes[0].y*(1-edit)-stem;
+                strokes[0].b=strokes[0].b*(1-edit)+stem;
+                double gather=(1-.62*edit)*(number?1-.19*pressure:1);
+                for(int i=1;i<count;i++)
+                {
+                    strokes[i].x*=gather;
+                    strokes[i].a*=gather;
+                    strokes[i].y=strokes[i].b=0;
+                }
+            }
             strokes[0].w+=.18*fillSample*taken;
             Transform original=tr;
             int left=width,top=height,right=0,bottom=0,used=0;
@@ -352,6 +369,13 @@ namespace Hypr
                 brush.outer=w*unit+.5;
                 brush.opacity=Math.Min(1,2*w*unit);
                 brush.inner=brush.outer-Math.Min(settings.edge,.44*w)*unit;
+                if(i==count && edit>0)
+                {
+                    brush.sample=accent;
+                    brush.stem=p.bar+w;
+                    brush.dye=Smooth(edit);
+                    brush.inner=brush.outer-Math.Min(settings.edge,(.44-.14*edit)*w)*unit;
+                }
                 tr=original;
                 if(m.angle!=0)tr.Rotate(m.angle);
                 double x=m.x*r,y=m.y*r,a=m.a*r;
@@ -430,7 +454,7 @@ namespace Hypr
             public Tile tile;
             public Segment line;
             public Rgb color,sample;
-            public double dye,pulse;
+            public double dye,pulse,stem;
             public double outer,inner,opacity,orbit,cos,sin,endX,endY;
             public bool arc;
             public void Cover(int start,int end,int row,int n,double unit,AdobeSample[] grid)
@@ -467,7 +491,7 @@ namespace Hypr
                         if(dye>0)
                         {
                             // Extend the colour ramp past the round tip instead of clipping it at the line ends.
-                            Rgb fill=color.Mix(sample,dye*Smooth(along+.03+1.19*pulse));
+                            Rgb fill=color.Mix(sample,dye*Smooth(stem>0 ? .34-y/stem : along+.03+1.19*pulse));
                             grid[i].Add(edge,ink,ref fill);
                         }
                         else grid[i].Add(edge,ink,ref color);

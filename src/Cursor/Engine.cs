@@ -174,10 +174,9 @@ namespace Hypr
             bool enabled=s.pickOn && s.aeOn && s.context;
             bool picking=enabled && state.kind=="aePick";
             bool click=picking && (f.taps&1)!=0;
-            if(click){pickPoint=f.p;m.pickAt=now;}
-            else if(!enabled || f.taps!=0)m.pickAt=-1e9;
+            if(click)pickPoint=f.p;
             int before=m.picked;
-            double age=now-m.pickAt;
+            double age=m.PickAge(now,click,picking && f.left,!enabled || f.taps!=0);
             if(picking || age<100 && state.kind=="dot")
             {
                 int rgb=sampler.Sample(pointer.Handle,age<100?pickPoint:f.p,now,click,hideFromCapture);
@@ -190,7 +189,7 @@ namespace Hypr
                 for(int i=0;i<m.b.count;i++)visible|=m.b.sources[i]=="aePick";
                 if(!enabled || !visible && (age>=440 || state.kind!="dot" || s.reduced))m.picked=-1;
             }
-            return before!=m.picked || age<440;
+            return before!=m.picked || age<440 && !(age==195 && f.left);
         }
         internal void Frame(Input f,Settings s,double now,double dt,double scale,IntPtr panel=default(IntPtr))
         {
@@ -236,6 +235,7 @@ namespace Hypr
             foreach (Ring w in rings)
             {
                 if (w==null || w.color==null) continue;
+                if(s.followRipple && w.penBorder==null) { w.point=f.p; w.scale=scale; }
                 Layer l=w.layer;
                 l.Capture(hideFromCapture);
                 l.Begin(w.scale,76);
@@ -402,10 +402,13 @@ namespace Hypr
                                     if (kind==null && info.flags==1 && info.cursor!=IntPtr.Zero && s.context)
                                         kind=CustomCursor(adobe,mouse.AdobeApp(root),info.cursor,s,ref f);
                                     if (kind==null) kind=ShellFallback(info,scene.pointer.IsShell(root));
+                                    if(s.context && s.aeOn && root==focus && mouse.SpaceDown && mouse.AdobeApp(root)=="ae")
+                                        history.PlaybackKey(now);
                                     if (history.HasTool || kind!=null && !arrow)
                                     {
                                         bool active=s.context && s.aeOn && !(root==focus && (arrow || f.left) && mouse.Selecting);
-                                        kind=history.ResolveTool(kind,arrow && active,target,f.p,now,active && f.left && focus==root);
+                                        bool centering=active && root==focus && (kind=="aeCamera" || kind=="aeOrbit") && mouse.Centering;
+                                        kind=history.ResolveTool(kind,arrow && active,target,f.p,now,active && f.left && focus==root,centering);
                                     }
                                     f.cancelTyping=history.ChangedFocus(focus);
                                     bool typing=!f.cancelTyping && scene.IsTyping(s,now);

@@ -20,7 +20,7 @@ effectGroups.forEach((button,i)=>{
     $('panels').scrollTop=0;
   };
 });
-for(const input of $('effectsPanel').querySelectorAll('input:not(#ripple),#forbidden')){
+for(const input of $('effectsPanel').querySelectorAll('input,#forbidden')){
   const row=input.closest('.toggle');
   function preview(){
     if($('bench').hidden||input.closest('[hidden]'))return;
@@ -148,6 +148,22 @@ function browserAccent(c,kind,elapsed,r,edge){
   const size=r*(.94-.29*ramp(stretch/1.82))*life;
   tabStroke(size);
 }
+function previewLeftRing(c,t,diameter){
+  // Match the two segments of the CSS pulse on the preview's adjustable clock.
+  const first=t<.65,elapsed=first?t/.65:(t-.65)/.35;
+  const curve=(u,a,b)=>3*u*(1-u)*((1-u)*a+u*b)+u*u*u;
+  let lo=0,hi=1;
+  for(let i=0;i<16;i++){
+    const u=(lo+hi)*.5;
+    if(curve(u,.12,.25)<elapsed)lo=u;else hi=u;
+  }
+  const k=curve((lo+hi)*.5,.6,1);
+  const sx=first?.24+.79*k:1.03+.29*k;
+  c.scale(sx,first?.18+.85*k:sx);
+  c.globalAlpha=first?.62-.42*k:.2*(1-k);
+  c.strokeStyle=accent;c.lineWidth=2;
+  c.beginPath();c.arc(0,0,diameter*.5-1,0,Math.PI*2);c.stroke();
+}
 function drawExperiment(c,now){
   const {input,start}=experiment,kind=input.id,enabled=input.checked&&!reduce.matches;
   const elapsed=reduce.matches?0:Math.max(0,now-start),ms=elapsed%2250;
@@ -155,8 +171,9 @@ function drawExperiment(c,now){
   const d=+radius.value,r=d/2,edge=+$('edge').value;
   const disk=$('diskOn').checked?+$('diskSize').value:0;
   const sliderRoom=kind==='sliderOn'?4.7*d+1.8*+$('gap').value:0;
-  const factor=clamp(Math.min((zoom.clientHeight-85)/Math.max(5*d,disk+2*d,sliderRoom),
-    (zoom.clientWidth-48)/Math.max(7*d,disk+4*d,sliderRoom)),.5,21);
+  const ring=input===ripple||input===followRipple?clamp(d*3.5,20,50):0;
+  const factor=clamp(Math.min((zoom.clientHeight-85)/Math.max(5*d,disk+2*d,sliderRoom,1.32*ring),
+    (zoom.clientWidth-48)/Math.max(7*d,disk+4*d,sliderRoom,1.32*ring+2.4*d)),.5,21);
   const unit=zoom.width/zoom.clientWidth,scale=factor*unit;
   const magnification='×'+String(Math.floor(factor*10)/10).replace('.',root.lang==='en'?'.':',');
   if($('factor').textContent!==magnification)$('factor').textContent=magnification;
@@ -169,7 +186,18 @@ function drawExperiment(c,now){
     if(disk)disc(c,0,0,disk*.5*(1-.12*press),diskColor,+$('backing').value/100);
   }
   const cap={diameter:d,length:0,bend:0};
-  if(['browserZoomOn','historyOn','forbidden','sliderOn'].includes(kind)){
+  if(ring){
+    const inward=ms>=1125,age=ms%1125-120;
+    const start=(inward?1:-1)*1.2*d;
+    const x=reduce.matches?0:start*(1-2*smooth(clamp((age-25)/405)));
+    c.save();c.translate(x,0);halo();drawDrop(c,cap,false,cursorTint(1));c.restore();
+    const t=age/(inward?rightMs:470);
+    if(ripple.checked&&t>=0&&t<1&&(!inward||morph.checked)){
+      c.translate(followRipple.checked?x:start,0);
+      if(inward)rightRing(c,t,d,accent);
+      else previewLeftRing(c,t,ring);
+    }
+  }else if(['browserZoomOn','historyOn','forbidden','sliderOn'].includes(kind)){
     if(enabled||kind==='forbidden')drawExtraReaction(c,kind,elapsed,r,edge,halo,cap);
     else {halo();drawDrop(c,cap,false,cursorTint())}
   }else if(kind==='browserVideoOn'){
@@ -196,7 +224,8 @@ function drawExperiment(c,now){
   }else if(kind==='pickOn'||kind==='penOn'){
     const tool=kind==='pickOn'?'aePick':'aePen';
     const press=toolPressure(ms-860);
-    const action=enabled?toolAction(tool,ms-860):null;
+    const age=kind==='pickOn'?Math.min(ms-860,195+Math.max(0,ms-1390)):ms-860;
+    const action=enabled?toolAction(tool,age):null;
     if(kind==='pickOn'){
       const u=ease(220,820)*(1-ease(1390,1910));
       const track=c.createLinearGradient(-2*d,0,d,0);

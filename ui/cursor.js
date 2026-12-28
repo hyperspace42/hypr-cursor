@@ -51,7 +51,8 @@ let shown='link',demoStart=0,previewDirty=true;
 let typingChoice=0,typed=0,typeTimer=0,typeStart=Infinity,typeEnd=0,resumeUntil=0,typingPreview='';
 const typing=[...$('typing').children];
 const reactions=[...$('reactions').querySelectorAll('[data-effect]')],effects=reactions.map(el=>el.dataset.effect);
-const reactionChecks=[...document.querySelectorAll('#reactions input,#reactionControls input,#timingPanel input[type=checkbox],#effectsPanel input:not(#ripple)')];
+const reactionChecks=[...document.querySelectorAll('#reactions input,#reactionControls input,#timingPanel input[type=checkbox],#effectsPanel input:not(#ripple,#followRipple)')];
+const ripple=$('ripple'),followRipple=$('followRipple'),waves=document.getElementsByClassName('wave');
 const clipboardActions=['copy','paste','cut'];
 const demos={copy:1600,paste:1600,cut:1600,longPress:2200,fastScroll:2000,pan:2550,sleep:6960};
 const loops=kind=>kind==='busy'||kind==='working';
@@ -85,6 +86,7 @@ const tools={
 const toolIndex={ae:0,pr:0},toolCards=$('toolCards').children;
 const zoomOut={ae:false,pr:false},directionButtons=[...$('zoomDirection').children];
 let app='',toolStart=0,clickAt=0,toolEnd=0,binding='';
+let holdingPick=false;
 let previousTool='',displayedTool='',transitionMs=0,entryStart=0;
 let pressAtSwitch=0,releaseStart=0;
 let pulseAt=-1e9,pulse=0,pulseSpeed=0,zoomResume=1;
@@ -97,8 +99,8 @@ function toolTime(a,b){
   if(reverse&&reverse.from===b)return reverse.travel+.2*(reverse.ms-reverse.travel);
   if(isZoomTool(b))return isZoomTool(a)?130:175;
   if(isZoomTool(a))return 175;
-  return relatedTool(a,b)&&!conflicting(adobeMarks[a],adobeMarks[b])
-    ?clamp(+duration.value*.43,190,405):clamp(+duration.value*.64,315,585);
+  if(relatedTool(a,b)&&!conflicting(adobeMarks[a],adobeMarks[b]))return clamp(+duration.value*.43,190,405);
+  return b.startsWith('ae')?clamp(+duration.value*.48,225,450):clamp(+duration.value*.64,315,585);
 }
 const relatedTool=(a,b)=>a&&a!==b&&adobeMarks[a].family===adobeMarks[b].family;
 let boundTools=new Set();
@@ -133,6 +135,7 @@ function cancelBinding(){
   showBinding('cancelled');
 }
 function selectTool(index,out=zoomOut[app],auto=false){
+  holdingPick=false;
   if(!auto||index!==6)pulseAt=-1e9;
   if(!auto&&demoTimer)play(false);
   if(index!==toolIndex[app]||zoomOut[app]!==out)cancelBinding();
@@ -169,13 +172,26 @@ function previewPress(){
   pressAtSwitch=previewPressure(now);releaseStart=now;
   clickAt=now;toolEnd=Math.max(toolEnd,clickAt+actionTime(toolKind()));wake();
 }
-function previewClick(){
+function previewClick(e){
   if(!app)return;
+  if(e?.detail && toolKind()==='aePick'&&$('pickOn').checked)return;
   if(toolIndex[app]===6){chooseTool(6);return}
   previewPress();
 }
 $('toolPlay').onclick=previewClick;
 zoom.addEventListener('click',previewClick);
+for(const target of [zoom,$('toolPlay')])target.addEventListener('pointerdown',e=>{
+  if(!app||!e.isPrimary||e.button!==0||toolKind()!=='aePick'||!$('pickOn').checked)return;
+  holdingPick=true;
+  previewPress();
+});
+function releasePick(){
+  if(!holdingPick)return;
+  holdingPick=false;
+  const now=previewClock();
+  clickAt=Math.max(clickAt,now-195);
+  toolEnd=clickAt+actionTime('aePick');wake();
+}
 function zoomPulse(now,kick=0){
   const [a,b,c,d]=springStep(Math.max(0,now-pulseAt)/1000,30,.8);
   const value=a*pulse+b*pulseSpeed;
@@ -626,7 +642,9 @@ function stepBody(b,step,wheel){
   const from=geometryKind(v),to=geometryKind(g);
   if(step&&b===cursorBody&&!v.reaction&&!v.typing&&v.tail>0&&(g.reaction||g.typing)){
     const length=Math.hypot(trail[2].x-point.x,trail[2].y-point.y);
-    u.tail=0;v.tail=clamp(v.tail-step[4]/rate/Math.min(.12,.055+.002*length));
+    const aeTool=b.nextEffect!=='aeHand'&&b.nextEffect?.startsWith('ae');
+    const retract=isZoomTool(b.nextEffect) ? .022 : aeTool ? .032 : Math.min(.12,.055+.002*length);
+    u.tail=0;v.tail=clamp(v.tail-step[4]/rate/retract);
     if(length*smooth(v.tail)>.15)return true;
     v.tail=0;
   }
@@ -1307,7 +1325,8 @@ function toolPreview(c,now){
   if($('diskOn').checked)disc(c,0,0,(1-.12*press)*+$('diskSize').value/2,diskColor,+$('backing').value/100);
   drawAdobe(c,toolKind(),+radius.value/2,accent,color,+$('edge').value,amount,.72,press,
     previousTool||toolKind(),!previousTool||reduce.matches?1:clamp((now-toolStart)/transitionMs),
-    !reduce.matches&&now-pulseAt<zoomCycle?{zoom:zoomStage(now-pulseAt,zoomResume),wheel:zoomPulse(now)}:toolAction(toolKind(),now-clickAt));
+    !reduce.matches&&now-pulseAt<zoomCycle?{zoom:zoomStage(now-pulseAt,zoomResume),wheel:zoomPulse(now)}:
+      toolAction(toolKind(),holdingPick?Math.min(now-clickAt,195):now-clickAt));
 }
 function draw(canvas,large,now){
   if(large)now=previewClock(now);
@@ -1560,6 +1579,9 @@ function locate(e){
   if(pan)steerPan();
   if(!effect&&(entered||dist>0))rest();
   pointer.style.transform='translate3d('+point.x+'px,'+point.y+'px,0)';
+  if(followRipple.checked&&!touch&&waves.length){
+    for(const wave of waves)positionWave(wave,e);
+  }
   if(pan){
     lastTarget=e.target;mode=identify(e.target);aim(cursorBody,mode);wake();
   }else if(waking||heldState!==held?.state||lastTarget!==e.target||root.classList.contains('live-pointer')!==showLocalPointer())evaluate(e.target);
@@ -1593,6 +1615,8 @@ document.addEventListener('wheel',e=>{
   wheelTimer=setTimeout(()=>{clearWheel();evaluate(document.elementFromPoint(point.x,point.y));rest()},350);
 },{passive:true});
 function leave(){
+  releasePick();
+  if(followRipple.checked)clearWaves();
   pull=null;stopExperiment();
   stopCard();
   endHold();cursorBody.ringAt=cursorBody.wakeAt=-1e9;
@@ -1647,10 +1671,21 @@ document.addEventListener('pointerdown',e=>{
   if(custom&&!reduce.matches){speed.press=32;speed.pop=0;springValues.recoil=speed.recoil=0;catchWheel()}
   if(touch)clickWave(e,false);
 });
-function clickWave(e,inward){
-  if(nativePointer||!custom||!$('ripple').checked||reduce.matches)return;
-  const wave=document.createElement(inward?'canvas':'span');wave.className=inward?'wave inward':'wave';
+function clearWaves(){
+  while(waves.length)waves[0].remove();
+}
+function syncRipples(){
+  followRipple.disabled=!ripple.checked;
+  if(!ripple.checked||!custom||nativePointer||reduce.matches)clearWaves();
+}
+ripple.oninput=syncRipples;
+function positionWave(wave,e){
   wave.style.left=e.clientX+'px';wave.style.top=e.clientY+'px';
+}
+function clickWave(e,inward){
+  if(nativePointer||!custom||!ripple.checked||reduce.matches)return;
+  const wave=document.createElement(inward?'canvas':'span');wave.className=inward?'wave inward':'wave';
+  positionWave(wave,e);
   if(inward){
     const start=performance.now(),diameter=cursorBody.value.diameter,ink=accent;
     canvasSize(wave,76,76);
@@ -1659,7 +1694,7 @@ function clickWave(e,inward){
     document.body.append(wave);
     requestAnimationFrame(function tick(now){
       const t=(now-start)/rightMs;
-      if(t>=1||!wave.isConnected||!custom||!$('ripple').checked||reduce.matches){wave.remove();return}
+      if(t>=1||!wave.isConnected){wave.remove();return}
       c.clearRect(-38,-38,76,76);
       rightRing(c,t,diameter,ink);
       requestAnimationFrame(tick);
@@ -1675,6 +1710,7 @@ document.addEventListener('pointerup',e=>{
   if(!e.isPrimary)return;
   if(e.button===1&&pan){endPan();return}
   if(e.button!==0)return;
+  releasePick();
   endHold();
   if(custom&&down&&!reduce.matches){
     const bounce=(+spring.value/100)**.55;
@@ -1700,7 +1736,7 @@ document.addEventListener('keydown',e=>{
 document.querySelector('aside').addEventListener('focusin',()=>{if(!over)evaluate()});
 function selectMode(on){
   if(!on){play(false);clearTyping();clearWheel();clearEffect();endHold();cursorBody.ringAt=-1e9}
-  custom=on;$('morph').setAttribute('aria-checked',on);
+  custom=on;syncRipples();$('morph').setAttribute('aria-checked',on);
   $('morph').querySelector('span').textContent=on?tr('Включён'):tr('Выключен');evaluate();
   rest();
 }
@@ -1775,6 +1811,7 @@ for(const palette of [originalPalette,accentPalette,diskPalette]){
   palette.querySelector('input').oninput=e=>tint(palette,e.target.value);
 }
 function settings(){
+  syncRipples();
   for(const input of document.querySelectorAll('#haloOptions input,#diskPalette input,#diskPalette button'))input.disabled=!$('diskOn').checked;
   for(const input of $('sleepTiming').querySelectorAll('input'))input.disabled=!sleepOn.checked;
   $('sleepHint').textContent=sleepOn.checked?tr('Через ')+sleepDelay.value+tr(' с'):tr('Выключен');
@@ -1890,7 +1927,8 @@ $('confirmReset').onclick=()=>{
   $('feel').value='elastic';
   $('adaptiveOn').checked=false;
   hotkeyMods=7;hotkeyKey=70;renderHotkey();
-  morph.checked=$('ripple').checked=$('diskOn').checked=$('aeOn').checked=$('prOn').checked=$('hotkeyOn').checked=true;
+  morph.checked=ripple.checked=$('diskOn').checked=$('aeOn').checked=$('prOn').checked=$('hotkeyOn').checked=true;
+  followRipple.checked=false;
   for(const input of reactionChecks)input.checked=true;
   outline='auto';
   tint(originalPalette,'#161616');tint(accentPalette,'#ff7166');tint(diskPalette,'#959595');
@@ -2044,7 +2082,7 @@ function measure(){
 }
 const observer=new ResizeObserver(measure);observer.observe(scene);observer.observe($('monitor'));
 window.addEventListener('resize',measure);
-reduce.addEventListener('change',()=>{evaluate();rest()});
+reduce.addEventListener('change',()=>{syncRipples();evaluate();rest()});
 document.fonts.ready.then(fit);
 tint(originalPalette,color);tint(accentPalette,accent);tint(diskPalette,diskColor);settings();measure();
 
@@ -2056,7 +2094,7 @@ if(host){
     const native=captureOptions.some(input=>input.checked&&!input.disabled);
     if(native===nativePointer)return;
     nativePointer=native;
-    if(native)document.querySelectorAll('.wave').forEach(wave=>wave.remove());
+    syncRipples();
     if(showLocalPointer())draw(pointer,false,performance.now());
     root.classList.toggle('live-pointer',showLocalPointer());
   }

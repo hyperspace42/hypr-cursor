@@ -109,12 +109,48 @@ namespace Hypr
         string aeTool;
         IntPtr aePanel;
         XY aePoint;
-        double aeSeen, leaving;
+        double aeSeen, leaving, numberUntil, numberEditUntil, cameraUntil, playbackUntil;
+        IntPtr numberPanel;
         internal bool HasTool { get { return aeTool!=null; } }
 
         internal static bool Pen(string kind) { return kind=="aePen" || kind=="aePenAdd"; }
-        internal string ResolveTool(string kind,bool arrow,IntPtr panel,XY p,double now,bool down=false)
+        internal void PlaybackKey(double now) { playbackUntil=now+95; }
+        internal string ResolveTool(string kind,bool arrow,IntPtr panel,XY p,double now,bool down=false,bool centering=false)
         {
+            // Space briefly reports Hand even when the user only starts or stops playback.
+            if(kind=="aeHand" && !down && now<playbackUntil)
+                return panel==aePanel && aeTool!=null ? aeTool : "dot";
+            // AE can keep the camera handle for one more frame after Ctrl+Alt is released.
+            if(centering)cameraUntil=now+65;
+            if(now<cameraUntil && (kind=="aeCamera" || kind=="aeOrbit"))
+            {
+                aeTool=null;
+                return "dot";
+            }
+            // AE uses the text tool handle for an editable number in the same control.
+            if(kind=="aeHandPointSlider")
+            {
+                numberPanel=panel;
+                numberEditUntil=now+180;
+            }
+            else if(numberPanel!=IntPtr.Zero && panel==numberPanel && now<numberEditUntil && kind=="aeTextEdit")
+            {
+                numberEditUntil=now+180;
+                kind="text";
+            }
+            else if(panel!=numberPanel || kind!="dot" && kind!="working" && kind!="aeResizeHorizontal" && kind!="text")
+                numberPanel=IntPtr.Zero;
+            if(aeTool=="aeHandPointSlider" && panel==aePanel &&
+                Math.Abs(p.x-aePoint.x)<=4 && Math.Abs(p.y-aePoint.y)<=4)
+            {
+                // A click briefly reports horizontal resize before the edit field opens.
+                if(down)numberUntil=now+90;
+                if(now<numberUntil && (kind=="aeResizeHorizontal" || kind=="dot" || kind=="working"))
+                    return aeTool;
+            }
+            else numberUntil=0;
+            if(picked && aeTool=="aePick" && panel==aePanel && down && (kind==null || kind=="dot"))
+                return aeTool;
             // AE substitutes a selection, move or empty pointer while a new tangent is being pulled.
             if (Pen(aeTool) && panel==aePanel && (kind=="dot" || kind=="move" || kind==null) &&
                 (down || penDrag && now-aeSeen<65))
@@ -132,14 +168,19 @@ namespace Hypr
             }
             else if (aeTool!=null)
             {
-                // A stationary arrow only expires after a confirmed picker click.
-                if (arrow && kind=="dot" && panel==aePanel && (!picked || now-aeSeen<110))
+                if (arrow && kind=="dot" && panel==aePanel)
                 {
-                    if (now-aeSeen<=40) aePoint=p;
+                    // Pan Behind reports spurious arrows at rest. Other tools must expire without another move.
+                    bool panBehind=aeTool=="aeSlip" || aeTool=="aeAnchor";
+                    if (panBehind && now-aeSeen<=40) aePoint=p;
                     double x=p.x-aePoint.x, y=p.y-aePoint.y;
-                    if (x*x+y*y<=64) leaving=double.PositiveInfinity;
-                    else if (double.IsInfinity(leaving)) leaving=now+120;
-                    if (now<leaving) return aeTool;
+                    if (panBehind)
+                    {
+                        if (x*x+y*y<=64) leaving=double.PositiveInfinity;
+                        else if (double.IsInfinity(leaving)) leaving=now+120;
+                        if (now<leaving) return aeTool;
+                    }
+                    else if(x*x+y*y<=64 && now-aeSeen<(picked?110:45))return aeTool;
                 }
                 aeTool=null;
             }
@@ -149,6 +190,8 @@ namespace Hypr
         internal void Clear()
         {
             visible=aeTool=null; graceEnd=0;
+            numberUntil=cameraUntil=playbackUntil=0;
+            numberPanel=IntPtr.Zero;
             penDrag=false;
             EndTyping();
         }
@@ -422,6 +465,8 @@ namespace Hypr
         internal readonly BrowserInput browser=new BrowserInput();
         internal bool PrimaryDown { get { return Down(swapped?2:1); } }
         internal bool Selecting { get { return Down(86) && !Down(17) && !Down(18) && !Down(91) && !Down(92); } }
+        internal bool Centering { get { return Down(17) && Down(18); } }
+        internal bool SpaceDown { get { return Down(32); } }
         internal static bool CanDragFiles(uint thread)
         {
             var gui=new ThreadInfo {size=72};

@@ -106,7 +106,7 @@ namespace Hypr
                     }
                     return true;")=="true","paint both directions of Windows transition previews");
                 Check(Js(w,@"const switches=document.querySelectorAll('input[role=switch]');
-                    return switches.length===30 && [...switches].every(el=>{
+                    return switches.length===31 && [...switches].every(el=>{
                         const knob=getComputedStyle(el,'::after');
                         return knob.position==='absolute' && 2*parseFloat(knob.top)+parseFloat(knob.height)===parseFloat(getComputedStyle(el).height);
                     })")=="true","centered switch knobs");
@@ -178,6 +178,16 @@ namespace Hypr
                         const cards=[...q('toolCards').children];
                         if(cards.length!==7 || !cards.every(b=>b.dataset.tool.startsWith(app)&&
                             b.querySelector('canvas').getContext('2d').getImageData(0,0,192,144).data.some(x=>x)))return false;
+                        if(app==='ae'&&!reduce.matches){
+                            cards[4].click();
+                            const options={isPrimary:true,button:0,pointerType:'mouse'};
+                            q('zoom').dispatchEvent(new PointerEvent('pointerdown',options));
+                            if(!holdingPick)return false;
+                            clickAt=previewClock()-2300;
+                            document.dispatchEvent(new PointerEvent('pointerup',options));
+                            const age=previewClock()-clickAt;
+                            if(holdingPick||age<195||age>225||toolAction('aePick',age).taken<.9)return false;
+                        }
                         cards[6].click();q('zoomDirection').lastElementChild.click();
                         const wheel=new WheelEvent('wheel',{deltaY:-120,cancelable:true});
                         if(q('zoom').dispatchEvent(wheel) || q('zoomDirection').firstElementChild.getAttribute('aria-pressed')!=='true')return false;
@@ -323,14 +333,17 @@ namespace Hypr
                     const disabled=q('customDisk').disabled && q('diskPalette').firstElementChild.disabled && q('diskSize').disabled;
                     q('diskOn').click();
                     return disabled && !q('customDisk').disabled && !q('diskSize').disabled;")=="true","halo color and size controls");
-                Js(w,@"for(const id of ['context','ripple'])document.getElementById(id).click();
+                Check(Js(w,@"const follow=$('followRipple');
+                    if(follow.checked||follow.disabled)return false;
+                    follow.click();$('ripple').click();return follow.checked&&follow.disabled;")=="true","follow clicks depends on ripples");
+                Js(w,@"$('context').click();
                     for(const id of ['custom','customDisk','customAccent']){
                       const p=document.getElementById(id);p.value='#ffc64d';
                       p.dispatchEvent(new Event('input',{bubbles:true}));p.dispatchEvent(new Event('change',{bubbles:true}));
                     }");
                 Js(w,"document.getElementById('diskOn').click()");
                 Wait(()=>app.settings.diskColor=="#ffc64d" && app.settings.accent=="#ffc64d","color controls");
-                Check(!app.settings.context && !app.settings.ripple && !app.settings.diskOn && app.settings.color=="#ffc64d","switches");
+                Check(!app.settings.context && !app.settings.ripple && app.settings.followRipple && !app.settings.diskOn && app.settings.color=="#ffc64d","switches");
                 Check(Js(w,@"return borderColor==='#000000'")=="true","auto outline for light colors");
                 Check(Js(w,@"const q=id=>document.getElementById(id);
                     q('adaptiveOn').click();const first=borderColor;
@@ -349,6 +362,7 @@ namespace Hypr
                 Check(Js(w,"return root.lang==='ru' && $('language').value==='ru'")=="true","reload language");
                 Check(Js(w,"return outline==='#2475ac' && borderColor===outline && !!document.querySelector('#outlineControls .chosen')")=="true","reload outline");
                 Check(Js(w,"return reactionChecks.length===18 && reactionChecks.every(x=>!x.checked)")=="true","reload reactions and effects");
+                Check(Js(w,@"return $('followRipple').checked&&$('followRipple').disabled")=="true","reload click ripple preference");
                 Check(Js(w,"return hotkeyMods===6 && hotkeyKey===75 && excluded[0]==='Example.exe'")=="true","reload shortcut and exclusions");
                 if(EyeSampler.Supported)
                     Check(Js(w,@"if(!$('hideVideo').checked||$('hideScreenshots').checked)return false;
@@ -365,6 +379,7 @@ namespace Hypr
                 Wait(()=>app.settings.enabled && app.settings.size==8,"reset");
                 app.Flush();
                 var reset=storage.Load();
+                Check(reset.ripple && !reset.followRipple,"restore stationary ripples by default");
                 Check(!EyeSampler.Supported || reset.hideScreenshots && reset.hideVideo,"reset keeps capture options");
                 Check(reset.outline=="auto" && Js(w,"return borderColor==='#ffffff'")=="true","reset outline");
                 CheckDefaults(reset);
@@ -665,6 +680,25 @@ namespace Hypr
             var renderer=new Renderer();
             var motion=new Motion();
             var s=new Settings { reduced=true,diskOn=false };
+            foreach(string tool in new[]{"aeHandPointSlider","aeResizeHorizontal"})
+            {
+                motion.Reset(0,0);
+                s.reduced=true;
+                motion.Tick(s,tool,0,0,true,0,0,0,0,.01);
+                s.reduced=false;
+                for(int ms=5;ms<=900;ms+=5)
+                {
+                    string target=ms<=400 || ms>480 && ms<=540 ? "text" : tool;
+                    motion.Tick(s,target,0,0,false,0,0,0,ms,.005);
+                    var p=motion.b.value;
+                    Check(p.reaction+p.bar/8>.65 && motion.b.fold==0,"continuous numeric edit "+ms);
+                    if(ms==100)Check(p.reaction>0 && p.bar>2,"grow the caret before the number rails disappear");
+                    if(ms==400)Check(p.reaction==0 && p.bar>7,"settle on the standard caret");
+                    if(ms==900)Check(p.reaction>.99 && p.bar<.2,"reverse numeric edit");
+                }
+            }
+            motion.Reset(0,0);
+            s.reduced=true;
             motion.Tick(s,"aeResizeHorizontal",0,0,false,0,0,0,1,.01);
             var b=motion.b;
             foreach(string kind in new[]{"aeScaleTRBL","prResizeVertical","prScaleTLBR","aeResizeHorizontal",
@@ -689,6 +723,14 @@ namespace Hypr
                 for(int ms=10;ms<=370;ms+=10)
                 {
                     motion.Tick(s,pair[1],0,0,false,0,0,0,ms,.01);
+                    if(ms==150 && pair[1]=="aePick")
+                    {
+                        var pixels=Raster(renderer,motion,s);
+                        bool stroke=false;
+                        for(int y=0;y<40;y++)for(int x=40;x<80;x++)
+                            if((x-40)*(x-40)+(40-y)*(40-y)>144 && pixels[(y*80+x)*4+3]>130)stroke=true;
+                        Check(stroke,"AE eyedropper visible by 150 ms");
+                    }
                     if(ms==160)Check(motion.b.mix>.35 && motion.b.mix<1,"tool visible mid-transition "+pair[1]);
                     if(ms==260)Check((motion.b.toolFrom==null)==Renderer.Related(pair[0],pair[1]),
                         "faster transition within a tool family "+pair[1]);
@@ -700,7 +742,7 @@ namespace Hypr
         static void OptionsTest(Preferences prefs)
         {
             var s=new Settings { feel="soft",dotDeform=166,otherDeform=-5,hotkeyMods=3,hotkeyKey=74,
-                excluded=new[]{"Example.exe"},hideScreenshots=true,hideVideo=true,adaptiveOn=true }.Validate();
+                excluded=new[]{"Example.exe"},hideScreenshots=true,hideVideo=true,followRipple=true,adaptiveOn=true }.Validate();
             Check(s.dotDeform==150 && s.otherDeform==0 && SystemPolicy.Matches(s.excluded,"example.EXE") &&
                 !SystemPolicy.Matches(s.excluded,"other.exe"),"deformation and app exclusions");
             Check(SystemPolicy.Rate(240,false,false)==240 && SystemPolicy.Rate(240,true,false)==90 &&
@@ -718,10 +760,11 @@ namespace Hypr
                 "portable style contains no system settings");
             Check(!data.Contains("forbiddenOn") && !data.Contains("fastScrollOn") && !data.Contains("\"profile\"") &&
                 !data.Contains("textChoice"),"retired preset options");
-            File.WriteAllText(path,data.Replace("\"cutOn\":","\"textChoice\":2,\"profile\":1,\"forbiddenOn\":false,\"fastScrollOn\":false,\"cutOn\":"));
+            File.WriteAllText(path,data.Replace("\"followRipple\":true,","").Replace("\"cutOn\":","\"textChoice\":2,\"profile\":1,\"forbiddenOn\":false,\"fastScrollOn\":false,\"cutOn\":"));
             library.Import(path);
             library=new Presets(prefs);
             Check(library.items.Count==2 && library.items[0].name=="Test (2)" &&
+                !(bool)library.items[0].style["followRipple"] && (bool)library.items[1].style["followRipple"] &&
                 (string)library.items[0].style["feel"]=="soft" && !library.items[0].style.ContainsKey("profile") &&
                 !library.items[0].style.ContainsKey("textChoice"),"preset round trip");
             library.items[0].style["enabled"]=false;
@@ -736,6 +779,21 @@ namespace Hypr
         [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr window,out uint flags);
         static void SceneTest()
         {
+            foreach(int tap in new[]{1,2})
+            foreach(bool follow in new[]{false,true})
+            using(var scene=new Scene())
+            {
+                var s=new Settings {followRipple=follow};
+                var start=new XY(-27000,-27000);
+                var f=new Input {kind="dot",p=start,taps=tap};
+                scene.Frame(f,s,0,.01,1);
+                var ring=GetWindow(scene.pointer.Handle,2);
+                f.taps=0; f.p.x+=240;
+                scene.Frame(f,s,60,.06,2);
+                Check(Layer.Covers(ring,f.p)==follow && Layer.Covers(ring,start)!=follow,"click wave position "+tap+" "+follow);
+                scene.Frame(f,s,800,.01,2);
+                Check(!IsWindowVisible(ring),"following does not extend a wave");
+            }
             Check(InputWindow.ScreenshotChord(k=>k==44) &&
                 InputWindow.ScreenshotChord(k=>k==91 || k==16 || k==83) &&
                 InputWindow.ScreenshotChord(k=>k==92 || k==16 || k==83) &&

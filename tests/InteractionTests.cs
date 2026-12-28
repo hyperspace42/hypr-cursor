@@ -214,6 +214,39 @@ namespace Hypr
             IntPtr panel=(IntPtr)1;
             var p=new XY(100,50);
             Func<string,double,string> read=(k,t)=>history.ResolveTool(k,k=="dot",panel,p,t);
+            history.PlaybackKey(10);
+            Check(read("aeHand",10)=="dot" && read("aeHand",71)=="dot" && read("aeHand",110)=="aeHand",
+                "Space playback ignores the transient hand and its release");
+            read("aePen",120);
+            history.PlaybackKey(130);
+            Check(read("aeHand",140)=="aePen" && history.ResolveTool("aeHand",false,panel,p,150,true)=="aeHand",
+                "Space preserves the previous tool until the user actually pans");
+            Check(read("prHand",160)=="prHand","Space filter is limited to AE");
+            history.Clear();
+            Check(history.ResolveTool("aeCamera",false,panel,p,10,false,true)=="dot" &&
+                history.ResolveTool("aeOrbit",false,panel,p,140,true,true)=="dot" &&
+                read("aeCamera",156)=="dot" && read("aeCamera",250)=="aeCamera" &&
+                read("aeOrbit",252)=="aeOrbit","suppress temporary Ctrl+Alt cameras only");
+            history.Clear();
+            read("aeHandPointSlider",300);
+            Check(history.ResolveTool("aeResizeHorizontal",false,panel,p,315,true)=="aeHandPointSlider" &&
+                read("dot",337)=="aeHandPointSlider" && read("aeTextEdit",354)=="text" &&
+                read("aeTextEdit",390)=="text","numeric click reaches caret directly");
+            Check(history.ResolveTool("aeTextEdit",false,(IntPtr)2,p,391)=="aeTextEdit","keep separate text creation tool");
+            read("aeHandPointSlider",401);
+            p.x+=10;
+            Check(history.ResolveTool("aeResizeHorizontal",false,panel,p,414,true)=="aeResizeHorizontal",
+                "moving a numeric value still shows horizontal movement");
+            foreach(var k in new[]{"aeHandPointSlider","aeResizeHorizontal","aePen","aeHand"})
+            {
+                read(k,520);
+                p.y+=20;
+                Check(read("dot",535)=="dot" && read("dot",900)=="dot","leave a row and stop "+k);
+                read(k,1000);
+                p.y+=2;
+                Check(read("dot",1016)==k && read("dot",1046)=="dot","expire a small move at rest "+k);
+            }
+            history.Clear();
             Check(read("aeSlip",0)=="aeSlip","AE slip on first frame");
             p.x+=15;
             Check(read("dot",15)=="aeSlip" && read("dot",5297)=="aeSlip","AE stationary arrow");
@@ -234,6 +267,21 @@ namespace Hypr
             read("aePick",7600);
             history.Accept(new Input{kind="aePick",p=p,taps=1},false,panel,panel,7610);
             Check(read("dot",7630)=="aePick" && read("dot",7760)=="dot","return from a stationary pick");
+            read("aePick",7770);
+            history.Accept(new Input{kind="aePick",p=p,taps=1,left=true},false,panel,panel,7771);
+            Check(history.ResolveTool("dot",true,panel,p,7990,true)=="aePick" &&
+                history.ResolveTool(null,false,panel,p,9000,true)=="aePick" &&
+                read("dot",9010)=="dot","keep sampling until the picker is released");
+            var pick=new Motion();
+            Check(pick.PickAge(0,true,true,false)==0 && pick.PickAge(120,false,true,false)==120 &&
+                pick.PickAge(800,false,true,false)==195 && pick.PickAge(2200,false,false,false)==195 &&
+                pick.PickAge(2445,false,false,false)==440,"hold filled picker and drain on release");
+            Check(pick.PickAge(2500,true,false,false)==0 && pick.PickAge(2675,false,false,false)==175 &&
+                pick.PickAge(2680,false,false,true)>440,"short picker tap and cancellation");
+            read("aePen",7800);
+            p.x+=3;
+            Check(read("dot",7810)=="aePen" && read("dot",7844)=="aePen" && read("dot",7845)=="dot",
+                "filter brief AE arrow gaps without holding a moving pointer for another 120 ms");
             foreach(string pen in new[]{"aePen","aePenAdd"})
             {
                 read(pen,8000);
