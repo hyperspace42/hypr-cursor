@@ -81,10 +81,6 @@ function pose(shape,m,i,t,press){
       sweep=mix(sweep,grip.sweep,press)*reach(.16,.78,.06);
       w=mix(m.w,grip.w,press)*u(.06,.43);
       mid+=.09*(1-u(0,.76));
-    }else if(f==='zoom'){
-      // The complete rim follows the same track in both directions.
-      orbit=mix(.22,orbit,reach(0,.84,.026))+(badge==='no'?-.1:.21*m.zoom)*press;
-      mid=-pi/2;
     }else if(f==='orbit'||f==='rotate'||f==='camera'){
       orbit=rim(orbit);mid=bearing(m);sweep*=q;
     }else if(f==='clock'||f==='no'){
@@ -124,8 +120,9 @@ function pose(shape,m,i,t,press){
     }else if(f==='pen'){
       w+=.075*press;
     }else if(f==='zoom'){
-      trace(reach(.06,.68)+.12*press,.5);
-      w+=shape.marks[0].zoom>0?.11*pulse+.12*press:-.045*pulse;
+      const spread=reach(0,.8,.055);
+      trace(spread+.15*press,.5);
+      w=mix(1,m.w,spread)+(m.zoom>0?.12*press:0);
     }else{
       // The centre absorbs pressure without losing its hit point.
       if(f==='dot'||f==='link'||f==='pause')w+=.06*pulse+.08*press;
@@ -289,11 +286,10 @@ function bridge(from,travel,ms,pose){
   }
   return {from,travel,ms,steps,tracks};
 }
-function closeRing(ease,bump,press){
-  const k=ease(0,222),reach=ease(1,184);
-  const radius=mix(2.18-.26*press,2.79+.21*press,reach)+.083*bump(63,142,265);
-  const core=1+(.34+.12*press)*ease(39,257)+.067*bump(123,212,345);
-  const sweep=mix(.24+.325*press,pi/2,k),w=mix(.43-.03*press,.54,k);
+function absorbGrip(ease,bump,press){
+  const radius=mix(2.18-.26*press,.55,ease(0,187));
+  const core=1+(.34+.12*press)*ease(39,222)+.045*bump(123,203,345);
+  const sweep=(.24+.325*press)*(1-ease(34,182)),w=(.43-.03*press)*(1-ease(66,184));
   return [[0,0,0,0,core],[0,0,radius,0,w,sweep],[0,0,radius,pi,w,sweep]];
 }
 function roundCorner(ease,bump,press){
@@ -320,7 +316,7 @@ module.exports=function animate(shape,style,kind){
   if(first)shape.corner=(shape.x<0?1:2)*(shape.y<0?-1:1);
   for(const [i,m] of shape.marks.entries()){
     const badge=i>=shape.split;
-    m.channel=badge?'badge/'+shape.corner+(first.orbit?'/arc/':'/line/')+(i-shape.split):
+    m.channel=m.zoom?'zoom/core':badge?'badge/'+shape.corner+(first.orbit?'/arc/':'/line/')+(i-shape.split):
       (skeleton[shape.family]||shape.family)+'/'+i;
     const last=pose(shape,m,i,1,0),down=pose(shape,m,i,1,1);
     // Pressure can change radius and length, never the heading or the modifier position.
@@ -332,7 +328,6 @@ module.exports=function animate(shape,style,kind){
       throw Error('Slip bars must stay centred on press');
     const values=[];
     for(let n=0;n<=keys;n++)values.push(...pose(shape,m,i,n/keys,0));
-    if(m.zoom&&values.some((v,k)=>k%6===5&&v!==pi))throw Error('Zoom rim must stay closed');
     values.push(...down.map((v,k)=>v-last[k]));
     if(!values.every(Number.isFinite))throw Error('Nonfinite pose in '+shape.family);
     if(m.core?values.slice(0,4).some(Boolean)||values[4]!==1:values[4]!==0)
@@ -343,7 +338,7 @@ module.exports=function animate(shape,style,kind){
   if(style!=='fist'&&!shape.marks.some(m=>m.track.slice(m.orbit?-6:-5).some(Boolean)))
     throw Error('Missing press response for '+shape.family);
   shape.family=skeleton[shape.family]||shape.family;
-  if(kind==='aeZoomIn'||kind==='prZoomIn')shape.bridge=bridge(kind.slice(0,2)+'Hand',257,345,closeRing);
+  if(kind==='aeZoomIn'||kind==='prZoomIn')shape.bridge=bridge(kind.slice(0,2)+'Hand',222,345,absorbGrip);
   if(kind==='prSlide')shape.bridge=bridge('prSlip',306,540,roundCorner);
   return shape;
 };

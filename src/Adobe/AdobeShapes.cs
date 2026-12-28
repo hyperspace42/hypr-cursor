@@ -155,7 +155,7 @@ namespace Hypr
                 double frame=path.steps*(.5+Math.Sin(Math.Asin(2*mix-1)/3));
                 int n=Math.Min((int)frame,path.steps-1);
                 double contact=path.from=="prSlip"?pressure:Lerp(Math.Max(pressure,Clamp(p.grip)),pressure,mix);
-                strokes[0].tint=Lerp(strokes[0].tint,opposing?0:.38*contact,amount);
+                if(path.from=="prSlip")strokes[0].tint=Lerp(strokes[0].tint,opposing?0:.38*contact,amount);
                 if(amount>=1)count=1;
                 else for(int k=1;k<count;k++)strokes[k].w*=1-amount;
                 for(int k=0;k<path.tracks.Length;k++)
@@ -175,10 +175,13 @@ namespace Hypr
                         else if(d==4)m.w=v;
                         else m.sweep=v;
                     }
-                    if(k==0)strokes[0].w=Lerp(strokes[0].w,m.w,amount);
+                    if(k==0)
+                    {
+                        if(path.from!="prSlip")m.w+=.12*wheel*mix;
+                        strokes[0].w=Lerp(strokes[0].w,m.w,amount);
+                    }
                     else if(m.w>0)
                     {
-                        if(m.arc && path.from!="prSlip")m.a+=.21*wheel*mix;
                         m.w*=amount;
                         strokes[count++]=m;
                     }
@@ -278,7 +281,8 @@ namespace Hypr
                     double phase=t*Clamp((group-.35)/.65);
                     if(mark.core)
                     {
-                        strokes[0].Add(mark,phase,contact,shares[i],angle,settings.spring,pressTint,last>0,
+                        double force=mark.zoom!=0 ? contact+.7*Clamp(motion.springValues.pressure) : contact;
+                        strokes[0].Add(mark,phase,force,shares[i],angle,settings.spring,pressTint,last>0,
                             group*offsets[i]-shares[i]*drift);
                         strokes[0].w+=.16*t*shares[i]*(1-group);
                         continue;
@@ -315,10 +319,8 @@ namespace Hypr
                         int index=badge?d.split+k-shape.split:k;
                         if(index>=d.marks.Length || d.marks[index].channel!=mark.channel)continue;
                         Mark part=d.marks[index];
-                        double press=contact;
-                        if(part.zoom!=0)press+=.7*Clamp(motion.springValues.pressure);
                         double weight=shares[j]/total;
-                        stroke.Add(part,phase,press,weight,badge?0:angle,settings.spring,pressTint,false,
+                        stroke.Add(part,phase,contact,weight,badge?0:angle,settings.spring,pressTint,false,
                             offsets[j]-weight*shift);
                     }
                     if(number>0 && shape.family=="resize" && !badge)

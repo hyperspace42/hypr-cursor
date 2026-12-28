@@ -42,7 +42,7 @@ function bridgeStrokes(parts,t,press,wheel,tip,lines){
     // Invert the smoothstep used for the weights, including after an interrupted switch.
     const mix=clamp(target/weight),frame=path.steps*(.5+Math.sin(Math.asin(2*mix-1)/3));
     const n=Math.min(Math.floor(frame),path.steps-1);
-    tip.ink=lerp(tip.ink,opposing?0:.38*press,amount);
+    if(path.from==='prSlip')tip.ink=lerp(tip.ink,opposing?0:.38*press,amount);
     if(amount>=1)lines.clear();
     else for(const line of lines.values())if(line!==tip)line.values[4]*=1-amount;
     path.tracks.forEach((row,k)=>{
@@ -51,9 +51,11 @@ function bridgeStrokes(parts,t,press,wheel,tip,lines){
         const a=n*size*2+d,b=a+size*2;
         values.push(lerp(row[a]+press*row[a+size],row[b]+press*row[b+size],frame-n));
       }
-      if(!k)tip.values[4]=lerp(tip.values[4],values[4],amount);
+      if(!k){
+        if(path.from!=='prSlip')values[4]+=.12*wheel*mix;
+        tip.values[4]=lerp(tip.values[4],values[4],amount);
+      }
       else if(values[4]>0){
-        if(size===6&&path.from!=='prSlip')values[2]+=.21*wheel*mix;
         values[4]*=amount;
         lines.set(k,{values,ink:1,turn:0});
       }

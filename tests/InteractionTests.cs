@@ -249,6 +249,8 @@ namespace Hypr
             Check(read("working",375)==number && read("aeTextEdit",386)==number &&
                 read("dot",405)==number && read(number,415)==number,"uninterrupted number hover");
             Check(read("aeTextEdit",600)=="aeTextEdit","hover alone cannot arm a numeric editor");
+            read(number,610);
+            Check(read("aeResizeHorizontal",620)=="aeResizeHorizontal","immediate resize without a numeric press");
             read(number,700);
             Check(history.ResolveTool("aeResizeHorizontal",false,panel,p,715,true)==number &&
                 history.ResolveTool("aeResizeHorizontal",false,panel,p,1620,true)==number &&
@@ -394,7 +396,7 @@ namespace Hypr
                 run(21);
                 Check(b.value.reaction==1 && b.toolFrom==null,"timeline zoom ready from "+origin);
                 run(20);
-                Check(model.kind=="prZoomIn" && b.value.reaction==1,"hold the ring between slow wheel steps");
+                Check(model.kind=="prZoomIn" && b.value.reaction==1,"hold zoom between slow wheel steps");
                 f.zoom="prZoomIn";f.wheel=-120;run(6);
                 Check(b.value.reaction==1 && model.motion.springValues.pressure>.3,"repeat zoom pulses in place");
                 f.zoom="prZoomOut";f.wheel=120;run(27);
@@ -450,7 +452,7 @@ namespace Hypr
                 {
                     run(1);
                     Check(Math.Abs(m.b.value.reaction-(1-i/32.0))<.001 && m.ringAt<0,
-                        "reverse the zoom track without a detached arc "+zoom);
+                        "reverse the zoom track without a separate wave "+zoom);
                 }
                 run(180);
             }

@@ -110,7 +110,7 @@ Press **1–7** to preview common tools. **All cursors** opens the catalog of 48
 The click position stays fixed when you switch tools. Related tools share strokes, so switching from Razor to an unavailable Razor adds only the prohibition mark. If you switch again mid-transition, the next animation starts from the current shape.
 
 - Selection, direct selection, and ordinary movement use a plain dot. Rotation handles share a design across corners. Trim start, trim end, copy, and unavailable actions have distinct indicators.
-- When you switch from Hand to Zoom In, the side arcs join to form a ring. In Premiere Pro, the bars move around opposite corners when switching between Slip and Slide.
+- Zoom In enlarges the accent dot. Zoom Out stretches it into a short horizontal capsule. When you switch from Hand to Zoom In, the side arcs fold into the dot. In Premiere Pro, the bars move around opposite corners when switching between Slip and Slide.
 - Ordinary input fields use the same gradient caret as Windows. Horizontal and vertical type tools have matching shapes rotated by 90 degrees. Their text-frame variants have four corner dots. Typing uses the same delays as in Windows.
 - Scrolling after typing, reversing the wheel, or moving immediately after zooming starts the next transition from the visible shape.
 
@@ -129,9 +129,9 @@ In **Effects → General & Ae**, enable the reactions for the tools you use. Bot
 - **Pen** stays visible while you drag a tangent in the same panel. When you add an anchor point, a round marker appears at the click position and fades away.
 - **Eyedropper** samples the on-screen RGB value of a single pixel and keeps it only in memory. Hold the left mouse button to keep the pipette filled. The fill recedes when you release it. HDR, linear color, and averaged sampling can produce different values in After Effects. Windows excludes the cursor layer from screen capture during sampling, so the eyedropper may be missing from recordings. If exclusion is unavailable, including on Windows 10 before version 2004, the tool retains its normal color.
 
-Use **Alt+wheel** on the timeline for the zoom ring. In an unnamed timeline, hypr Cursor looks for the search box beside the timecode. If that box is hidden, hover over a layer bar with Pan Behind (Y) so the app can recognize the panel. Other panels keep their usual scroll animation.
+Use **Alt+wheel** on the timeline to see the zoom animation. In an unnamed timeline, hypr Cursor looks for the search box beside the timecode. If that box is hidden, hover over a layer bar with Pan Behind (Y) so the app can recognize the panel. Other panels keep their usual scroll animation.
 
-Both zoom directions are recognized. A ring grows from the dot and starts shrinking back 320 ms after the last wheel step. To help detect wheel zoom in an unnamed Composition panel, move the Zoom tool over it. hypr Cursor remembers a separate panel until you switch windows. If several panels share a window, the wheel may still show scrolling.
+The cursor starts returning to its previous shape 320 ms after the last wheel step. To help detect wheel zoom in an unnamed Composition panel, move the Zoom tool over it. hypr Cursor remembers a separate panel until you switch windows. If several panels share a window, the wheel may still show scrolling.
 
 On panel dividers, the cursor shape helps identify the resize direction. If After Effects briefly returns to the Windows arrow at the same spot, the tool stays visible. As you move away, the app holds the last tool for up to 120 ms. Switching panels, recognizing another tool, or pressing **V** to select ends that hold. For 400 ms after **Ctrl+Z**, After Effects transitions run 20% faster.
 

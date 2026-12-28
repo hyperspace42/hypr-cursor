@@ -147,7 +147,7 @@ namespace Hypr
                 {
                     if(down) { numberPressed=true; return aeTool; }
                     if(numberPressed) { numberPanel=panel; aeSeen=now; }
-                    else if(kind!=aeTool && dx==0 && dy==0 && now-aeSeen<120)return aeTool;
+                    else if(!Motion.NumberTool(kind) && dx==0 && dy==0 && now-aeSeen<120)return aeTool;
                 }
                 if(numberPressed || kind!="aeHandPointSlider")numberBorderUntil=now+300;
                 numberPressed=false;

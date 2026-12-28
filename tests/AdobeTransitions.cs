@@ -11,6 +11,12 @@ namespace Hypr
                 Math.Abs(ToolSeconds("prHandPointSlider","prResizeHorizontal",560)-.2408)>.0001)
                 throw new InvalidOperationException("Adobe tool timing");
             var renderer=new Renderer{p=new Pose()};
+            foreach(string zoom in new[]{"aeZoomIn","aeZoomOut","prZoomIn","prZoomOut"})
+            {
+                var marks=drawings[zoom].marks;
+                if(marks.Length!=1 || !marks[0].core || marks[0].orbit!=0 || marks[0].dark)
+                    throw new InvalidOperationException("Keep zoom on the accent core "+zoom);
+            }
             foreach(string tool in new[]{"aeZoomIn","prZoomIn","prSlide"})
             {
                 var target=drawings[tool];
@@ -27,7 +33,8 @@ namespace Hypr
                     int count=renderer.BridgeStrokes(1,1,1,press,0);
                     var a=renderer.strokes[corner?2:1];
                     var b=renderer.strokes[corner?5:2];
-                    if(count!=(corner?7:3) || !a.arc || !b.arc || a.sweep<.7 || a.sweep>1.2 ||
+                    bool sweep=corner ? a.sweep>=.7 && a.sweep<=1.2 : a.sweep>0 && a.sweep<.57 && a.a<1.6;
+                    if(count!=(corner?7:3) || !a.arc || !b.arc || !sweep ||
                         Math.Abs(a.x+b.x)+Math.Abs(a.y+b.y)+Math.Abs(a.w-b.w)>.001 || renderer.strokes[0].w<1)
                         throw new InvalidOperationException("Broken transition to "+tool);
                 }

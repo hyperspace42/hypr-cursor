@@ -78,9 +78,8 @@ module.exports=function strokes([kind,,,names,style,variant]){
     case 'zoomIn':case 'zoomOut':{
       family='zoom';
       const zoom=style==='zoomIn'?1:-1;
-      arc(zoom===1?2.79:2.24,0,pi,.54);
+      if(zoom===1)center(1.34,false);else line(-.82,0,.82,0,.7,false,true);
       marks[0].zoom=zoom;
-      if(zoom===1)center(1.34);else line(-.54,0,.54,0,.58,true,true);
       break;
     }
     case 'horizontal':case 'vertical':case 'diagonal':case 'reverse':{
@@ -193,7 +192,7 @@ module.exports=function strokes([kind,,,names,style,variant]){
     if(badge==='move'||badge==='tick')y-=.53;
     if(style==='left')x=-x;
   }
-  if(family==='zoom'){x=4.22;y=-3.69}
+  if(family==='zoom'){x=2.52;y=-2.52}
   if(family==='anchor')x+=.38;
   if(badge==='no'&&family!=='zoom')x+=family==='slip'?.88:.35;
   switch(badge){
