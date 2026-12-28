@@ -171,7 +171,8 @@ namespace Hypr
                 {
                     bool middle=(f.taps&4)!=0;
                     effect=middle?"middle":f.shortcut;
-                    effectEnd=now+(middle?Math.Max(410,s.duration*.85+70):Math.Max(1120,s.duration+480));
+                    bool caret=f.kind=="text" && (effect=="copy" || effect=="paste");
+                    effectEnd=now+(middle?Math.Max(410,s.duration*.85+70):caret?390:Math.Max(1120,s.duration+480));
                     if (effect!=null && motion.b.effect==effect) motion.Replay();
                     if (middle) { origin=f.p; tracking=true; autoScroll=false; }
                     editEnd=0;
@@ -252,11 +253,11 @@ namespace Hypr
             if (sleepAllowed && now-rest>=1000*s.sleepDelay) kind="sleep";
 
             if (scroll!="scrollX" && scroll!="scrollY") burst=0;
-            if (!s.fastScrollOn || s.reduced || pan || f.panCursor || f.middle)
+            if (s.reduced || pan || f.panCursor || f.middle)
                 burst=motion.rush=rushSpeed=0;
             else if (burst>1.12 || motion.rush>0)
             {
-                double fade=Math.Max(0,1-(now-lastWheel)/255);
+                double fade=Math.Min(1,Math.Max(0,(255-(now-lastWheel))/195));
                 double k=Math.Min(1,Math.Max(0,(burst-1.12)/1.36));
                 double target=k*k*(3-2*k)*fade*fade*(3-2*fade);
                 new Motion.Spring(dt,24,1).Step(ref motion.rush,ref rushSpeed,target);

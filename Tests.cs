@@ -68,7 +68,7 @@ namespace Hypr
                 Check(!Engine.InsideStudio(w.Handle,w.Handle,new XY(client.X+100,client.Y-12)),"native title bar");
                 Check(Js(w,"return document.querySelector('#size').valueAsNumber")=="13","restore saved settings");
                 Check(Js(w,@"const switches=document.querySelectorAll('input[role=switch]');
-                    return switches.length===30 && [...switches].every(el=>{
+                    return switches.length===29 && [...switches].every(el=>{
                         const knob=getComputedStyle(el,'::after');
                         return knob.position==='absolute' && knob.top==='3px' && knob.bottom===knob.top;
                     })")=="true","centered switch knobs");
@@ -117,11 +117,12 @@ namespace Hypr
                         cards[6].click();q('zoomDirection').lastElementChild.click();
                         const wheel=new WheelEvent('wheel',{deltaY:-120,cancelable:true});
                         if(q('zoom').dispatchEvent(wheel) || q('zoomDirection').firstElementChild.getAttribute('aria-pressed')!=='true')return false;
-                        for(const delay of [240,295,340,480,640]){
+                        if(zoomStage(300)!==1||zoomStage(400)!==.5)return false;
+                        for(const delay of [240,295,340,430,480,640,780]){
                             const before=zoomStage(delay),after=zoomStage(0,before);
                             if(after!==before||zoomStage(160,before)!==1)return false;
                         }
-                        for(let i=0;i<=160;i+=5)if(zoomStage(210+i)!==zoomStage(730-i))return false;
+                        for(let i=0;i<=160;i+=5)if(zoomStage(320+i)!==zoomStage(840-i))return false;
                         q(app+'On').click();
                     }
                     q('bindAdobe').click();return true;")=="true","Adobe tools and hover previews");
@@ -148,6 +149,10 @@ namespace Hypr
                     q('idleOn').click();q('wakeOn').click();
                     return buttons.length===5 && buttons.every(b=>{
                         const toggle=q(b.dataset.reaction+'On');
+                        if(b.dataset.reaction==='fastScroll'){
+                            b.click();
+                            return !toggle && q('state').textContent===labels.fastScroll;
+                        }
                         if(!toggle.checked)return false;
                         toggle.click();b.click();
                         const cycle=b.dataset.reaction==='sleep'&&!reduce.matches;
@@ -215,7 +220,7 @@ namespace Hypr
                 Check(!app.settings.enabled,"disabled hotkey");
                 Check(s.typingStartDelay==300 && !s.sleepOn && s.sleepDelay==23,"independent timings");
                 Check(!s.longPressOn && !s.busyOn && !s.workingOn &&
-                    !s.fastScrollOn && !s.wakeOn && !s.idleOn,"save reaction switches");
+                    !s.wakeOn && !s.idleOn,"save reaction switches");
                 Check(!s.releaseOn && !s.pickOn && !s.penOn && !s.historyOn && !s.cutOn && !s.sliderOn &&
                     !s.browserZoomOn,"save effect switches");
                 Check(!s.browserOpenOn && !s.browserCloseOn && !s.browserSwitchOn &&
@@ -260,7 +265,7 @@ namespace Hypr
                 Ready(w);
                 Check(Js(w,"return document.querySelector('#size').valueAsNumber")=="9","reload UI");
                 Check(Js(w,"return outline==='#2475ac' && borderColor===outline && !!document.querySelector('#outlineControls .chosen')")=="true","reload outline");
-                Check(Js(w,"return reactionChecks.filter(x=>!x.checked).length")=="19","reload reactions and effects");
+                Check(Js(w,"return reactionChecks.length===18 && reactionChecks.every(x=>!x.checked)")=="true","reload reactions and effects");
                 Check(Js(w,"return hotkeyMods===6 && hotkeyKey===75 && excluded[0]==='Example.exe'")=="true","reload shortcut and exclusions");
                 Check(Js(w,"return document.getElementById('typingStartDelay').valueAsNumber===300 && sleepDelay.disabled && sleepDelay.valueAsNumber===23")=="true","reload timings");
                 Check(Js(w,"return !document.getElementById('hotkeyOn').checked")=="true","reload hotkey preference");
@@ -273,7 +278,7 @@ namespace Hypr
                 Check(reset.typingThreshold==3 && reset.typingDelay==900,"reset typing settings");
                 Check(reset.typingStartDelay==0 && reset.sleepOn && reset.sleepDelay==5,"reset timings");
                 Check(reset.longPressOn && reset.busyOn && reset.workingOn &&
-                    reset.fastScrollOn && reset.wakeOn && reset.idleOn,"reset reactions");
+                    reset.wakeOn && reset.idleOn,"reset reactions");
                 Check(reset.releaseOn && reset.pickOn && reset.penOn,"reset effects");
                 Check(reset.browserOpenOn && reset.browserCloseOn && reset.browserSwitchOn &&
                     reset.browserLoadOn && reset.browserVideoOn,"reset browser reactions");
@@ -379,6 +384,8 @@ namespace Hypr
                 using(var list=new Panel { Width=300,Height=250,Parent=host })
                 using(var field=new TextBox { Parent=host })
                 {
+                    // A child created before its parent is parked under a WinForms helper window.
+                    Check(host.Handle!=IntPtr.Zero,"create hidden panel host first");
                     foreach(string id in new[]{"aeTextEdit","prTextEdit","aeHorizontalText","prVerticalTextBox"})
                     {
                         sample.kind=id;
@@ -395,6 +402,18 @@ namespace Hypr
                         "recognize AE zoom panel only");
                     list.Text="Composition: Test";
                     Check(input.Composition(list.Handle,host.Handle),"explicit composition");
+                    list.Text="Таймлайн: Test";
+                    Check(input.Timeline(list.Handle,host.Handle) && !input.Timeline(pane.Handle,host.Handle),"Premiere timeline only");
+                    Check(input.Timeline(pane.Handle,host.Handle,true) && !input.Timeline(pane.Handle,host.Handle),
+                        "Premiere selection hint lasts one frame");
+                    Check(!input.RememberTimeline("prHand",pane.Handle,host.Handle) &&
+                        input.RememberTimeline("prRazor",pane.Handle,host.Handle) && input.Timeline(pane.Handle,host.Handle),
+                        "learn timeline for the ordinary selection dot");
+                    pane.Text="Export";
+                    Check(!input.Timeline(pane.Handle,host.Handle,true),"export overrides a reused timeline panel");
+                    host.Text="Экспорт";
+                    Check(!input.Timeline(list.Handle,host.Handle) && !input.Timeline(host.Handle,host.Handle,true),
+                        "never apply timeline direction to an export window");
                 }
                 Pointers.Info info;
                 for (int frame=0;frame<120;frame++)
@@ -402,11 +421,11 @@ namespace Hypr
                 safe.Cover(false);
             }
         }
-        static unsafe byte[] Raster(Renderer renderer,Motion motion,Settings s)
+        static unsafe byte[] Raster(Renderer renderer,Motion motion,Settings s,double now=100)
         {
             const int w=80;
             var pixels=new byte[w*w*4];
-            fixed(byte* ptr=pixels)renderer.Draw((IntPtr)ptr,w,w,w*4,2,motion,s,100);
+            fixed(byte* ptr=pixels)renderer.Draw((IntPtr)ptr,w,w,w*4,2,motion,s,now);
             return pixels;
         }
 
@@ -468,6 +487,20 @@ namespace Hypr
             s.outline="#00ff00";Raster(renderer,motion,s);
             Check(renderer.Border==s.outline,"pick preserves manual outline");
             s.size=8;s.color="#000000";s.accent="#ff0000";
+            motion.Reset(0,0);
+            motion.Tick(s,"scrollY",0,0,false,0,0,1,1,.004);
+            s.reduced=false;motion.rush=1;
+            Check(Raster(renderer,motion,s,40).SequenceEqual(Raster(renderer,motion,s,310)),"steady scroll pulsed");
+            s.reduced=true;
+            motion.Reset(0,0);
+            motion.actions.ban=1;
+            var sign=Raster(renderer,motion,s);
+            // A black fill cannot contribute to pixels shared only by the red band and green rim.
+            for(int i=0;i<80*80;i++)
+            {
+                double x=i%80-39.5,y=i/80-39.5;
+                if(x*x+y*y>=144)Check(Math.Abs(sign[i*4+1]+sign[i*4+2]-sign[i*4+3])<=1,"dark no-drop seam");
+            }
             foreach(string app in new[]{"ae","pr"})
             foreach(string tool in new[]{"TextEdit","VerticalText","HorizontalText","VerticalTextBox"})
             {
@@ -536,8 +569,8 @@ namespace Hypr
             string data=library.Export("Test");
             Check(!data.Contains("hotkey") && !data.Contains("excluded") && !data.Contains("hideCapture") &&
                 !data.Contains("bindings"),"portable style contains no system settings");
-            Check(!data.Contains("forbiddenOn"),"no no-drop switch in new presets");
-            File.WriteAllText(path,data.Replace("\"cutOn\":","\"forbiddenOn\":false,\"cutOn\":"));
+            Check(!data.Contains("forbiddenOn") && !data.Contains("fastScrollOn"),"standard reactions in new presets");
+            File.WriteAllText(path,data.Replace("\"cutOn\":","\"forbiddenOn\":false,\"fastScrollOn\":false,\"cutOn\":"));
             library.Import(path);
             library=new Presets(prefs);
             Check(library.items.Count==2 && library.items[0].name=="Test (2)" &&
@@ -794,11 +827,12 @@ namespace Hypr
                     Check(migrated.typingThreshold==3 && migrated.typingDelay==900,"legacy typing settings");
                     File.WriteAllText(prefs.file,prefs.json.Serialize(new {linkChoice=3,hoverSize=125}));
                     Check(prefs.Load().hoverSize==125,"keep custom scale");
-                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {hoverSize=160,selectionOn=false,wakeOn=false,duration=730,typingIn=230,typingOut=510,typingDelay=1250}));
+                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {hoverSize=160,selectionOn=false,fastScrollOn=false,wakeOn=false,duration=730,typingIn=230,typingOut=510,typingDelay=1250}));
                     var upgraded=prefs.Load();
                     Check(upgraded.typingStartDelay==0 && upgraded.typingDelay==1250 && upgraded.duration==730 &&
                         upgraded.sleepOn && upgraded.sleepDelay==5,"keep saved pause without treating morph speeds as delays");
-                    Check(upgraded.hoverSize==160 && !upgraded.wakeOn && !prefs.json.Serialize(upgraded).Contains("selectionOn"),
+                    Check(upgraded.hoverSize==160 && !upgraded.wakeOn && !prefs.json.Serialize(upgraded).Contains("selectionOn") &&
+                        !prefs.json.Serialize(upgraded).Contains("fastScrollOn"),
                         "preserve scale and reaction preferences after upgrade");
                     prefs.Save(new Settings {hoverSize=160});
                     Check(prefs.Load().hoverSize==160,"keep scale set after upgrade");

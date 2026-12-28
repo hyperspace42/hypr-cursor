@@ -274,6 +274,7 @@ namespace Hypr
             public double axis, xx, xy, yy, scrollX, scrollY;
             public double duplicate, lift, bead, dye, neck;
             public bool dots;
+            public double clip;
             public double nx, ny, boundX, boundY, rhythm, glue, retire;
             public Contour trail;
         }
@@ -285,7 +286,7 @@ namespace Hypr
             double grip = Clamp(p.grip);
             double r = Math.Max(1, diameter * .5), stem = Math.Max(0, p.bar);
             double extent = stem / (6.8 * Math.Sqrt(settings.size / 6));
-            double serif = caret != 0 ? Smooth(extent - (ink.dots ? 1.15 * p.typing : 0)) : 0;
+            double serif = caret != 0 ? Smooth(extent - (ink.dots ? 1.15 * p.typing : .63 * ink.clip)) : 0;
             double bend = caret == 2 ? serif : 0;
             double reach = (1.48 + .2 * bend) * r * serif, rise = .46 * r * bend;
             double arcRadius = rise > 0 ? (reach * reach + rise * rise) / (2 * rise) : 0;
@@ -298,19 +299,21 @@ namespace Hypr
             double travel = Norm(ink.scrollX, ink.scrollY), depth = Clamp(travel);
             bool scrolling = travel > .001;
             double ux = scrolling ? ink.scrollX / travel : 0, uy = scrolling ? ink.scrollY / travel : 0;
-            double rush = scrolling && settings.fastScrollOn && !settings.reduced ? motion.rush : 0;
-            double crest = (now%460)/460*1.6-.3;
+            double rush = scrolling && !settings.reduced ? motion.rush : 0;
             double wheel = scrolling ? 12.4 * Math.Pow(r / 3, .55) * settings.scrollSize * .01 * travel * (.86 + .34*rush) : 0;
             bool pair = scrolling && xSpan > .001 && cross == 0;
-            bool writing = scrolling && stem > 0;
-            double bar = writing ? stem + wheel * .5 : ink.dots ? stem + p.typing * 6.8 * Math.Sqrt(settings.size / 6) : stem;
+            bool writing = scrolling && (stem>0 || ink.clip>0);
+            double bar = stem + ink.clip*(r+p.gap*.5) +
+                (writing ? wheel*.5 : ink.dots ? p.typing*6.8*Math.Sqrt(settings.size/6) : 0);
+            double capInset=caret==0 ? 0 : r*(.24-.08*bend)*(1-Smooth(ink.clip/.68));
+            double capJoin=r*(.22*serif+.53*bend)+(ink.clip>0?ink.glue:0);
             double sideSign=p.wheelSide==0 ? 1 : p.wheelSide;
             double turnCos=1,turnSin=0;
             double turn=p.wheelTurn;
             if(writing || pair)turn+=Math.Atan2(uy*p.scrollX-ux*p.scrollY,ux*p.scrollX+uy*p.scrollY);
             if (writing)
             {
-                double bearing=turn*travel/(travel+extent);
+                double bearing=turn*travel/(travel+extent+ink.clip);
                 turnCos=Math.Cos(bearing);turnSin=Math.Sin(bearing);
                 ux=0;uy=sideSign;
             }
@@ -321,13 +324,17 @@ namespace Hypr
                 ux = sideSign * Math.Cos(angle); uy = sideSign * Math.Sin(angle);
             }
             double gather = scrolling && !writing && !pair ? Smooth(p.tail) * (1 - depth) : 0;
-            double direction = 1 - 2*Clamp(p.reverse);
-            double bias = direction * .055;
+            double dyePeak = 1 - Clamp(p.reverse);
+            double direction = 2*dyePeak - 1;
+            // Narrow the moving gradient when both sides of its peak are visible.
+            double alignment = direction*direction;
+            double dyeFocus = 1 + .36*(1-alignment*alignment);
+            double bias = direction * .048;
             double front = wheel * (.5 + bias) + (pair ? xSpan : 0);
             double back = wheel * (.5 - bias) + (pair ? xSpan : 0);
             double split = pair ? xSpan * (1 - Smooth(progress)) : 0;
             double neck = pair ? r * Math.Sin(Pi * Clamp(split / (1.45 * r))) : 0;
-            double inkRadius = r * (1 + .19 * depth);
+            double inkRadius = r * (1 + .26 * depth);
             double spanWheel=Math.Max(front,back);
             double ex = Math.Max(Math.Max(r + xSpan, inkRadius + Math.Abs(ux) * spanWheel), Math.Max(serif * r * 2.7, ink.boundX)) + 1;
             double ey = Math.Max(Math.Max(r + xSpan + bar, inkRadius + Math.Abs(uy) * spanWheel), ink.boundY) + 1;
@@ -388,16 +395,17 @@ namespace Hypr
                                 tint = Smooth(.5 + (d - incoming) / r) * ink.dye;
                                 d = Join(d, incoming, ink.neck);
                             }
-                            if (serif > 0)
+                            if (serif > 0 || ink.clip>0)
                             {
                                 double delta = ay - bar + .35 * r * bend, h = arcRadius - delta;
                                 double line = rise == 0 ? Norm(Math.Max(0, ax - reach), delta)
                                     : ax * (arcRadius - rise) > h * reach ? Norm(ax - reach, delta - rise)
                                     : Math.Abs(Norm(x, h) - arcRadius);
-                                d = Join(d, line + r * (.24 - .08 * bend), r * (.22 * serif + .53 * bend));
-                                tint = bend * Smooth((ay / r - 1.36) * .59 + Smooth(ax / reach) * .26);
+                                d = Join(d+(ink.clip>0?ink.retire:0),line+capInset,capJoin);
+                                if (bend>0) tint = bend * Smooth((ay / r - 1.36) * .59 + Smooth(ax / reach) * .26);
                             }
                             if (caret == 0 && bar > 0) tint = Clamp(bar / r) * Smooth(.34 - y / (bar + r));
+                            if (ink.clip>0) tint=Lerp(tint,Smooth(.5-y/r*.63),ink.rhythm);
                             if (ink.dots)
                             {
                                 d += ink.retire;
@@ -415,8 +423,10 @@ namespace Hypr
                             {
                                 double along = x * ux + y * uy, side = x * uy - y * ux;
                                 double station = Math.Abs(along) < split ? (along < 0 ? -split : split) : Clamp(along, -back, front);
-                                double f = .5 + direction * ((station + back) / (front + back)-.5);
-                                double thickness = r * depth * ((.16+.03*rush)*Smooth((f-.18)/.78)+.042*Smooth(1-f/.4));
+                                double position = (station + back) / (front + back);
+                                double f = .5 + direction * (position-.5);
+                                double pigment = 1 - Math.Abs(position-dyePeak)*dyeFocus;
+                                double thickness = r * depth * ((.23+.03*rush)*Smooth((f-.18)/.78)+.042*Smooth(1-f/.4));
                                 if (writing) d -= thickness;
                                 else
                                 {
@@ -425,8 +435,7 @@ namespace Hypr
                                     d = pair ? stroke : Lerp(d, stroke, wheelMix);
                                 }
                                 if (pair && ink.duplicate != 0) tint = ink.duplicate * Smooth(.5 + along * sideSign / r * .63);
-                                double dye = Smooth(f * 1.32 - .12);
-                                if (rush>0) dye += (1-dye)*.52*rush*Smooth(1-Math.Abs(f-crest)/.34);
+                                double dye = Smooth(pigment * 1.32 - .12);
                                 tint = Lerp(tint, dye, wheelTint);
                             }
                             // Join the real trailing curve at the hotspot. Extruding the whole wheel
@@ -554,6 +563,17 @@ namespace Hypr
                 ink.dye=spread;
                 tr.Translate(0,ink.lift*.5*(1-work));
                 Paint(2*r*(1-.07*spread*(1-work)));
+            }
+            else if (body.clipboard)
+            {
+                double turn=Clamp(p.angle*2/Pi);
+                ink.clip=t;
+                ink.glue=.45*r*Math.Sin(Pi*t);
+                ink.retire=1.42*r*Smooth((t-.18)/.67);
+                ink.rhythm=Smooth(t/.73);
+                tr.Rotate(p.angle);
+                tr.Translate(0,-.38*(r+p.gap*.5)*Clamp(t-turn));
+                Paint(2*r);
             }
             else if (kind == "copy")
             {

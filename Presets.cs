@@ -18,7 +18,7 @@ namespace Hypr
             "profile textChoice typingChoice typingThreshold typingStartDelay typingDelay sleepDelay color accent diskColor outline "+
             "feel dotDeform otherDeform adaptiveOn context diskOn ripple releaseOn pickOn penOn browserOpenOn browserCloseOn "+
             "browserSwitchOn browserLoadOn browserVideoOn browserZoomOn historyOn cutOn sliderOn longPressOn "+
-            "busyOn workingOn fastScrollOn sleepOn wakeOn idleOn").Split(' ');
+            "busyOn workingOn sleepOn wakeOn idleOn").Split(' ');
         readonly JavaScriptSerializer json;
         readonly string file;
         internal readonly List<Item> items;
@@ -46,8 +46,12 @@ namespace Hypr
         }
         void Validate(Item item)
         {
-            // Earlier 2.2 presets could turn off the Windows no-drop cursor.
-            if(item!=null && item.style!=null)item.style.Remove("forbiddenOn");
+            // These reactions became standard after the first 2.2 presets.
+            if(item!=null && item.style!=null)
+            {
+                item.style.Remove("forbiddenOn");
+                item.style.Remove("fastScrollOn");
+            }
             if(item==null || item.format!=Format || item.style==null || item.style.Count!=Fields.Length)
                 throw new InvalidDataException("Нужен пресет hypr Cursor 2.2");
             foreach(var field in Fields)

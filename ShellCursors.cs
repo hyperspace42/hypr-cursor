@@ -50,9 +50,9 @@ namespace Hypr
         Effect effect;
         internal bool MissingPointer { get; private set; }
 
-        static IntPtr OleCursor(int id,int size)
+        static IntPtr DragCursor(int id,int size)
         {
-            IntPtr module=GetModuleHandle("ole32.dll");
+            IntPtr module=GetModuleHandle(id>=1000?"shell32.dll":"ole32.dll");
             return module==IntPtr.Zero ? IntPtr.Zero : LoadImage(module,(IntPtr)id,2,size,size,0);
         }
 
@@ -61,14 +61,14 @@ namespace Hypr
             this.fingerprint=fingerprint;
             // OLE 1 is forbidden. 2..4 and 5..7 are move, copy and link in two colour depths.
             foreach (int size in new[]{0,GetSystemMetrics(13)})
-            for (int id=1;id<=7;id++)
+            foreach (int id in new[]{1,2,3,4,5,6,7,1003,1004})
             {
-                IntPtr cursor=OleCursor(id,size);
+                IntPtr cursor=DragCursor(id,size);
                 if (cursor==IntPtr.Zero) continue;
                 try
                 {
                     string hash=AdobeCatalog.Capture(cursor);
-                    if (hash.Length!=0) effects[hash]=OleEffect(id);
+                    if (hash.Length!=0) effects[hash]=id>=1000?Effect.Copy:OleEffect(id);
                 }
                 finally { DestroyCursor(cursor); }
             }
@@ -91,7 +91,7 @@ namespace Hypr
                     return effect=OleEffect(info.id);
                 if (String.Equals(library,"shell32.dll",StringComparison.OrdinalIgnoreCase))
                 {
-                    if (info.id==1003 || info.id==1004) return effect=Effect.File;
+                    if (info.id==1003 || info.id==1004) return effect=Effect.Copy;
                     if (info.id==1005) return effect=Effect.Transparent;
                 }
             }
@@ -251,10 +251,15 @@ namespace Hypr
                 if (!missing) { dragging=false; return true; }
                 MissingPointer=true;kind="dot";return true;
             }
-            // Premiere uses either an OLE copy cursor or its own plus when importing a clip.
-            if (premiere && s.context && s.prOn && !missing && kind==null && (glyph==Effect.Copy || glyph==Effect.Other))
+            // Share the clip-add artwork with Windows copy drags, independently of Adobe settings.
+            if (glyph==Effect.Copy && !missing && s.context)
             {
-                if(glyph==Effect.Copy)kind="prCursorID-5";
+                kind="prCursorID-5";
+                dragging=true;
+                return true;
+            }
+            if (premiere && s.context && s.prOn && !missing && kind==null && glyph==Effect.Other)
+            {
                 dragging=false;
                 return true;
             }
@@ -333,27 +338,25 @@ namespace Hypr
                 Owner("HwndWrapper[Other.exe;;example]","OneCommander") || Owner("CabinetWClass","AfterFX"))
                 throw new InvalidOperationException("File manager context");
             foreach (int side in new[]{0,48})
-            for (int id=1;id<=7;id++)
+            foreach(int id in new[]{1,2,3,4,5,6,7,1003,1004})
             {
-                info.cursor=OleCursor(id,side);
+                info.cursor=DragCursor(id,side);
+                if (id>=1000 && info.cursor==IntPtr.Zero) continue;
                 if (info.cursor==IntPtr.Zero) throw new InvalidOperationException("OLE cursor unavailable: "+id);
                 try
                 {
-                    shell.Reset(); kind=null;
-                    if (shell.Allow(options,info,IntPtr.Zero,IntPtr.Zero,true,ref kind)!=(id==1) || (id==1 && kind!="forbidden"))
-                        throw new InvalidOperationException("OLE from non-file source");
-                    shell.source=1; shell.held=true;
-                    kind=null;
-                    if (shell.Allow(options,info,IntPtr.Zero,IntPtr.Zero,true,ref kind)!=(id==1) || shell.MissingPointer)
-                        throw new InvalidOperationException("Keep native OLE cursor "+id);
+                    bool plus=id==3 || id==6 || id==1003 || id==1004;
                     foreach (bool enabled in new[]{false,true})
+                    foreach (bool premiere in new[]{false,true})
+                    foreach (int source in new[]{0,1})
                     {
-                        options.prOn=enabled;
+                        shell.Reset(); shell.source=source; shell.held=true;
+                        options.context=enabled; options.prOn=premiere;
                         kind=null;
-                        bool plus=enabled && (id==3 || id==6);
-                        if(shell.Allow(options,info,IntPtr.Zero,IntPtr.Zero,true,ref kind,0,true)!=(plus || id==1) ||
-                            (plus && kind!="prCursorID-5") || (id==1 && kind!="forbidden"))
-                            throw new InvalidOperationException("Premiere OLE copy "+id+" at "+side);
+                        string expected=!enabled ? null : plus ? "prCursorID-5" : id==1 ? "forbidden" : null;
+                        if(shell.Allow(options,info,IntPtr.Zero,IntPtr.Zero,true,ref kind,0,premiere)!=(expected!=null) ||
+                            kind!=expected || shell.MissingPointer)
+                            throw new InvalidOperationException("Windows drag cursor "+id+" at "+side);
                     }
                 }
                 finally { DestroyCursor(info.cursor); }

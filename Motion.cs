@@ -98,7 +98,7 @@ namespace Hypr
             effect=nextEffect; toolProgress=0; replay=false;
         }
         public double started, fold, foldPeak;
-        public bool replay;
+        public bool replay, clipboard;
     }
 
     internal sealed class Motion
@@ -113,7 +113,7 @@ namespace Hypr
         internal readonly BrowserMotion web=new BrowserMotion();
         internal readonly ActionMotion actions=new ActionMotion();
         internal double ringAt=-1e9, ringSize, ringPower, ringSweep;
-        internal const double ZoomHold=210,ZoomRise=160;
+        internal const double ZoomHold=320,ZoomRise=160;
         internal static bool Zoom(string kind)
         {
             return kind=="prZoomIn" || kind=="prZoomOut" || kind=="aeZoomIn" || kind=="aeZoomOut";
@@ -342,13 +342,14 @@ namespace Hypr
         void OrientWheel()
         {
             Pose p=b.value;
-            if((p.bar<=0 && p.axis<=0 && b.effect!="copy") || (p.scrollX==0 && p.scrollY==0))
+            bool clip=b.clipboard && p.reaction>0;
+            if((p.bar<=0 && p.axis<=0 && b.effect!="copy" && !clip) || (p.scrollX==0 && p.scrollY==0))
             {
                 p.wheelSide=p.wheelTurn=0;
                 return;
             }
             // Keep the same end of the stroke through a perpendicular crossing.
-            double delta=Math.Atan2(p.scrollY,p.scrollX)-(p.bar>0?Math.PI/2:p.angle);
+            double delta=Math.Atan2(p.scrollY,p.scrollX)-(clip?Math.PI/2+p.angle:p.bar>0?Math.PI/2:p.angle);
             p.wheelTurn=p.wheelSide==0 && Math.Abs(delta)<=Math.PI/2 ? delta : NearAxis(delta,p.wheelTurn);
             p.wheelSide=Math.Cos(delta-p.wheelTurn)<0?-1:1;
         }
@@ -391,7 +392,20 @@ namespace Hypr
                 bool closing = from != "" && (from != to || switched);
                 step = new Spring(dt, closing ? (b.effect=="pan" || b.effect=="middle" ? 26 : 17) : 46, .71);
             }
-            bool sourcePair = from == "pair" || (from == "reaction" && b.effect == "copy");
+            // The two ends of the caret become the two clipboard beads, even on a quick C → V.
+            bool clip = b.nextEffect=="copy" || b.nextEffect=="paste";
+            if (soft || p.reaction<=0) b.clipboard=false;
+            if (!soft && clip && from=="text" && p.typing==0 && p.scrollX==0 && p.scrollY==0) b.clipboard=true;
+            bool lettering=b.clipboard && (clip || to=="text" || to=="wheel");
+            if (b.clipboard && to=="wheel") g.angle=p.angle;
+            if (lettering && clip)
+            {
+                if (b.replay && b.effect==b.nextEffect && p.reaction>.8) u.reaction=-6;
+                if (b.effect!=b.nextEffect || b.replay) b.started=now;
+                b.effect=b.nextEffect; b.replay=false;
+                g.angle=b.effect=="copy" ? Math.PI/2 : 0;
+            }
+            bool sourcePair = from == "pair" || (from == "reaction" && (b.effect == "copy" || b.clipboard));
             bool targetPair = to == "pair" || (to == "reaction" && b.nextEffect == "copy");
             bool sweep = (sourcePair || (from == "text" && p.typing == 0)) && to == "wheel" ||
                 from == "wheel" && (targetPair || (to == "text" && p.axis == 0));
@@ -410,13 +424,14 @@ namespace Hypr
                 if (to == "reaction" && b.effect != "copy") { b.effect = "copy"; b.started = now; }
                 if (p.axis == 0) p.angle = g.angle;
             }
-            if (!soft && from != "" && to != "" && !sweep && !writing && (from != to || switched) &&
+            if (!soft && from != "" && to != "" && !sweep && !writing && !lettering && (from != to || switched) &&
                 Fold(s.size,zooming?new Spring(dt,60,.8):step,Zoom(b.effect)?dt*210/ZoomRise:toolDt))
                 return true;
 
             b.fold = 0;
             if (soft || Geometry(p) == "")
             {
+                b.clipboard=false;
                 b.toolFrom = null; b.toolProgress = 1; b.count=0;
                 b.text = s.textChoice; b.typing = s.typingChoice;
                 if (b.effect != b.nextEffect || b.replay) b.started = now;
@@ -427,7 +442,8 @@ namespace Hypr
             }
             double rate = 6800 / s.duration;
             bool typing = g.typing>0 || p.typing>0 && (writing || to=="");
-            Spring pen = !soft && typing ? new Spring(dt,5100/s.duration,.86) : step;
+            Spring pen = lettering ? new Spring(dt,Clamp(11000/s.duration,15,24),.83) :
+                !soft && typing ? new Spring(dt,5100/s.duration,.86) : step;
             if(from!="wheel" || g.tail==0)wheelCatch=false;
             Spring settle = !soft && from == "wheel" && g.tail != 0 ?
                 new Spring(dt, wheelCatch?29:Clamp(rate * 1.35, 13, 21) + 8*gain, wheelCatch?.85:.84) : wheel;
@@ -443,9 +459,8 @@ namespace Hypr
             if(!soft && to=="wheel" && !sweep && p.bar==0 && p.axis==0)
                 scroll=new Spring(dt,Clamp(rate*1.48,13,23),1-.31*Math.Sqrt(b.elasticity));
             // Reverse the dye and the taper in place, keeping a continuous wheel stroke.
-            if(!soft && from=="wheel" && to=="wheel" &&
-               ((p.scrollX==0 && g.scrollX==0 && p.scrollY*g.scrollY<-.02) ||
-                (p.scrollY==0 && g.scrollY==0 && p.scrollX*g.scrollX<-.02)))
+            if(!soft && from=="wheel" && to=="wheel" && (g.scrollX==0 || g.scrollY==0) &&
+                p.scrollX*g.scrollX+p.scrollY*g.scrollY<-.02)
             {
                 p.scrollX=-p.scrollX;p.scrollY=-p.scrollY;
                 u.scrollX=-u.scrollX;u.scrollY=-u.scrollY;
@@ -670,6 +685,21 @@ namespace Hypr
             if (model.b.value.typing>.35 || model.b.value.bar<4 || model.b.fold!=0)
                 throw new InvalidOperationException("Interrupted typing bridge");
             s.duration=560;
+            foreach(string operation in new[]{"copy","paste"})
+            {
+                run("text",120,0);
+                run(operation,8,0);
+                if (!model.b.clipboard || model.b.value.bar<=0 || model.b.value.reaction<=0 || model.b.fold!=0)
+                    throw new InvalidOperationException("Caret folded on "+operation);
+                run(operation=="copy"?"paste":"copy",24,0);
+                if (model.b.fold!=0 || model.b.value.reaction<.95) throw new InvalidOperationException("Clipboard retarget");
+                run("text",8,0);
+                if (model.b.value.bar<=0 || model.b.value.reaction<=0) throw new InvalidOperationException("Clipboard return");
+                run(operation,30,0);
+                run("scrollY",8,0);
+                if (model.b.value.scrollY<=0 || model.b.value.reaction<=0 || model.b.fold!=0)
+                    throw new InvalidOperationException("Scroll after "+operation);
+            }
             run("middle",18,0); run("pan",54,0);
             if (model.b.effect!="pan" || model.b.value.reaction<.99)
                 throw new InvalidOperationException("Autoscroll marker missing");

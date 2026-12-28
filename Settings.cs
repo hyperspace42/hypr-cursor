@@ -24,7 +24,7 @@ namespace Hypr
         public bool releaseOn=true, pickOn=true, penOn=true;
         public bool browserOpenOn=true, browserCloseOn=true, browserSwitchOn=true, browserLoadOn=true, browserVideoOn=true;
         public bool longPressOn=true, busyOn=true, workingOn=true;
-        public bool fastScrollOn=true, sleepOn=true, wakeOn=true, idleOn=true;
+        public bool sleepOn=true, wakeOn=true, idleOn=true;
         public Dictionary<string,string> bindings=new Dictionary<string,string>();
         public string color="#161616", accent="#ff7166", diskColor="#959595", outline="auto";
         [ScriptIgnore] public bool reduced;
@@ -107,6 +107,7 @@ namespace Hypr
             if (data==null) throw new InvalidDataException("Пустые настройки");
             bool legacy=data.Remove("linkChoice");
             data.Remove("selectionOn"); // Retired in 1.0.9. Preserve every other saved preference.
+            data.Remove("fastScrollOn");
             var settings=json.ConvertToType<Settings>(data);
             if (settings.bindings!=null)
             {

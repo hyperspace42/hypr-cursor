@@ -71,7 +71,7 @@ namespace Hypr
         internal string kind, shortcut, zoom;
         internal WebAction web;
         internal EditGesture gesture;
-        internal bool browser;
+        internal bool browser, prSelect;
         internal int taps, wheel;
         internal bool left, middle, horizontal, escape, activity, editing, panCursor, cancelTyping, undo;
         internal int chars;
@@ -215,7 +215,7 @@ namespace Hypr
         bool slider,editField;
         int lastPid;
         string program;
-        IntPtr viewer, viewerRoot;
+        IntPtr viewer, viewerRoot, timeline, timelineRoot;
         bool wheelCtrl, wheelAlt;
 
         internal static string ProgramAt(IntPtr window)
@@ -245,16 +245,16 @@ namespace Hypr
             if (pid!=lastPid) { lastPid=pid; program=ProgramFor(pid); }
             return program;
         }
+        static bool SeparatePane(IntPtr hwnd,IntPtr root)
+        {
+            Bounds pane,host;
+            return hwnd!=root && GetClientRect(hwnd,out pane) && GetClientRect(root,out host) && pane.width>100 && pane.height>80 &&
+                (pane.width<host.width*.9 || pane.height<host.height*.8);
+        }
         internal void RememberViewer(IntPtr hwnd,IntPtr root)
         {
-            if (hwnd==root || (hwnd==viewer && root==viewerRoot)) return;
-            Bounds pane,host;
-            // Never learn the shared main window as a viewer.
-            if (GetClientRect(hwnd,out pane) && GetClientRect(root,out host) && pane.width>100 && pane.height>80 &&
-                (pane.width<host.width*.9 || pane.height<host.height*.8))
-            {
-                viewer=hwnd; viewerRoot=root;
-            }
+            if ((hwnd==viewer && root==viewerRoot) || !SeparatePane(hwnd,root)) return;
+            viewer=hwnd; viewerRoot=root;
         }
         internal bool Composition(IntPtr hwnd,IntPtr root)
         {
@@ -276,12 +276,52 @@ namespace Hypr
             }
             return false;
         }
-        internal static void WheelAxis(ref Input input,string app,bool ctrl,bool alt,bool composition)
+        static readonly string[] timelineNames={"Timeline","Timeline Panel","Таймлайн","Панель «Таймлайн»",
+            "Schnittfenster","Montage","Línea de tiempo","Linha de tempo","タイムライン","타임라인","时间轴"};
+        internal bool RememberTimeline(string kind,IntPtr hwnd,IntPtr root)
+        {
+            string[] row;
+            if (kind==null || !kind.StartsWith("pr",StringComparison.Ordinal) || !AdobeTools.tools.TryGetValue(kind,out row) ||
+                (row[2]!="Монтаж" && row[2]!="Выделение" && row[2]!="Переходы")) return false;
+            // Unnamed docked panels keep their HWND when the tool returns to the selection dot.
+            if ((hwnd!=timeline || root!=timelineRoot) && SeparatePane(hwnd,root))
+            {
+                timeline=hwnd; timelineRoot=root;
+            }
+            return true;
+        }
+        internal bool Timeline(IntPtr hwnd,IntPtr root,bool select=false,bool tool=false)
+        {
+            int pid,owner;
+            if (GetWindowThreadProcessId(hwnd,out pid)==0 || GetWindowThreadProcessId(root,out owner)==0 || pid!=owner)
+                return false;
+            // A native Premiere selection cursor is only a hint for this frame, never a learned panel.
+            bool known=tool, unnamed=select && SeparatePane(hwnd,root);
+            for (int i=0;i<12 && hwnd!=IntPtr.Zero;i++,hwnd=GetAncestor(hwnd,1))
+            {
+                if (GetWindowText(hwnd,className,className.Capacity)>0)
+                {
+                    string title=className.ToString();
+                    if (title.StartsWith("Export",StringComparison.OrdinalIgnoreCase) || title.StartsWith("Экспорт",StringComparison.OrdinalIgnoreCase))
+                        return false;
+                    if (hwnd!=root) unnamed=false;
+                    foreach (string name in timelineNames)
+                        if (title.Equals(name,StringComparison.OrdinalIgnoreCase) || title.StartsWith(name+":",StringComparison.OrdinalIgnoreCase))
+                            known=true;
+                }
+                if (GetClassName(hwnd,className,className.Capacity)>0 &&
+                    className.ToString().IndexOf("Timeline",StringComparison.OrdinalIgnoreCase)>=0) known=true;
+                if (hwnd==root) break;
+                if (hwnd==timeline && root==timelineRoot && SeparatePane(hwnd,root)) known=true;
+            }
+            return known || unnamed;
+        }
+        internal static void WheelAxis(ref Input input,string app,bool ctrl,bool alt,bool composition,bool timeline=false)
         {
             bool zoom=app=="pr" && alt || app=="ae" && !ctrl && !alt && !input.horizontal &&
                 (composition || input.kind=="aeZoomIn" || input.kind=="aeZoomOut");
             if (zoom) input.zoom=app+(input.wheel<0?"ZoomIn":"ZoomOut");
-            else if (app=="pr") input.horizontal=!ctrl;
+            else if (app=="pr") input.horizontal=!ctrl && (input.horizontal || timeline);
             else if (ctrl) input.wheel=0;
         }
         internal void Wheel(int delta,bool side,bool shift,bool ctrl,bool alt)
@@ -381,12 +421,14 @@ namespace Hypr
             if (!settings.context) { pressed=0; browser.Clear(); return; }
             if (settings.aeOn && (input.kind=="aeZoomIn" || input.kind=="aeZoomOut"))
                 RememberViewer(targetWindow,root);
+            bool timelineTool=settings.prOn && !input.left && RememberTimeline(input.kind,targetWindow,root);
             int zoomWheel=wheelCtrl && !wheelAlt && !input.horizontal ? input.wheel : 0;
             if (input.wheel!=0)
             {
                 string app=AdobeApp(root);
                 if (app=="ae" && !settings.aeOn || app=="pr" && !settings.prOn) app=null;
-                WheelAxis(ref input,app,wheelCtrl,wheelAlt,app=="ae" && Composition(targetWindow,root));
+                WheelAxis(ref input,app,wheelCtrl,wheelAlt,app=="ae" && Composition(targetWindow,root),
+                    app=="pr" && !wheelCtrl && !wheelAlt && !input.horizontal && Timeline(targetWindow,root,input.prSelect,timelineTool));
             }
             ReadKeys(ref input,now,Down,typing,focus);
             browser.Read(ref input,settings,root,focus,now,Down,zoomWheel);

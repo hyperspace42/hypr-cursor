@@ -8,6 +8,7 @@ namespace Hypr
         internal const double LoadExit=360;
         internal WebAction action;
         internal double start,finish;
+        double reopen;
         double zoomAt,zoomFrom;
         bool busy;
 
@@ -27,6 +28,12 @@ namespace Hypr
             double target=reset?zoomFrom:action==WebAction.ZoomIn?3.5:1.46;
             double from=closing||reset?0:zoomFrom;
             return from+(target-from)*(1-k)*(1+k-1.2*k*k);
+        }
+
+        internal double TabExit(double now)
+        {
+            double left=finish-now;
+            return Math.Max(0,Math.Max(1-left/220,reopen*(left-220)/140));
         }
 
         internal bool Step(Input f,Settings s,double now,bool loading,bool blocked)
@@ -64,8 +71,15 @@ namespace Hypr
                 }
                 action=next; finish=now+Motion.ZoomHold;
             }
+            else if(next==WebAction.Open && next==action && now<finish)
+            {
+                // Reopen the same bud from its current size, even halfway through release.
+                reopen=TabExit(now);
+                finish=Math.Max(finish,now+360);
+            }
             else if(next!=WebAction.Complete && BrowserInput.Enabled(next,s))
             {
+                reopen=0;
                 action=next; start=now;
                 finish=now+(action==WebAction.Open?580:action==WebAction.Close?470:action==WebAction.Load?850:540);
             }
@@ -84,22 +98,31 @@ namespace Hypr
             if(radius>0 && opacity>0)
                 Capsule(x,y,0,radius,accent,Math.Min(settings.edge,.44*radius),opacity);
         }
+        void NewTab(double ms,double exit,double r)
+        {
+            double flight=Smooth(ms/205),tension=4*flight*(1-flight);
+            double rest=Smooth((ms-232)/116),lift=Smooth(exit);
+            double bloom=Smooth((ms-158)/108)*(1-Smooth(exit/.7));
+            double scale=r*Smooth(ms/95)*(1-Smooth((exit-.31)/.69));
+            double x=r*(2.84*flight-.36*rest+.24*lift);
+            double y=r*(-2.34*flight-.46*tension+.36*rest-.57*lift);
+            double arm=scale*(1.02-.16*rest)*bloom;
+            double width=scale*(.825-.215*tension-.388*bloom);
+            double tail=scale*1.12*tension*(1-bloom),e=arm+width;
+            // The neck and both arms share one outline throughout the split.
+            path[0].Set(x-arm,y,x+arm,y);
+            path[1].Set(x,y-arm,x,y+arm);
+            path[2].Set(x,y,x-.86*tail,y+.53*tail);
+            Stroke(Bounds(x-e-tail,y-e,x+e,y+e+tail),tail>0?3:2,
+                width,accent,Math.Min(settings.edge,.41*width),1);
+        }
         // Sample one continuous path. The trailing end catches up naturally at each turn.
         internal static void TabPoint(WebAction action,double t,out double x,out double y)
         {
             double wind=Smooth(t/.17),land=Smooth((t-.62)/.24);
-            if(action==WebAction.Open)
-            {
-                double k=Smooth((t-.11)/.57);
-                x=.15*wind+2.95*k-.4*land;
-                y=-.53*wind-1.68*k-1.65*Math.Sin(Pi*k)-.36*land;
-            }
-            else
-            {
-                double k=Smooth((t-.12)/.56);
-                x=(action==WebAction.Next?1:-1)*(-2.55-.42*wind+6.21*k-.62*land);
-                y=.18*wind-2.64*Math.Sin(Pi*k)-.34*land;
-            }
+            double k=Smooth((t-.12)/.56);
+            x=(action==WebAction.Next?1:-1)*(-2.55-.42*wind+6.21*k-.62*land);
+            y=.18*wind-2.64*Math.Sin(Pi*k)-.34*land;
         }
         void TabFlight(WebAction action,double t,double r)
         {
@@ -150,6 +173,7 @@ namespace Hypr
                 double e=orbit+width;
                 Stroke(Bounds(-e,-e,e,e),0,width,accent,Math.Min(settings.edge,.44*width),1,orbit);
             }
+            else if(web.action==WebAction.Open)NewTab(ms,web.TabExit(now),r);
             else if(web.action==WebAction.Close)
             {
                 double p=ms/470,x=3.25*r*(1-Smooth((p-.04)/.76));

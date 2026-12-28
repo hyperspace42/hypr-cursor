@@ -78,14 +78,33 @@ function browserAccent(c,kind,elapsed,r,edge){
     for(const side of [-1,1])bead(side*3.25*r*(1-k),0,.68*r*ramp(p/.2),1-ramp((p-.58)/.24));
     return;
   }
-  const open=kind==='browserOpenOn',p=ms/(open?580:540),dir=Math.floor(elapsed/1200)%2?-1:1;
+  function tabStroke(size){
+    if(size<=0)return;
+    c.save();c.lineJoin='round';
+    if(edge){c.strokeStyle=borderColor;c.lineWidth=2*size;c.stroke()}
+    c.strokeStyle=accent;c.lineWidth=2*(size-Math.min(edge,.41*size));c.stroke();
+    c.restore();
+  }
+  if(kind==='browserOpenOn'){
+    if(ms>=580)return;
+    const exit=clamp((ms-360)/220),flight=ramp(ms/205),tension=4*flight*(1-flight);
+    const rest=ramp((ms-232)/116),lift=ramp(exit);
+    const bloom=ramp((ms-158)/108)*(1-ramp(exit/.7));
+    const scale=r*ramp(ms/95)*(1-ramp((exit-.31)/.69));
+    const x=r*(2.84*flight-.36*rest+.24*lift),y=r*(-2.34*flight-.46*tension+.36*rest-.57*lift);
+    const arm=scale*(1.02-.16*rest)*bloom,width=scale*(.825-.215*tension-.388*bloom);
+    const tail=scale*1.12*tension*(1-bloom);
+    c.beginPath();
+    c.moveTo(x-arm,y);c.lineTo(x+arm,y);
+    c.moveTo(x,y-arm);c.lineTo(x,y+arm);
+    if(tail){c.moveTo(x,y);c.lineTo(x-.86*tail,y+.53*tail)}
+    tabStroke(width);
+    return;
+  }
+  const p=ms/540,dir=Math.floor(elapsed/1200)%2?-1:1;
   if(p>=1)return;
   function point(t){
     const wind=ramp(t/.17),land=ramp((t-.62)/.24);
-    if(open){
-      const k=ramp((t-.11)/.57);
-      return [.15*wind+2.95*k-.4*land,-.53*wind-1.68*k-1.65*Math.sin(Math.PI*k)-.36*land];
-    }
     const k=ramp((t-.12)/.56);
     return [dir*(-2.55-.42*wind+6.21*k-.62*land),.18*wind-2.64*Math.sin(Math.PI*k)-.34*land];
   }
@@ -98,11 +117,7 @@ function browserAccent(c,kind,elapsed,r,edge){
   }
   const stretch=Math.hypot(x-hx,y-hy);
   const size=r*(.94-.29*ramp(stretch/1.82))*ramp(p/.165)*(1-ramp((p-.735)/.265));
-  if(size<=0)return;
-  c.save();c.lineJoin='round';
-  if(edge){c.strokeStyle=borderColor;c.lineWidth=2*size;c.stroke()}
-  c.strokeStyle=accent;c.lineWidth=2*(size-Math.min(edge,.41*size));c.stroke();
-  c.restore();
+  tabStroke(size);
 }
 function drawExperiment(c,now){
   const {input,start}=experiment,kind=input.id,enabled=input.checked&&!reduce.matches;

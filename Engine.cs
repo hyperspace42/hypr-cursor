@@ -277,7 +277,8 @@ namespace Hypr
             if (browser!=null) return browser;
             if (!AdobeEnabled(s,app)) return null;
             string kind=catalog.Identify(app,cursor);
-            if (kind=="aeSelect" || kind=="prSelect") return "dot";
+            f.prSelect=kind=="prSelect";
+            if (kind=="aeSelect" || f.prSelect) return "dot";
             return kind ?? (catalog.Visible(cursor)?"dot":null);
         }
 

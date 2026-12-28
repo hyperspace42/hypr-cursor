@@ -180,8 +180,12 @@ namespace Hypr
             keyboard.Clear();
             var f=new Input{kind="dot",wheel=-120};
             InputWindow.WheelAxis(ref f,"pr",false,false,false);
-            Check(f.horizontal && f.wheel==-120,"Premiere wheel");
-            InputWindow.WheelAxis(ref f,"pr",true,false,false);
+            Check(!f.horizontal && f.wheel==-120,"Premiere export and ordinary panels");
+            InputWindow.WheelAxis(ref f,"pr",false,false,false,true);
+            Check(f.horizontal && f.wheel==-120,"Premiere timeline wheel");
+            InputWindow.WheelAxis(ref f,"pr",false,false,false);
+            Check(f.horizontal,"native horizontal wheel in Premiere panels");
+            InputWindow.WheelAxis(ref f,"pr",true,false,false,true);
             Check(!f.horizontal && f.wheel==-120,"Premiere Ctrl+wheel");
             InputWindow.WheelAxis(ref f,null,false,false,false);
             Check(!f.horizontal && f.wheel==-120,"ordinary wheel");
@@ -199,7 +203,7 @@ namespace Hypr
                 Check(m.kind==zoom.zoom && m.sx==0 && m.sy==0,"zoom replaces wheel");
                 zoom.zoom=null;
                 InputWindow.WheelAxis(ref zoom,app,false,false,false);
-                Check(zoom.zoom==null && zoom.horizontal==(app=="pr"),"wheel outside viewer");
+                Check(zoom.zoom==null && !zoom.horizontal,"wheel outside viewer and timeline");
             }
         }
         static void CheckAfterEffects()
@@ -278,11 +282,13 @@ namespace Hypr
                     "timeline zoom onset from "+origin);
                 run(21);
                 Check(b.value.reaction==1 && b.toolFrom==null,"timeline zoom ready from "+origin);
+                run(20);
+                Check(model.kind=="prZoomIn" && b.value.reaction==1,"hold the ring between slow wheel steps");
                 f.zoom="prZoomIn";f.wheel=-120;run(6);
                 Check(b.value.reaction==1 && model.motion.springValues.pressure>.3,"repeat zoom pulses in place");
                 f.zoom="prZoomOut";f.wheel=120;run(27);
                 Check(b.effect=="prZoomOut" && b.toolFrom==null && b.value.reaction==1,"timeline reversal");
-                run(35);
+                run(57);
                 double remaining=origin=="prRazor"?1-b.mix:b.value.reaction;
                 Check(remaining>.1 && remaining<.6,"zoom closing in place "+origin);
                 f.zoom="prZoomIn";f.wheel=-120;run(1);
@@ -295,7 +301,7 @@ namespace Hypr
                 b=model.motion.b;
                 f.kind="prZoomIn";run(33);
                 Check(b.value.reaction==1,"selected zoom responds promptly");
-                f.zoom="prZoomIn";f.wheel=-120;run(44);
+                f.zoom="prZoomIn";f.wheel=-120;run(66);
                 Check(b.effect=="prZoomIn" && b.value.reaction==1,"selected zoom stays visible after pulse");
             }
         }
@@ -441,7 +447,18 @@ namespace Hypr
             }
             f.web=WebAction.None;
             model.Step(f,s,615,.004,1);
-            Check(web.action==WebAction.None,"open fades");
+            Check(web.action==WebAction.None,"tab launch settles");
+            var tab=new BrowserMotion();
+            var openTab=new Input{browser=true,web=WebAction.Open};
+            tab.Step(openTab,s,0,false,false);
+            foreach(double repeatAt in new double[]{75,240,475,520,810})
+            {
+                double exit=tab.TabExit(repeatAt);
+                tab.Step(openTab,s,repeatAt,false,false);
+                Check(tab.start==0 && Math.Abs(tab.TabExit(repeatAt)-exit)<1e-9,
+                    "repeating Ctrl+T keeps the tab at its current size");
+            }
+            Check(tab.TabExit(950)==0 && tab.TabExit(tab.finish)==1,"tab reopens and settles");
             f.web=WebAction.Close;
             model.Step(f,s,620,.005,1);
             Check(model.kind=="link" && web.action==WebAction.Close,"keyboard close keeps hotspot");
@@ -589,16 +606,18 @@ namespace Hypr
             Check(model.kind=="dot" && model.motion.web.start==10 && model.motion.web.action==WebAction.ZoomIn,
                 "trackpad deltas preserve the ring");
             var zoom=model.motion.web;
-            Check(zoom.finish==228 && zoom.ZoomRadius(10)<1 && zoom.ZoomRadius(90)<3 && zoom.ZoomRadius(170)==3.5,
+            Check(zoom.finish==338 && zoom.ZoomRadius(10)<1 && zoom.ZoomRadius(90)<3 && zoom.ZoomRadius(170)==3.5,
                 "browser zoom grows from the centre");
-            double radius=zoom.ZoomRadius(320);
-            f.web=WebAction.ZoomOut;model.Step(f,s,320,.016,1);
-            Check(radius>0 && radius<3.5 && zoom.ZoomRadius(320)==radius &&
-                Math.Abs(zoom.ZoomRadius(480)-1.46)<.001,"browser reverses a partially closed ring");
+            model.Step(f,s,318,.016,1);
+            Check(zoom.ZoomRadius(318)==3.5 && zoom.ZoomRadius(618)==3.5,"slow browser zoom renews the hold");
+            double radius=zoom.ZoomRadius(718);
+            f.web=WebAction.ZoomOut;model.Step(f,s,718,.016,1);
+            Check(radius>0 && radius<3.5 && zoom.ZoomRadius(718)==radius &&
+                Math.Abs(zoom.ZoomRadius(878)-1.46)<.001,"browser reverses a partially closed ring");
             f.web=WebAction.None;
-            f.browser=false;Check(model.Step(f,s,327,.007,1),"erase zoom ring on browser exit");
+            f.browser=false;Check(model.Step(f,s,725,.007,1),"erase zoom ring on browser exit");
             Check(model.motion.web.action==WebAction.None,"no zoom outside browsers");
-            s.browserZoomOn=false;f.browser=true;f.web=WebAction.ZoomIn;model.Step(f,s,332,.005,1);
+            s.browserZoomOn=false;f.browser=true;f.web=WebAction.ZoomIn;model.Step(f,s,730,.005,1);
             Check(model.motion.web.action==WebAction.None && BrowserInput.WheelZoom(-120,true,s)==WebAction.None,"zoom disabled");
             f.web=WebAction.None;
             foreach(var command in new[]{EditGesture.Undo,EditGesture.Redo,EditGesture.Cut})
@@ -811,9 +830,10 @@ namespace Hypr
             input.zoom="aeZoomIn"; input.wheel=-360; expect(8,"aeZoomIn");
             input.p.y+=100; expect(75,"aeZoomIn");
             Check(model.motion.rush<beforeTurn,"wheel acceleration decays during zoom");
-            expect(135,"text");
-            input.zoom=null; s.fastScrollOn=false; input.wheel=-360; expect(8,"scrollX");
-            Check(model.motion.rush==0,"fast scroll disabled"); s.fastScrollOn=true;
+            expect(225,"aeZoomIn");
+            input.wheel=-120;expect(8,"aeZoomIn");expect(319,"aeZoomIn");expect(1,"text");
+            input.zoom=null; input.wheel=-360; expect(8,"scrollX");
+            Check(model.motion.rush>0,"fast scroll is a standard wheel response");
             expect(349, "scrollX"); expect(1, "text");
             foreach (bool horizontal in new[]{false,true})
             {
@@ -848,7 +868,7 @@ namespace Hypr
                 input.wheel=120; expect(90,horizontal?"scrollX":"scrollY");
                 expect(350,"text");
             }
-            input.shortcut = "paste"; expect(8, "paste"); expect(1119, "paste"); expect(1, "text");
+            input.shortcut = "paste"; expect(8, "paste"); expect(389, "paste"); expect(1, "text");
             input.shortcut = "paste"; expect(8, "paste"); input.chars = 1; expect(8, "text");
             input.shortcut = "copy"; expect(8, "copy"); input.taps = 1; expect(8, "text");
 

@@ -156,25 +156,55 @@ namespace Hypr
             }
         }
 
+        // Resolve the rim, coloured band and slash together so shared edges are sampled only once.
+        void NoDrop(double r,double amount)
+        {
+            double outer=r*(1+1.18*amount),edge=Math.Min(settings.edge,r*.46);
+            double band=.56*r*Smooth(amount/.84),slash=Smooth((amount-.22)/.78);
+            double reach=(outer-edge-.5*band)*slash/Math.Sqrt(2);
+            double width=.48*band*Smooth(slash/.5),aa=Lerp(unit,unit/samples,Smooth(amount/.55));
+            Rgb face=Math.Abs(baseColor.luma-accent.luma)>=78000 ? baseColor :
+                accent.luma>=128000 ? new Rgb(18,18,18) : new Rgb(248,248,248);
+            face=normal.Mix(face,Smooth(amount/.8));
+            var tile=Bounds(-outer,-outer,outer,outer);
+            for(int j=tile.top;j<tile.bottom;j++,tile.y+=samples*tile.by)
+            {
+                byte* dst=bits+j*stride+tile.left*4;
+                double x0=tile.x;
+                for(int i=tile.left;i<tile.right;i++,dst+=4,x0+=samples*tile.ax)
+                {
+                    double total=0,inside=0,fill=0;
+                    for(int v=0;v<samples;v++)
+                    for(int u=0;u<samples;u++)
+                    {
+                        double x=x0+u*tile.ax,y=tile.y+v*tile.by;
+                        double d=outer-Norm(x,y);
+                        total+=Clamp(.5+d*aa);
+                        double body=Clamp(.5+(d-edge)*aa);
+                        inside+=body;
+                        double hole=Math.Min(body,Clamp(.5+(d-edge-band)*unit));
+                        if(width>0 && hole>0)
+                        {
+                            double h=Clamp((x-y)*.5,-reach,reach);
+                            double line=Clamp(.5+(width-Norm(x-h,y+h))*aa)*Clamp(2*width*aa);
+                            hole=Math.Min(hole,1-line);
+                        }
+                        fill+=hole;
+                    }
+                    if(total<=0)continue;
+                    double rim=(total-inside)*weight,ink=(inside-fill)*weight;
+                    fill*=weight;
+                    Over(dst,face.r*fill+accent.r*ink+outline.r*rim,face.g*fill+accent.g*ink+outline.g*rim,
+                        face.b*fill+accent.b*ink+outline.b*rim,total*weight);
+                }
+            }
+        }
+
         bool ActionAccent(ActionMotion a,double r)
         {
             if(a.ban>0)
             {
-                // Grow a single rim and join both ends of the slash inside it.
-                double outer=r*(1+1.18*a.ban),edge=Math.Min(settings.edge,r*.46);
-                double band=.56*r*Smooth(a.ban/.84),orbit=outer-edge-.5*band;
-                double slash=Smooth((a.ban-.22)/.78);
-                Rgb face=Math.Abs(baseColor.luma-accent.luma)>=78000 ? baseColor :
-                    accent.luma>=128000 ? new Rgb(18,18,18) : new Rgb(248,248,248);
-                Capsule(0,0,0,outer,normal.Mix(face,Smooth(a.ban/.8)),edge);
-                var area=Bounds(-outer,-outer,outer,outer);
-                Stroke(area,0,.5*band,accent,0,1,orbit);
-                if(slash>0)
-                {
-                    double reach=orbit*slash/Math.Sqrt(2);
-                    path[0].Set(-reach,reach,reach,-reach);
-                    Stroke(area,1,.48*band*Smooth(slash/.5),accent,0,1);
-                }
+                NoDrop(r,a.ban);
                 return true;
             }
             if(a.gesture==EditGesture.None)return false;
