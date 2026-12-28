@@ -81,7 +81,10 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
   const bounce=(+spring.value-45)*.013;
   const parts=toolBlend(previous,kind,clamp(mix)).map(({kind,weight,angle,offset})=>({shape:adobeMarks[kind],weight,angle,offset}));
   const slider=parts.find(p=>p.shape===adobeMarks.aeHandPointSlider)?.weight||0;
-  const numeric=slider+(parts.find(p=>p.shape===adobeMarks.aeResizeHorizontal)?.weight||0);
+  const drag=parts.find(p=>p.shape===adobeMarks.aeResizeHorizontal)?.weight||0;
+  const numeric=slider+drag,pressure=clamp(press),elasticity=Math.sqrt(+spring.value/100);
+  const tension=4*slider*drag*smooth(clamp(t))*(.82+.18*pressure);
+  const recoil=.48*tension*elasticity*pressure*smooth(clamp((drag-.57)/.33));
   const tip={values:[0,0,0,0,0],ink:0,turn:0},lines=new Map();
   function add(line,m,phase,share,angle,lead){
     const size=line.values.length,track=m.track,down=track.length-size;
@@ -138,9 +141,13 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
       const line={values:Array(m.orbit?6:5).fill(0),ink:0,turn:0,squash:0};
       for(const p of matches)add(line,p.mark,phase,p.weight/total,badge?0:angle,p.offset-p.weight/total*shift);
       if(numeric&&shape.family==='resize'&&!badge){
-        const gather=1-.19*slider*clamp(press);
+        const gather=1-.19*slider*pressure,side=Math.sign(line.values[2]);
         line.values[0]*=gather;line.values[2]*=gather;
         line.values[1]*=1-numeric;line.values[3]*=1-numeric;
+        line.values[2]+=side*(tension*(.21+.62*elasticity)*(.31+slider)-recoil);
+        line.values[0]-=side*(tension*slider*.94+recoil);
+        line.values[4]*=1+.29*tension;
+        line.taper=Math.min(.14*(line.values[2]-line.values[0])**2,line.values[4]*.54*tension);
       }
       if(!badge&&shape.family==='orbit'&&k===1){
         const arc=lines.get('orbit/0');
@@ -154,11 +161,11 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
   }
   if(parts.length>1)bridgeStrokes(parts,t,press,action?.wheel||0,tip,lines);
   const taken=action?.taken||0;
-  tip.values[4]+=.18*taken;
+  tip.values[4]+=.18*taken+.135*tension;
   if(action?.pen)penBead(c,r,action.pen,edge);
   lines.set('core',tip);
   c.save();c.lineCap='round';
-  for(let fill=edge>0?0:1;fill<=1;fill++)for(const {values,ink,turn,squash,alpha=1} of lines.values()){
+  for(let fill=edge>0?0:1;fill<=1;fill++)for(const {values,ink,turn,squash,taper,alpha=1} of lines.values()){
     const [x,y,a,b,w,sweep]=values;
     if(w*r<.00001)continue;
     const tone=cursorTint(ink,false);
@@ -182,6 +189,16 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
     }
     if(turn)c.rotate(turn);
     c.beginPath();
+    if(taper>0){
+      // The cubic sides follow the same smoothstep radius as the native brush.
+      const length=Math.hypot(a-x,b-y)*r,outer=c.lineWidth/2,neck=Math.max(0,outer-taper*r);
+      c.translate(x*r,y*r);c.rotate(Math.atan2(b-y,a-x));
+      c.arc(0,0,neck,Math.PI/2,Math.PI*1.5);
+      c.bezierCurveTo(length/3,-neck,2*length/3,-outer,length,-outer);
+      c.arc(length,0,outer,-Math.PI/2,Math.PI/2);
+      c.bezierCurveTo(2*length/3,outer,length/3,neck,0,neck);
+      c.fillStyle=c.strokeStyle;c.fill();c.restore();continue;
+    }
     if(sweep!==undefined){
       if(squash)c.scale(1,1-squash);
       c.arc(x*r,y*r,a*r,b-sweep,b+sweep);

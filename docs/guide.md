@@ -139,7 +139,9 @@ On panel dividers, the cursor shape helps identify the resize direction. If Afte
 
 hypr Cursor matches visible pointers against images from your local Adobe installation in Program Files. It accounts for differences in scale, color, and transparency. For similar tools, it also compares the full image and margins to distinguish zoom directions or regular and ripple trims. Unrecognized visible pointers fall back to a dot. Hidden or transparent pointers stay hidden.
 
-In After Effects, clicking a numeric value draws the side strokes into a single text caret. Dragging the value still gives horizontal feedback. Holding **Ctrl+Alt** over 3D text suppresses temporary camera and orbit icons. Selecting either tool directly still shows its cursor. **Space** starts or stops playback without flashing the hand. Hold **Space** and drag to pan with the hand.
+In After Effects, hold the left mouse button over a number and drag. The ends of the bar pull apart into two beads while the centre stays on the value. Click to edit and the sides draw into the text caret. Changing direction mid-gesture continues from the current shape.
+
+Holding **Ctrl+Alt** over 3D text suppresses temporary camera and orbit icons. Selecting either tool directly still shows its cursor. **Space** starts or stops playback without flashing the hand. Hold **Space** and drag to pan with the hand.
 
 To override a match, select the desired shape in the catalog, choose the zoom direction if applicable, and click **Bind**. Move over the corresponding tool in the editor and press **F8** within 30 seconds. The app saves only an image fingerprint for that application. Click **Unbind** to restore automatic detection. You may need to repeat the binding after changing display scaling.
 

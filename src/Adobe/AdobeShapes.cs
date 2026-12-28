@@ -91,7 +91,7 @@ namespace Hypr
         struct StrokePose
         {
             // Lines use a,b for the other end. Arcs use them for radius and bearing.
-            public double x,y,a,b,w,sweep,tint,angle,squash;
+            public double x,y,a,b,w,sweep,tint,angle,squash,taper;
             public bool arc,pipette;
             public void Add(Mark m,double t,double pressure,double share,double turn,double spring,double pressTint,bool sharedCore=false,double lead=0)
             {
@@ -249,8 +249,12 @@ namespace Hypr
                 if(tool=="aeHandPointSlider")slider+=shares[i];
                 if(Motion.NumberTool(tool))number+=shares[i];
             }
-            // Preserve the visible parts of a numeric cursor when a drag interrupts the press.
+            // Use the visible shares, including interrupted drags, rather than restarting a clip.
             double edit=number>0 && p.bar>0 ? number*Clamp(p.bar/(6.8*Math.Sqrt(settings.size/6))) : 0;
+            double drag=number-slider, pinch=4*slider*drag*Smooth(t+edit);
+            double flow=4*edit*(1-edit), spring=Math.Sqrt(body.elasticity);
+            double tension=pinch*(1-edit)*(.82+.18*pressure);
+            double recoil=.48*tension*spring*pressure*Smooth((drag-.57)/.33);
             double age=now-motion.pickAt;
             double taken=settings.reduced?0:Smooth(age/175)*(1-Smooth((age-195)/245));
             double fillSample=pick*Math.Max(Smooth(t),taken);
@@ -278,7 +282,7 @@ namespace Hypr
                 {
                     Mark mark=shape.marks[k];
                     // Finish retracting the old paths before the new ones leave the core.
-                    double phase=t*Clamp((group-.35)/.65);
+                    double phase=(shape.family=="resize"?Clamp(t+edit):t)*Clamp((group-.35)/.65);
                     if(mark.core)
                     {
                         double force=mark.zoom!=0 ? contact+.7*Clamp(motion.springValues.pressure) : contact;
@@ -325,11 +329,18 @@ namespace Hypr
                     }
                     if(number>0 && shape.family=="resize" && !badge)
                     {
-                        double gather=(1-.19*slider*pressure)*(1-.68*Smooth(edit));
+                        double side=Math.Sign(stroke.a);
+                        double gather=(1-.19*slider*pressure)*(1-edit)*(1+.26*edit);
                         stroke.x*=gather;
                         stroke.a*=gather;
                         stroke.y*=1-number;
                         stroke.b*=1-number;
+                        // Pool the rails at their tips before the two beads pull free.
+                        stroke.a+=side*(tension*(.21+.62*spring)*(.31+slider)-recoil);
+                        stroke.x-=side*(tension*slider*.94+recoil+flow*drag*.98*(1-edit));
+                        stroke.w*=(1+.29*tension+.12*slider*flow)*(1-Smooth((edit-.27)/.73));
+                        double length=Math.Abs(stroke.a-stroke.x);
+                        stroke.taper=Math.Min(.14*length*length,stroke.w*(.54*tension+.35*flow));
                     }
                     if(!badge && shape.family=="orbit" && k==1)
                     {
@@ -347,11 +358,16 @@ namespace Hypr
                 TypeFromTool(r,typing,t);
                 for(int i=3;i<count;i++)strokes[i].w*=1-Smooth(typing/.46);
             }
+            strokes[0].w+=.135*tension;
             if(edit>0)
             {
                 double stem=number*p.bar/r;
-                strokes[0].y=strokes[0].y*(1-edit)-stem;
-                strokes[0].b=strokes[0].b*(1-edit)+stem;
+                // Let the shoulders load the centre, then release the mass along the caret.
+                double stretch=stem*(1-edit)*spring*(2.1*edit-.48);
+                strokes[0].y=strokes[0].y*(1-edit)-stem-stretch;
+                strokes[0].b=strokes[0].b*(1-edit)+stem+stretch;
+                strokes[0].w=Lerp(strokes[0].w,1,edit)+flow*(.17*slider+.22*drag);
+                strokes[0].tint*=1-edit;
             }
             strokes[0].w+=.18*fillSample*taken;
             Transform original=tr;
@@ -372,13 +388,14 @@ namespace Hypr
                     }
                 }
                 brush.outer=w*unit+.5;
+                brush.taper=m.taper*unit*r;
                 brush.opacity=Math.Min(1,2*w*unit);
                 brush.inner=brush.outer-Math.Min(settings.edge,.44*w)*unit;
                 if(i==count && edit>0)
                 {
                     brush.sample=accent;
                     brush.stem=p.bar+w;
-                    brush.dye=Smooth(edit);
+                    brush.dye=Smooth(edit/.86);
                     brush.inner=brush.outer-Math.Min(settings.edge,(.44-.14*edit)*w)*unit;
                 }
                 tr=original;
@@ -459,7 +476,7 @@ namespace Hypr
             public Tile tile;
             public Segment line;
             public Rgb color,sample;
-            public double dye,pulse,stem;
+            public double dye,pulse,stem,taper;
             public double outer,inner,opacity,orbit,cos,sin,endX,endY;
             public bool arc;
             public void Cover(int start,int end,int row,int n,double unit,AdobeSample[] grid)
@@ -491,6 +508,7 @@ namespace Hypr
                             d=Norm(a-projection*line.dx,b-projection*line.dy);
                         }
                         d*=unit;
+                        if(taper>0)d+=taper*Smooth(1-along);
                         if(d>=outer)continue;
                         double edge=Clamp(outer-d)*opacity,ink=Clamp(inner-d)*opacity;
                         if(dye>0)

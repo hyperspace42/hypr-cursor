@@ -443,7 +443,7 @@ namespace Hypr
                 (from != to || (p.typing != 0 && p.bar != 0)) && p.scrollX == 0 && p.scrollY == 0 && !switched;
             bool numberEdit=!soft && p.typing==0 &&
                 (to=="text" && from=="reaction" && NumberTool(b.effect) ||
-                 b.count==0 && NumberTool(b.nextEffect) && p.bar>0 && (from=="text" || b.effect==b.nextEffect));
+                 NumberTool(b.nextEffect) && p.bar>0 && (from=="text" || b.effect==b.nextEffect));
             if(numberEdit)
             {
                 if(from=="text")b.effect=b.nextEffect;
@@ -482,7 +482,7 @@ namespace Hypr
             double rate = 6800 / s.duration;
             bool typing = g.typing>0 || p.typing>0 && (writing || to=="");
             Spring pen = !soft && b.effect=="busy" ? new Spring(dt,Clamp(10500/s.duration,14,26),1) :
-                numberEdit ? new Spring(dt,Clamp(10000/s.duration,15,24),.83) :
+                numberEdit ? new Spring(dt,Clamp(9300/s.duration,14,23),.82) :
                 lettering ? new Spring(dt,Clamp(7900/s.duration,12.5,17),.82) :
                 !soft && typing ? new Spring(dt,5100/s.duration,.86) : step;
             if(from!="wheel" || g.tail==0)wheelCatch=false;

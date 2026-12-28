@@ -688,9 +688,38 @@ namespace Hypr
                 Check(sampler.Sample(IntPtr.Zero,new XY(),0,true)==-1,"unavailable sample");
         }
 
+        static void HeldNumberTest(Renderer renderer)
+        {
+            var motion=new Motion();
+            var s=new Settings {size=8,spring=100,reduced=true,diskOn=false};
+            motion.Reset(0,0);
+            motion.Tick(s,"aeHandPointSlider",0,0,true,0,0,0,0,.005);
+            s.reduced=false;
+            bool split=false;
+            for(int ms=5;ms<=240;ms+=5)
+            {
+                motion.Tick(s,"aeResizeHorizontal",ms*.5,0,true,0,0,0,ms,.005);
+                var frame=Raster(renderer,motion,s,ms);
+                int mid=40*80*4+3, parts=0;
+                bool inside=false;
+                for(int x=0;x<80;x++)
+                {
+                    int alpha=frame[mid+4*x];
+                    Check(Math.Abs(alpha-frame[mid+4*(79-x)])<=1,"symmetric numeric drag");
+                    if(alpha>=128 && !inside)parts++;
+                    inside=alpha>=128;
+                }
+                Check(frame[mid+4*40]==255 && (parts==3 || !split && parts==1),"numeric beads stay separate");
+                if(ms==80)Check(frame[mid+4*(40+28)]>128,"numeric rail ends stretch before release");
+                split=parts==3;
+            }
+            Check(split,"numeric drag resolves into three beads");
+        }
+
         static void RetargetTest()
         {
             var renderer=new Renderer();
+            HeldNumberTest(renderer);
             var motion=new Motion();
             var s=new Settings { reduced=true,diskOn=false };
             foreach(bool pressed in new[]{true,false})
