@@ -248,6 +248,7 @@ namespace Hypr
             if (!down)
             {
                 // OLE may restore the real pointer a few frames after button-up.
+                if (!missing && glyph==Effect.Copy && s.context) { kind="dot"; return true; }
                 if (!missing) { dragging=false; return true; }
                 MissingPointer=true;kind="dot";return true;
             }
@@ -357,10 +358,20 @@ namespace Hypr
                         if(shell.Allow(options,info,IntPtr.Zero,IntPtr.Zero,true,ref kind,0,premiere)!=(expected!=null) ||
                             kind!=expected || shell.MissingPointer)
                             throw new InvalidOperationException("Windows drag cursor "+id+" at "+side);
+                        if(plus && enabled)
+                        {
+                            foreach(double ms in new[]{10,42,90})
+                            {
+                                kind=null;
+                                if(!shell.Allow(options,info,IntPtr.Zero,IntPtr.Zero,false,ref kind,ms) || kind!="dot" || shell.MissingPointer)
+                                    throw new InvalidOperationException("Copy cursor cut off its release: "+id);
+                            }
+                        }
                     }
                 }
                 finally { DestroyCursor(info.cursor); }
             }
+            shell.Reset(); shell.source=1; shell.dragging=true;
             info.cursor=IntPtr.Zero; info.flags=0; kind=null;
             if (!shell.Allow(options,info,IntPtr.Zero,IntPtr.Zero,true,ref kind) || kind!="dot" || !shell.MissingPointer)
                 throw new InvalidOperationException("OLE cursor gap");

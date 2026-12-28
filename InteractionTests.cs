@@ -123,13 +123,15 @@ namespace Hypr
             {
                 var f=new Input {kind="dot",activity=true};
                 keyboard.ReadKeys(ref f,3696,key=>key==17||key==vk);
-                Check(f.chars==0 && f.gesture==(vk==88?EditGesture.Cut:vk==89?EditGesture.Redo:EditGesture.Undo),
+                Check(f.chars==0 && f.gesture==(vk==88?EditGesture.None:vk==89?EditGesture.Redo:EditGesture.Undo)
+                    && f.shortcut==(vk==88?"cut":null),
                     "edit gesture key "+vk);
+                f.shortcut=null;
                 keyboard.ReadKeys(ref f,3697,key=>key==17||key==vk);
-                Check(f.gesture==EditGesture.None,"do not repeat held edit gesture");
+                Check(f.gesture==EditGesture.None && f.shortcut==null,"do not repeat held edit gesture");
                 keyboard.ReadKeys(ref f,3698,key=>false);
                 keyboard.ReadKeys(ref f,3699,key=>key==18||key==17||key==vk);
-                Check(f.gesture==EditGesture.None,"ignore AltGr edit gesture");
+                Check(f.gesture==EditGesture.None && f.shortcut==null,"ignore AltGr edit gesture");
                 keyboard.ReadKeys(ref f,3700,key=>false);
             }
             var historyFocus=new PointerHistory();
@@ -534,37 +536,22 @@ namespace Hypr
         {
             var settings=new Settings();
             var a=new ActionMotion();
-            foreach(var initial in new[]{EditGesture.Undo,EditGesture.Redo,EditGesture.Cut})
+            foreach(var initial in new[]{EditGesture.Undo,EditGesture.Redo})
             {
                 var f=new Input {kind="dot",gesture=initial};
                 a.Reset();
                 a.Step(f,settings,f.p,1,0,.01,false);
-                if(initial==EditGesture.Cut)
-                {
-                    double gap=0;
-                    for(int i=1;i<=620;i++)
-                    {
-                        var pose=a.At(i);
-                        Check(pose.gap>=0 && pose.gap<=.8 && Math.Abs(pose.squeeze)<.06 &&
-                            (i<=230 ? pose.gap>=gap : pose.gap<=gap),"single smooth cut");
-                        if(i==230)Check(pose.gap>.7,"cut opens");
-                        if(i>=510)Check(pose.gap==0,"cut closes cleanly");
-                        gap=pose.gap;
-                    }
-                }
                 foreach(double ms in new[]{58.0,198,485,922})
                 {
                     var before=a.At(ms);
-                    if(initial!=EditGesture.Cut)f.gesture=f.gesture==EditGesture.Undo?EditGesture.Redo:EditGesture.Undo;
+                    f.gesture=f.gesture==EditGesture.Undo?EditGesture.Redo:EditGesture.Undo;
                     a.Step(f,settings,f.p,1,ms,.01,false);
                     var after=a.At(ms);
                     Check(Math.Abs(before.angle-after.angle)+Math.Abs(before.orbit-after.orbit)+
-                        Math.Abs(before.span-after.span)+Math.Abs(before.visible-after.visible)+
-                        Math.Abs(before.gap-after.gap)+
-                        Math.Abs(before.squeeze-after.squeeze)<1e-8,"continuous replay "+initial);
+                        Math.Abs(before.span-after.span)+Math.Abs(before.visible-after.visible)<1e-8,"continuous replay "+initial);
                 }
-                var end=a.At(a.start+(initial==EditGesture.Cut?620:560));
-                Check(end.visible==0 && end.span==0 && end.gap==0 && end.squeeze==0,
+                var end=a.At(a.start+560);
+                Check(end.visible==0 && end.span==0,
                     "clean return "+initial);
             }
             foreach(double hz in new[]{60.0,144,240})
@@ -620,7 +607,7 @@ namespace Hypr
             s.browserZoomOn=false;f.browser=true;f.web=WebAction.ZoomIn;model.Step(f,s,730,.005,1);
             Check(model.motion.web.action==WebAction.None && BrowserInput.WheelZoom(-120,true,s)==WebAction.None,"zoom disabled");
             f.web=WebAction.None;
-            foreach(var command in new[]{EditGesture.Undo,EditGesture.Redo,EditGesture.Cut})
+            foreach(var command in new[]{EditGesture.Undo,EditGesture.Redo})
             {
                 f.gesture=command;
                 model.Reset(f.p,1,0);model.Step(f,s,10,.01,1);
@@ -630,8 +617,9 @@ namespace Hypr
                 Check(a.gesture==EditGesture.None,"finish "+command);
             }
             s.historyOn=s.cutOn=false;
-            f.gesture=EditGesture.Cut;model.Step(f,s,660,.01,1);
-            Check(a.gesture==EditGesture.None,"cut disabled");
+            f.shortcut="cut";model.Step(f,s,660,.01,1);
+            Check(a.gesture==EditGesture.None && model.kind=="dot","cut disabled");
+            f.shortcut=null;
             f.gesture=EditGesture.Undo;model.Step(f,s,670,.01,1);
             Check(a.gesture==EditGesture.None,"history disabled");
             f=new Input {kind="slider",left=true,angle=Math.PI/2,taps=1};
@@ -868,6 +856,10 @@ namespace Hypr
                 input.wheel=120; expect(90,horizontal?"scrollX":"scrollY");
                 expect(350,"text");
             }
+            for(int i=0;i<80;i++)expect(8,"text");
+            input.shortcut="cut"; expect(8,"cut"); expect(70,"cut");
+            Check(model.motion.b.clipboard && model.motion.b.value.bar>0 && model.motion.b.value.reaction>0 &&
+                model.motion.actions.gesture==EditGesture.None,"cut uses the caret instead of an overlay");
             input.shortcut = "paste"; expect(8, "paste"); expect(389, "paste"); expect(1, "text");
             input.shortcut = "paste"; expect(8, "paste"); input.chars = 1; expect(8, "text");
             input.shortcut = "copy"; expect(8, "copy"); input.taps = 1; expect(8, "text");

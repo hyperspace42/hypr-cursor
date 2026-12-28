@@ -39,7 +39,13 @@ function pose(shape,m,i,t,press){
     const end=f==='camera'?5*pi/4:f==='orbit'?2*pi:arc.mid+arc.sweep;
     return end-arc.sweep;
   }
-  if(i>=split){
+  if(i>=split&&f==='dot'&&badge==='plus'){
+    // Both arms close into one bead before the copy marker rejoins the hotspot.
+    const flight=.86*(reach(0,.82,.025)-1),arc=.26*sin(pi*u(0,.84));
+    travel(shape.x*flight-arc,shape.y*flight+arc);
+    trace(reach(.34,.89,.06),.5);
+    w*=u(0,.24)*(1+.55*(1-u(.32,.78)));
+  }else if(i>=split){
     // Modifiers have their own clock. A slash follows its circle, a plus keeps its horizontal.
     const n=i-split,delay=n*(badge==='no'?.29:.09);
     const q=reach(delay,.7+delay*.7,.089);

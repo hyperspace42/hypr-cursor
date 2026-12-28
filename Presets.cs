@@ -15,7 +15,7 @@ namespace Hypr
         }
         const string Format="hypr-cursor/1";
         static readonly string[] Fields=("size trailSize hoverSize gap edge diskSize backing duration spring stretch scrollSize "+
-            "profile textChoice typingChoice typingThreshold typingStartDelay typingDelay sleepDelay color accent diskColor outline "+
+            "textChoice typingChoice typingThreshold typingStartDelay typingDelay sleepDelay color accent diskColor outline "+
             "feel dotDeform otherDeform adaptiveOn context diskOn ripple releaseOn pickOn penOn browserOpenOn browserCloseOn "+
             "browserSwitchOn browserLoadOn browserVideoOn browserZoomOn historyOn cutOn sliderOn longPressOn "+
             "busyOn workingOn sleepOn wakeOn idleOn").Split(' ');
@@ -46,11 +46,12 @@ namespace Hypr
         }
         void Validate(Item item)
         {
-            // These reactions became standard after the first 2.2 presets.
+            // Drop retired options before validating older 2.2 presets.
             if(item!=null && item.style!=null)
             {
                 item.style.Remove("forbiddenOn");
                 item.style.Remove("fastScrollOn");
+                item.style.Remove("profile");
             }
             if(item==null || item.format!=Format || item.style==null || item.style.Count!=Fields.Length)
                 throw new InvalidDataException("Нужен пресет hypr Cursor 2.2");

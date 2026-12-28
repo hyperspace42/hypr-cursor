@@ -243,6 +243,11 @@ namespace Hypr
             }
         }
 
+        internal static bool Clipboard(string kind)
+        {
+            return kind=="copy" || kind=="paste" || kind=="cut";
+        }
+
         internal static bool Adobe(string kind)
         {
             return kind != null && kind.Length > 2 && ((kind[0] == 'a' && kind[1] == 'e') || (kind[0] == 'p' && kind[1] == 'r'));
@@ -261,7 +266,7 @@ namespace Hypr
             bool cluster = kind == "move" || kind == "hold";
             bool wheel = kind == "scrollX" || kind == "scrollY";
             bool caret = kind == "text";
-            bool effect = kind == "sleep" || kind == "copy" || kind == "paste" || kind == "middle" || kind == "pan" || kind == "right"
+            bool effect = kind == "sleep" || Clipboard(kind) || kind == "middle" || kind == "pan" || kind == "right"
                 || kind == "busy" || kind == "working" || kind == "longPress" || Adobe(kind);
             bool hand = kind == "grab" || kind == "grabbing";
             effect |= hand;
@@ -393,7 +398,7 @@ namespace Hypr
                 step = new Spring(dt, closing ? (b.effect=="pan" || b.effect=="middle" ? 26 : 17) : 46, .71);
             }
             // The two ends of the caret become the two clipboard beads, even on a quick C → V.
-            bool clip = b.nextEffect=="copy" || b.nextEffect=="paste";
+            bool clip = Clipboard(b.nextEffect);
             if (soft || p.reaction<=0) b.clipboard=false;
             if (!soft && clip && from=="text" && p.typing==0 && p.scrollX==0 && p.scrollY==0) b.clipboard=true;
             bool lettering=b.clipboard && (clip || to=="text" || to=="wheel");
@@ -403,7 +408,7 @@ namespace Hypr
                 if (b.replay && b.effect==b.nextEffect && p.reaction>.8) u.reaction=-6;
                 if (b.effect!=b.nextEffect || b.replay) b.started=now;
                 b.effect=b.nextEffect; b.replay=false;
-                g.angle=b.effect=="copy" ? Math.PI/2 : 0;
+                g.angle=b.effect=="copy" ? Math.PI/2 : b.effect=="cut" ? Math.PI/4 : 0;
             }
             bool sourcePair = from == "pair" || (from == "reaction" && (b.effect == "copy" || b.clipboard));
             bool targetPair = to == "pair" || (to == "reaction" && b.nextEffect == "copy");
@@ -431,7 +436,8 @@ namespace Hypr
             b.fold = 0;
             if (soft || Geometry(p) == "")
             {
-                b.clipboard=false;
+                b.clipboard=b.nextEffect=="cut";
+                if (b.clipboard) { g.angle=Math.PI/4; lettering=!soft; }
                 b.toolFrom = null; b.toolProgress = 1; b.count=0;
                 b.text = s.textChoice; b.typing = s.typingChoice;
                 if (b.effect != b.nextEffect || b.replay) b.started = now;
@@ -643,11 +649,9 @@ namespace Hypr
             run("dot", 60, 6.25);
             if (model.point.x != x || !(Math.Abs(x - model.trail[2].x - 15) < .1))
                 throw new InvalidOperationException("Incorrect hotspot or trail length");
-            s.profile=1;
             run("prSlipNA",1,6.25); run("middle",1,6.25);
             if(model.b.value.tail<.5 || model.b.value.reaction!=0)
                 throw new InvalidOperationException("Interrupted tool cut off a moving trail");
-            s.profile=0;
             run("resize", 180, 0);
             angle = Math.PI / 2;
             run("resize", 1, 0);
@@ -685,7 +689,7 @@ namespace Hypr
             if (model.b.value.typing>.35 || model.b.value.bar<4 || model.b.fold!=0)
                 throw new InvalidOperationException("Interrupted typing bridge");
             s.duration=560;
-            foreach(string operation in new[]{"copy","paste"})
+            foreach(string operation in new[]{"copy","cut","paste"})
             {
                 run("text",120,0);
                 run(operation,8,0);

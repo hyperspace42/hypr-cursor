@@ -572,7 +572,7 @@ namespace Hypr
                 ink.retire=1.42*r*Smooth((t-.18)/.67);
                 ink.rhythm=Smooth(t/.73);
                 tr.Rotate(p.angle);
-                tr.Translate(0,-.38*(r+p.gap*.5)*Clamp(t-turn));
+                tr.Translate(0,-.38*(r+p.gap*.5)*Clamp(t-2*turn));
                 Paint(2*r);
             }
             else if (kind == "copy")
@@ -693,17 +693,6 @@ namespace Hypr
                 if(rim>0 && sweep>0)Stroke(Bounds(-e,-e,e,e),0,rim,accent,Math.Min(settings.edge,.39*rim),
                        m.ringPower*(1-Smooth(ringProgress)),orbit,sweep-Pi/2,sweep);
             }
-            if (s.profile == 1 && free > 0 && s.trailSize > 0)
-            {
-                for (int i = 2; i >= 0; i--)
-                {
-                    double x = m.trail[i].x - m.point.x, y = m.trail[i].y - m.point.y;
-                    double k = Clamp(Norm(x, y) / (s.trailSize * (i + 1) / 3 * .7)) * free;
-                    if (k <= 0) continue;
-                    double size = r * (.83 - .16 * i) * Math.Sqrt(k);
-                    Capsule(x * free, y * free, 0, size, normal, Math.Min(size * .45, s.edge), k);
-                }
-            }
             double tap = 1 - Clamp(Math.Max(Math.Max((p.axis + p.cross) / r,p.bar/(2.4*r)), Math.Max(wheel, p.typing)));
             if (Motion.Adobe(body.effect) || body.effect=="longPress")
                 tap *= 1-Clamp(p.reaction);
@@ -765,7 +754,7 @@ namespace Hypr
                 return;
             }
             diameter = Math.Max(2, diameter);
-            if (s.profile == 0 && free > 0)
+            if (free > 0)
             {
                 Vec a=m.trail[0], b=m.trail[1], end=m.trail[2], origin=m.point;
                 double x=(end.x-origin.x)*free,y=(end.y-origin.y)*free;

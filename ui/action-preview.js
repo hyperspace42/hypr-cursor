@@ -35,24 +35,7 @@ function drawExtraReaction(c,kind,elapsed,r,edge,halo,cap){
   }
   halo();
   const rise=ms=>ms<=0?0:1-Math.exp(-.018*ms)*(Math.cos(.020*ms)+.9*Math.sin(.020*ms));
-  if(kind==='cutOn'){
-    const ms=elapsed%1150;
-    const k=.78*ease(ms/230)*(1-ease((ms-240)/270)),seam=ease(k/.45);
-    const squeeze=.055*ease(ms/105)*(1-ease((ms-105)/145))-
-      .045*ease((ms-332)/160)*(1-ease((ms-492)/128));
-    if(k===0){c.scale(1-squeeze,1+squeeze);dot()}
-    else for(const side of [-1,1]){
-      c.save();c.translate(side*r*k,0);c.scale(side*(1-squeeze),1+squeeze);
-      function half(radius,chord,tint){
-        const angle=Math.acos(clamp(chord/radius));
-        c.fillStyle=tint;c.beginPath();c.arc(0,0,radius,-angle,angle);c.closePath();c.fill();
-      }
-      const rim=Math.min(edge,(.46-.195*seam)*r);
-      if(rim)half(r,0,borderColor);
-      half(r-rim,rim*seam,cursorTint(side===1?ease(k/.78):0,false).fill);
-      c.restore();
-    }
-  }else if(kind==='forbidden'){
+  if(kind==='forbidden'){
     const t=elapsed%1700;
     const k=reduce.matches?1:t<1110?1-springStep(t/1000,24,1-.36*Math.sqrt(+spring.value*.01))[0]:
       Math.max(0,springStep(Math.min(t-1110,150)/1000,32,.82)[0]);

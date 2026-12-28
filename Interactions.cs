@@ -81,6 +81,7 @@ namespace Hypr
         internal bool Step(Input f,Settings s,double now,double dt,double scale)
         {
             bool context=s.enabled && s.context;
+            if(f.shortcut=="cut" && (!s.cutOn || s.reduced || f.middle || f.taps!=0))f.shortcut=null;
             bool command=context && !s.reduced && !f.left && !f.middle && ActionMotion.Enabled(f.gesture,s);
             if (!context || !s.aeOn || f.cancelTyping || f.taps!=0) motion.undoUntil=0;
             else if (f.undo) motion.undoUntil=now+400;
@@ -171,8 +172,8 @@ namespace Hypr
                 {
                     bool middle=(f.taps&4)!=0;
                     effect=middle?"middle":f.shortcut;
-                    bool caret=f.kind=="text" && (effect=="copy" || effect=="paste");
-                    effectEnd=now+(middle?Math.Max(410,s.duration*.85+70):caret?390:Math.Max(1120,s.duration+480));
+                    bool brief=effect=="cut" || (f.kind=="text" || motion.b.clipboard) && Motion.Clipboard(effect);
+                    effectEnd=now+(middle?Math.Max(410,s.duration*.85+70):brief?390:Math.Max(1120,s.duration+480));
                     if (effect!=null && motion.b.effect==effect) motion.Replay();
                     if (middle) { origin=f.p; tracking=true; autoScroll=false; }
                     editEnd=0;

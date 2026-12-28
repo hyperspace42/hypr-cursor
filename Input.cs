@@ -191,7 +191,12 @@ namespace Hypr
             public IntPtr active,focus,capture,menu,move,caret;
             public int l,t,r,b;
         }
-        [StructLayout(LayoutKind.Sequential)] struct Bounds { public int x,y,width,height; }
+        [StructLayout(LayoutKind.Sequential)] internal struct Bounds
+        {
+            public int left,top,right,bottom;
+            public int width { get { return right-left; } }
+            public int height { get { return bottom-top; } }
+        }
         [StructLayout(LayoutKind.Sequential)] struct LastInput
         {
             public int size,time;
@@ -207,6 +212,9 @@ namespace Hypr
         [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd,StringBuilder text,int limit);
         [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd,int flag);
         [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd,out Bounds rect);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd,out Bounds rect);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string type,string title);
         [DllImport("user32.dll",EntryPoint="GetWindowLongW")] static extern int GetWindowLong(IntPtr hwnd,int index);
         static readonly Func<int,bool> Down=key=>GetAsyncKeyState(key)<0;
 
@@ -290,6 +298,31 @@ namespace Hypr
             }
             return true;
         }
+        // Premiere can give the timeline and Export identical panel titles and arrow cursors.
+        internal static bool TimelineLayout(Bounds frame,Bounds strip,double scale)
+        {
+            double gap=6*scale;
+            return strip.width>=28*scale && strip.width<=104*scale && frame.width>3*strip.width &&
+                frame.height>=150*scale && Math.Abs(frame.left-strip.right)<=gap &&
+                Math.Abs(frame.top-strip.top)<=gap && Math.Abs(frame.bottom-strip.bottom)<=gap;
+        }
+        static bool BesideTools(IntPtr panel,IntPtr frame,IntPtr root)
+        {
+            Bounds pane,box,strip;
+            if (frame==IntPtr.Zero || frame==panel || !SeparatePane(frame,root) ||
+                !GetWindowRect(panel,out pane) || !GetWindowRect(frame,out box)) return false;
+            double scale=Display.Scale(Display.At(new XY(box.left,box.top)),1);
+            if (pane.top-box.top<14*scale) return false;
+            IntPtr sibling=IntPtr.Zero;
+            for(int i=0;i<32;i++)
+            {
+                sibling=FindWindowEx(root,sibling,"DroverLord - Window Class",null);
+                if(sibling==IntPtr.Zero) break;
+                if(sibling!=frame && IsWindowVisible(sibling) && GetWindowRect(sibling,out strip) &&
+                    TimelineLayout(box,strip,scale)) return true;
+            }
+            return false;
+        }
         internal bool Timeline(IntPtr hwnd,IntPtr root,bool select=false,bool tool=false)
         {
             int pid,owner;
@@ -297,6 +330,7 @@ namespace Hypr
                 return false;
             // A native Premiere selection cursor is only a hint for this frame, never a learned panel.
             bool known=tool, unnamed=select && SeparatePane(hwnd,root);
+            IntPtr panel=hwnd,frame=IntPtr.Zero;
             for (int i=0;i<12 && hwnd!=IntPtr.Zero;i++,hwnd=GetAncestor(hwnd,1))
             {
                 if (GetWindowText(hwnd,className,className.Capacity)>0)
@@ -309,12 +343,16 @@ namespace Hypr
                         if (title.Equals(name,StringComparison.OrdinalIgnoreCase) || title.StartsWith(name+":",StringComparison.OrdinalIgnoreCase))
                             known=true;
                 }
-                if (GetClassName(hwnd,className,className.Capacity)>0 &&
-                    className.ToString().IndexOf("Timeline",StringComparison.OrdinalIgnoreCase)>=0) known=true;
+                if (GetClassName(hwnd,className,className.Capacity)>0)
+                {
+                    string type=className.ToString();
+                    if (type.IndexOf("Timeline",StringComparison.OrdinalIgnoreCase)>=0) known=true;
+                    if (hwnd!=root && type=="DroverLord - Window Class") frame=hwnd;
+                }
                 if (hwnd==root) break;
                 if (hwnd==timeline && root==timelineRoot && SeparatePane(hwnd,root)) known=true;
             }
-            return known || unnamed;
+            return known || unnamed || BesideTools(panel,frame,root);
         }
         internal static void WheelAxis(ref Input input,string app,bool ctrl,bool alt,bool composition,bool timeline=false)
         {
@@ -447,10 +485,9 @@ namespace Hypr
             {
                 if(z && !undo) input.gesture=shift?EditGesture.Redo:EditGesture.Undo;
                 else if(y && !redo && !shift) input.gesture=EditGesture.Redo;
-                else if(x && !cut && !shift) input.gesture=EditGesture.Cut;
             }
             input.undo=input.gesture==EditGesture.Undo;
-            undo=z; redo=y; cut=x;
+            undo=z; redo=y;
             input.cancelTyping|=down(9) || down(27);
             bool suppress=ctrl || system || input.cancelTyping;
             if (!system)
@@ -458,6 +495,7 @@ namespace Hypr
                 input.editing=!suppress && (down(8) || down(46) || down(13));
                 if (c&&!copy) input.shortcut="copy";
                 if (v&&!paste) input.shortcut="paste";
+                if (x&&!cut&&!shift) input.shortcut="cut";
             }
             bool caret=input.kind=="text" || Motion.AdobeText(input.kind);
             if (input.activity && (typing || still || caret || suppress)) checkKeysUntil=now+28;
@@ -482,7 +520,7 @@ namespace Hypr
                 }
                 else pressed=0;
             }
-            copy=c; paste=v;
+            copy=c; paste=v; cut=x;
         }
         public void Dispose()
         {

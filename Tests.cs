@@ -141,8 +141,17 @@ namespace Hypr
                     c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(x=>x>0))")=="true","preview canvas");
                 Check(Js(w,@"document.getElementById('reactionStyles').click();
                     const buttons=[...document.querySelectorAll('#reactions [data-effect]')];
-                    return buttons.length===5 && buttons.every(b=>{
-                        b.click();return document.getElementById('state').textContent.length>0;
+                    const cut=document.querySelector('#cutCard input');
+                    const label=document.querySelector('#cutCard span').getBoundingClientRect(),toggle=cut.getBoundingClientRect();
+                    if(label.right>toggle.left && label.top<toggle.bottom && label.bottom>toggle.top)return false;
+                    if(!cut.checked||buttons.slice(0,3).map(b=>b.dataset.effect).join(',')!=='copy,paste,cut')return false;
+                    cut.click();
+                    return !cut.checked && buttons.length===6 && buttons.every(b=>{
+                        const k=b.dataset.effect;
+                        b.click();
+                        if(!reduce.matches && clipboardActions.includes(k) &&
+                            (demoPose(k,demoStart+360)!=='text'||demoPose(k,demoStart+800)!==k||demoPose(k,demoStart+1060)!=='text'))return false;
+                        return document.getElementById('state').textContent.length>0;
                     })")=="true","reaction previews");
                 Check(Js(w,@"const q=id=>document.getElementById(id);
                     const buttons=[...q('reactionControls').querySelectorAll('[data-reaction]')];
@@ -162,7 +171,7 @@ namespace Hypr
                         if(demoPose('sleep',demoStart+2000)!=='sleep' || sample.idleMs<=5000)return false;
                         return demoPose('sleep',demoStart+6100)==='dot' && sample.wakeAt===demoStart+6000;
                     })")=="true","reaction demos independent of toggles");
-                Check(Js(w,@"const keys=['releaseOn','pickOn','penOn','historyOn','cutOn','sliderOn'];
+                Check(Js(w,@"const keys=['releaseOn','pickOn','penOn','historyOn','sliderOn'];
                     document.querySelector('[aria-controls=effectsPanel]').click();
                     const ban=document.getElementById('forbidden');
                     ban.click();
@@ -176,7 +185,7 @@ namespace Hypr
                         el.click();
                         row.dispatchEvent(new Event('pointerleave'));
                         return !experiment&&!el.checked;
-                    })")=="true","seven interactive previews");
+                    })")=="true","interactive effect previews");
                 Check(Js(w,@"const q=id=>document.getElementById(id);
                     function cross(a,b){
                         const row=q(a).closest('.toggle'),next=q(b).closest('.toggle');
@@ -189,7 +198,7 @@ namespace Hypr
                         row.parentElement.dispatchEvent(new PointerEvent('pointerleave'));
                         return !experiment;
                     }
-                    return cross('cutOn','forbidden') && cross('forbidden','sliderOn') && cross('sliderOn','pickOn')")=="true","continuous hover across effects and divider");
+                    return cross('historyOn','forbidden') && cross('forbidden','sliderOn') && cross('sliderOn','pickOn')")=="true","continuous hover across effects and divider");
                 Check(Js(w,@"document.getElementById('browserGroup').click();
                     const rows=[...document.querySelectorAll('#browserEffects input')];
                     return rows.length===6 && rows.every(el=>{
@@ -203,7 +212,8 @@ namespace Hypr
                     })")=="true","six browser previews");
                 Js(w,"document.getElementById('commonGroup').click()");
                 Js(w,@"const q=s=>document.querySelector(s);
-                    q('#native').click(); q('#theme').click(); q('#profiles button:last-child').click();
+                    q('#native').click(); q('#theme').click();
+                    q('#trailSize').value=23;
                     q('#texts button:first-child').click();q('#typing button:last-child').click();
                     q('#typingThreshold').value=7;q('#typingDelay').value=1550;
                     q('#typingStartDelay').value=300;q('#sleepDelay').value=23;
@@ -213,7 +223,7 @@ namespace Hypr
                     size.dispatchEvent(new Event('change',{bubbles:true}));");
                 Wait(()=>app.settings.size==9,"UI → settings");
                 Settings s=app.settings;
-                Check(!s.enabled && !s.hotkeyOn && !s.light && s.profile==1 && s.hoverSize==115 && s.textChoice==0 && s.typingChoice==2,
+                Check(!s.enabled && !s.hotkeyOn && !s.light && s.trailSize==23 && s.hoverSize==115 && s.textChoice==0 && s.typingChoice==2,
                     "UI choices: "+storage.json.Serialize(s));
                 Check(s.typingThreshold==7 && s.typingDelay==1550,"typing settings");
                 app.Hotkey();
@@ -404,6 +414,16 @@ namespace Hypr
                     Check(input.Composition(list.Handle,host.Handle),"explicit composition");
                     list.Text="Таймлайн: Test";
                     Check(input.Timeline(list.Handle,host.Handle) && !input.Timeline(pane.Handle,host.Handle),"Premiere timeline only");
+                    foreach (int d in new[]{1,2})
+                    {
+                        var tools=new InputWindow.Bounds {left=439*d,top=79*d,right=508*d,bottom=1372*d};
+                        var frame=new InputWindow.Bounds {left=508*d,top=79*d,right=2485*d,bottom=1372*d};
+                        Check(InputWindow.TimelineLayout(frame,tools,d),"Premiere timeline before first tool hover");
+                        frame.left=0; frame.right=2560*d;
+                        Check(!InputWindow.TimelineLayout(frame,tools,d),"full-width Premiere export panel");
+                        frame.left=508*d; frame.bottom=690*d;
+                        Check(!InputWindow.TimelineLayout(frame,tools,d),"unrelated panel beside tools");
+                    }
                     Check(input.Timeline(pane.Handle,host.Handle,true) && !input.Timeline(pane.Handle,host.Handle),
                         "Premiere selection hint lasts one frame");
                     Check(!input.RememberTimeline("prHand",pane.Handle,host.Handle) &&
@@ -472,12 +492,12 @@ namespace Hypr
                 Check(pressed[(40*80+40)*4]==22,"pressed selection dot lost its colour on "+kind);
                 s.reduced=true;
             }
-            s.edge=0;s.profile=1;
+            s.edge=0;
             motion.Tick(s,"dot",0,0,false,0,0,0,1,.01);
             motion.trail[2].x=-7;
             var trail=Raster(renderer,motion,s);
             s.outline="#00ff00";
-            Check(trail.SequenceEqual(Raster(renderer,motion,s)),"disabled outline on fading trail");
+            Check(trail.SequenceEqual(Raster(renderer,motion,s)),"disabled outline on moving drop");
             s.edge=1;s.outline="auto";s.accent="#9388ef";
             motion.Reset(0,0);
             motion.Tick(s,"aePick",0,0,false,0,0,0,1,.004);
@@ -569,12 +589,12 @@ namespace Hypr
             string data=library.Export("Test");
             Check(!data.Contains("hotkey") && !data.Contains("excluded") && !data.Contains("hideCapture") &&
                 !data.Contains("bindings"),"portable style contains no system settings");
-            Check(!data.Contains("forbiddenOn") && !data.Contains("fastScrollOn"),"standard reactions in new presets");
-            File.WriteAllText(path,data.Replace("\"cutOn\":","\"forbiddenOn\":false,\"fastScrollOn\":false,\"cutOn\":"));
+            Check(!data.Contains("forbiddenOn") && !data.Contains("fastScrollOn") && !data.Contains("\"profile\""),"retired preset options");
+            File.WriteAllText(path,data.Replace("\"cutOn\":","\"profile\":1,\"forbiddenOn\":false,\"fastScrollOn\":false,\"cutOn\":"));
             library.Import(path);
             library=new Presets(prefs);
             Check(library.items.Count==2 && library.items[0].name=="Test (2)" &&
-                (string)library.items[0].style["feel"]=="soft","preset round trip");
+                (string)library.items[0].style["feel"]=="soft" && !library.items[0].style.ContainsKey("profile"),"preset round trip");
             library.items[0].style["enabled"]=false;
             File.WriteAllText(path,library.Export("Test (2)"));
             try {library.Import(path);throw new Exception("injected preset accepted");}
@@ -827,12 +847,12 @@ namespace Hypr
                     Check(migrated.typingThreshold==3 && migrated.typingDelay==900,"legacy typing settings");
                     File.WriteAllText(prefs.file,prefs.json.Serialize(new {linkChoice=3,hoverSize=125}));
                     Check(prefs.Load().hoverSize==125,"keep custom scale");
-                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {hoverSize=160,selectionOn=false,fastScrollOn=false,wakeOn=false,duration=730,typingIn=230,typingOut=510,typingDelay=1250}));
+                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {hoverSize=160,profile=1,trailSize=27,selectionOn=false,fastScrollOn=false,wakeOn=false,duration=730,typingIn=230,typingOut=510,typingDelay=1250}));
                     var upgraded=prefs.Load();
                     Check(upgraded.typingStartDelay==0 && upgraded.typingDelay==1250 && upgraded.duration==730 &&
                         upgraded.sleepOn && upgraded.sleepDelay==5,"keep saved pause without treating morph speeds as delays");
                     Check(upgraded.hoverSize==160 && !upgraded.wakeOn && !prefs.json.Serialize(upgraded).Contains("selectionOn") &&
-                        !prefs.json.Serialize(upgraded).Contains("fastScrollOn"),
+                        !prefs.json.Serialize(upgraded).Contains("fastScrollOn") && upgraded.trailSize==27 && !prefs.json.Serialize(upgraded).Contains("\"profile\""),
                         "preserve scale and reaction preferences after upgrade");
                     prefs.Save(new Settings {hoverSize=160});
                     Check(prefs.Load().hoverSize==160,"keep scale set after upgrade");

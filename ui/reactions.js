@@ -140,7 +140,7 @@ function drawExperiment(c,now){
     if(disk)disc(c,0,0,disk*.5*(1-.12*press),diskColor,+$('backing').value/100);
   }
   const cap={diameter:d,length:0,bend:0};
-  if(['browserZoomOn','historyOn','cutOn','forbidden','sliderOn'].includes(kind)){
+  if(['browserZoomOn','historyOn','forbidden','sliderOn'].includes(kind)){
     if(enabled||kind==='forbidden')drawExtraReaction(c,kind,elapsed,r,edge,halo,cap);
     else {halo();drawDrop(c,cap,false,cursorTint())}
   }else if(kind==='browserVideoOn'){

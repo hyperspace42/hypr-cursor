@@ -34,22 +34,21 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,[tabindex]:focus
 ::selection{background:#ff726177}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0;pointer-events:none}
 .round{width:var(--control);height:var(--control);border-radius:50%;background:var(--card)}
-.round:hover,.switch button:hover,.mode button:hover,#profiles button:hover,.tabs button:hover,#poses button:hover,.demoButton:hover{background:var(--rim)}
+.round:hover,.switch button:hover,.mode button:hover,.tabs button:hover,#poses button:hover,.demoButton:hover{background:var(--rim)}
 header,.brand,.controls,.switch,.mode,.line,.palette,.setting,.toggle,#families,.keys{display:flex;align-items:center}
 header{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;padding:clamp(9px,calc(4svh - 14px),27px) 0}
 .brand{font:760 clamp(23px,2.16vw,32px)/1 Allo,Geist,sans-serif;letter-spacing:-.046em;font-variation-settings:"ROND" 84}
 .brand svg{height:clamp(32px,3vw,42px);width:auto;aspect-ratio:1;margin-right:8px}
 .brand span{margin-left:7px;font:550 .77em/1 Geist,sans-serif;letter-spacing:-.04em}
 .controls{gap:clamp(7px,1vw,14px);justify-content:flex-end}
-.switch,.mode,#profiles{background:var(--press);border-radius:40px;padding:4px;gap:3px}
-.switch button,.mode button,#profiles button{border-radius:30px;font-size:14px;padding:0 15px;min-height:clamp(30px,4svh,39px);color:var(--muted);font-weight:550}
+.switch,.mode{background:var(--press);border-radius:40px;padding:4px;gap:3px}
+.switch button,.mode button{border-radius:30px;font-size:14px;padding:0 15px;min-height:clamp(30px,4svh,39px);color:var(--muted);font-weight:550}
 .switch svg{width:17px;height:17px}
 .switch button{padding-inline:clamp(7px,1vw,17px);font-size:clamp(12px,1.1vw,15px);gap:clamp(5px,.7vw,10px)}
 .appBadge{display:grid;place-items:center;width:21px;height:21px;border-radius:6px;color:#c9b9ff;background:#352459;font-size:12px;font-weight:650;letter-spacing:-.04em}
 #prMode .appBadge{background:#24235a;color:#abaeff}
 .switch button[aria-pressed=true]{color:var(--opposite);background:var(--pick)}
-#profiles [aria-pressed=true]{color:var(--ink);background:var(--card);box-shadow:0 2px 6px #40271b0b}
-.mode button{font-size:13px;padding:0 13px}
+.mode button{font-size:13px;padding:0 13px;white-space:nowrap}
 .mode [aria-pressed=true],#poses [aria-pressed=true],.tabs [aria-pressed=true],.choices [aria-pressed=true]{background:var(--pick);color:var(--opposite)}
 #morph:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--punch)}
 .light #sun,:root:not(.light) #moon{display:none}
@@ -190,11 +189,6 @@ h2,#families button{font:650 clamp(20px,1.66vw,25px)/1.22 Allo,Geist,sans-serif;
 #reset:hover{color:var(--ink)}
 #panels{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;padding:clamp(8px,2cqh,18px) var(--pad) var(--stack);scroll-padding-block:12px}
 .panel{min-width:0;display:flex;flex-direction:column;gap:clamp(8px,calc(10cqh - 37px),32px);animation:reveal .19s var(--ease)}
-#profiles{display:grid;grid-template-columns:1fr 1fr;border-radius:16px}
-.mode button,#profiles button{white-space:nowrap}
-#profiles button{border-radius:12px;font-size:14px;min-height:clamp(29px,6.6cqh,42px)}
-#profiles svg{width:33px;height:23px}
-#profiles button[aria-pressed=true] svg{color:var(--punch)}
 .setting,.toggle{font-size:clamp(13px,3.68cqw,17px);font-weight:550;gap:7px}
 .value{font-size:.91em;letter-spacing:-.01em;color:var(--ink);font-variant-numeric:tabular-nums;background:var(--press);border-radius:9px;padding:3px 8px;min-width:55px;text-align:center}
 .paletteTitle output{font:500 13px/1.3 Consolas,monospace;letter-spacing:0}
@@ -327,7 +321,14 @@ input[type=range]::-moz-range-thumb{background:var(--punch);width:15px;height:15
 kbd{display:inline-grid;place-items:center;padding:1px 5px;font:inherit;background:var(--card);color:var(--ink);border-radius:6px;min-width:21px}
 .choices,#reactions,#reactionControls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(7px,.86vw,15px);margin-top:clamp(7px,1.4svh,15px);animation:reveal .2s var(--ease)}
 #toolCards{grid-template-columns:repeat(7,minmax(0,1fr))}
-#reactions,#reactionControls{grid-template-columns:repeat(5,minmax(0,1fr))}
+#reactionControls{grid-template-columns:repeat(5,minmax(0,1fr))}
+#reactions{grid-template-columns:1.13fr 1fr 1.32fr 1.1fr 1fr 1.03fr}
+#cutCard{min-width:0;position:relative;display:grid}
+#reactions #cutCard button{padding-right:44px}
+#reactions #cutCard button:before{display:none}
+#cutCard .toggle{position:absolute;right:0;inset-block:0;padding:0 7px}
+#cutCard input{width:32px;height:20px}
+#cutCard input:checked:after{transform:translateX(12px)}
 .choices button,#reactions button,#reactionControls>div{position:relative;min-width:0;border-radius:var(--tile);background:var(--card);font-weight:550;box-shadow:inset 0 0 0 1px transparent}
 .choices button{flex-direction:column;gap:3px;padding:7px 5px clamp(8px,1.35svh,16px);font-size:clamp(13px,1.14vw,16px)}
 .choices button[aria-pressed=true]{background:var(--pick);color:var(--opposite)}
@@ -357,7 +358,9 @@ kbd{display:inline-grid;place-items:center;padding:1px 5px;font:inherit;backgrou
 #catalogItems button[aria-pressed=true]{background:var(--pick);color:var(--opposite)}
 #toolTitle{font-size:clamp(18px,1.6vw,24px)}
 @media(max-width:1120px){
-  #reactions button:before{right:7px;border-width:3px 0 3px 5px}
+  #reactions button:before{display:none}
+  #reactions button{padding-inline:6px;gap:3px;font-size:clamp(11px,1.2vw,13px)}
+  #reactions canvas{width:3.5vw}
   #reactionControls button{padding-inline:7px}
   #reactionControls .toggle{padding-inline:8px}
   #reactionControls small{font-size:10.8px}
@@ -371,7 +374,7 @@ kbd{display:inline-grid;place-items:center;padding:1px 5px;font:inherit;backgrou
   #reactionControls small{display:none}
   #reactionControls .toggle input{width:34px;height:20px}
   #reactionControls .toggle input:checked:after{transform:translateX(14px)}
-  #reactions canvas{width:33px}
+  #reactions canvas{width:3.5vw}
   #reactions button{padding-inline:6px}
   #reactions small{font-size:11px}
   #toolCards small{left:6px;top:6px;font-size:10px;line-height:15px;min-width:15px}
@@ -430,7 +433,10 @@ body.focus #shelf{display:none}
   #shelf{order:1}aside{order:2;container-type:inline-size}.panel{gap:18px}.tabs button{height:56px}#panels{overflow:visible;padding-bottom:18px}
   .palette{justify-content:flex-start;gap:clamp(9px,3vw,26px)}.swatch,.custom{width:min(7vw,38px)}
   .choices{margin-top:8px}.choices canvas{height:58px}.choices button{font-size:13px}
-  #reactions{margin-top:8px}
+  #reactions{margin-top:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #reactions #cutCard button{padding-right:0}
+  #cutCard .toggle{bottom:auto}
+  #reactions canvas{width:38px}
   #reactionControls{display:flex;flex-wrap:wrap}
   #reactionControls>div{flex:1 0 30%}
   #reactions button{flex-direction:column;justify-content:center;text-align:center;padding:8px 0;font-size:12px}#reactions button:before{display:none}
@@ -472,7 +478,8 @@ body.focus #shelf{display:none}
 @media(max-width:540px){
   #reactionControls>div{flex-basis:45%}
   #reactions{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #reactions button:last-child{grid-column:span 2}
+  #reactions #cutCard button{padding-right:36px}
+  #cutCard .toggle{bottom:0;padding:0 4px}
   #reactions button{flex-direction:row;gap:6px}
   .switch button{font-size:12px}
   .appBadge+span{display:none}
@@ -607,14 +614,10 @@ body.focus #shelf{display:none}
       <div class="line"><h2 id="panelTitle">Форма</h2><button id="reset" title="Вернуть исходный вид и движение курсора"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1.8 7M3 4v6h6"/></svg>Сбросить</button></div>
     <div id="panels">
     <div class="panel" id="formPanel">
-      <div id="profiles" role="group" aria-label="Поведение курсора">
-        <button aria-pressed="true"><svg viewBox="0 0 40 24"><path d="M6 17 Q22 22 32 6" stroke="currentColor" stroke-width="8"/></svg>Капля</button>
-        <button aria-pressed="false"><svg viewBox="0 0 40 24"><g stroke="none" fill="currentColor"><circle cx="6" cy="18" r="2.5"/><circle cx="14" cy="17" r="3.5"/><circle cx="23" cy="14" r="4.5"/><circle cx="33" cy="7" r="6"/></g></svg>Шлейф</button>
-      </div>
       <div data-preview="dot"><label class="setting" for="size">Диаметр точки<output for="size" id="pixels" class="value"></output></label>
         <input id="size" type="range" min="5" max="20" value="6">
       </div>
-      <div data-preview="flow"><label class="setting" for="trailSize">Длина шлейфа<output for="trailSize" class="value"></output></label>
+      <div data-preview="flow"><label class="setting" for="trailSize">Длина капли<output for="trailSize" class="value"></output></label>
         <input id="trailSize" type="range" min="0" max="48" value="15">
       </div>
       <div data-preview="link"><label class="setting" for="hoverSize">Размер на ссылках<output for="hoverSize" class="value"></output></label>
@@ -685,7 +688,7 @@ body.focus #shelf{display:none}
         <div data-preview="resize"><label class="setting" for="otherDeform">Остальные<output class="value" for="otherDeform"></output></label>
         <input id="otherDeform" type="range" min="0" max="150" value="100" aria-label="Деформация других форм"></div>
       </div>
-      <div data-preview="flow"><label class="setting" for="stretch">Инерция шлейфа<output for="stretch" class="value"></output></label>
+      <div data-preview="flow"><label class="setting" for="stretch">Инерция капли<output for="stretch" class="value"></output></label>
         <input id="stretch" type="range" min="0" max="100" value="55">
       </div>
       <div data-preview="scrollY"><label class="setting" for="scrollSize">Длина при прокрутке<output for="scrollSize" class="value"></output></label>
@@ -724,7 +727,6 @@ body.focus #shelf{display:none}
       <div id="commonEffects" role="group" aria-labelledby="commonGroup">
         <label class="toggle"><span>Отскок<small>При отпускании после перетаскивания</small></span><input id="releaseOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Отмена и повтор<small>Ctrl + Z · Ctrl + Y · Ctrl + Shift + Z</small></span><input id="historyOn" type="checkbox" role="switch" checked></label>
-        <label class="toggle"><span>Вырезание<small>Ctrl + X</small></span><input id="cutOn" type="checkbox" role="switch" checked></label>
         <button id="forbidden" class="toggle" title="Показать анимацию запрета"><span>Недоступное действие<small>Когда Windows показывает запрет</small></span><small>Всегда</small></button>
         <label class="toggle"><span>Ползунки<small>Растяжение вдоль шкалы</small></span><input id="sliderOn" type="checkbox" role="switch" checked></label>
         <div id="aeEffectsTitle" role="heading" aria-level="3"><span class="appBadge" aria-hidden="true">Ae</span>After Effects</div>
@@ -789,6 +791,10 @@ body.focus #shelf{display:none}
     <div id="reactions" role="group" aria-label="Демонстрация автоматических реакций" hidden>
       <button data-effect="copy" title="Копирование · Ctrl + C"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Копировать<small>Ctrl + C</small></span></button>
       <button data-effect="paste" title="Вставка · Ctrl + V"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Вставить<small>Ctrl + V</small></span></button>
+      <div id="cutCard">
+        <button data-effect="cut" title="Вырезание · Ctrl + X"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Вырезать<small>Ctrl + X</small></span></button>
+        <label class="toggle"><input id="cutOn" type="checkbox" role="switch" aria-label="Анимация вырезания по Ctrl + X" checked></label>
+      </div>
       <button data-effect="right" title="Правая кнопка мыши"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Правый клик<small>ПКМ</small></span></button>
       <button data-effect="middle" title="Обычный клик колёсиком"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Клик СКМ<small>Колесо</small></span></button>
       <button data-effect="pan" title="Автопрокрутка при движении мыши после нажатия СКМ"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Автоскролл<small>СКМ и сдвиг</small></span></button>
