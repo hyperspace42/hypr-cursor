@@ -8,25 +8,6 @@ namespace Hypr
     internal sealed unsafe partial class Renderer
     {
         const double Pi = Math.PI;
-        internal const double ZoomExit=230;
-
-        internal static void ZoomTail(double progress,ref double mid,ref double sweep,ref double orbit,ref double width)
-        {
-            double t=Clamp(progress),caught=sweep*Smooth(t/.72);
-            mid+=caught+.54*t*(2-t);
-            sweep-=caught;
-            orbit*=1-Smooth((t-.58)/.42);
-            width*=1+.17*Smooth((t-.38)/.34);
-        }
-
-        void DrawZoom(double progress,double orbit,double width,double sweep=Pi)
-        {
-            double mid=-Pi/2;
-            ZoomTail(progress,ref mid,ref sweep,ref orbit,ref width);
-            double e=orbit+width,edge=Math.Min(settings.edge,.44*width);
-            if(sweep==0)Capsule(orbit*Math.Cos(mid),orbit*Math.Sin(mid),0,width,accent,edge);
-            else Stroke(Bounds(-e,-e,e,e),0,width,accent,edge,1,orbit,mid,sweep);
-        }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static double Clamp(double x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
@@ -298,7 +279,7 @@ namespace Hypr
         }
         Ink ink;
 
-        void Paint(double diameter, double pressure = 0, double press = 0)
+        void Paint(double diameter, double press = 0)
         {
             int caret = body.text;
             double grip = Clamp(p.grip);
@@ -319,8 +300,7 @@ namespace Hypr
             double ux = scrolling ? ink.scrollX / travel : 0, uy = scrolling ? ink.scrollY / travel : 0;
             double rush = scrolling && settings.fastScrollOn && !settings.reduced ? motion.rush : 0;
             double crest = (now%460)/460*1.6-.3;
-            double kick=Clamp(pressure*1.65);
-            double wheel = scrolling ? 12.4 * Math.Pow(r / 3, .55) * settings.scrollSize * .01 * travel * (.88 + .31*kick + .26*rush) : 0;
+            double wheel = scrolling ? 12.4 * Math.Pow(r / 3, .55) * settings.scrollSize * .01 * travel * (.86 + .34*rush) : 0;
             bool pair = scrolling && xSpan > .001 && cross == 0;
             bool writing = scrolling && stem > 0;
             double bar = writing ? stem + wheel * .5 : ink.dots ? stem + p.typing * 6.8 * Math.Sqrt(settings.size / 6) : stem;
@@ -342,7 +322,7 @@ namespace Hypr
             }
             double gather = scrolling && !writing && !pair ? Smooth(p.tail) * (1 - depth) : 0;
             double direction = 1 - 2*Clamp(p.reverse);
-            double bias = direction * (.105 + .105*kick + .14*gather);
+            double bias = direction * .055;
             double front = wheel * (.5 + bias) + (pair ? xSpan : 0);
             double back = wheel * (.5 - bias) + (pair ? xSpan : 0);
             double split = pair ? xSpan * (1 - Smooth(progress)) : 0;
@@ -436,7 +416,7 @@ namespace Hypr
                                 double along = x * ux + y * uy, side = x * uy - y * ux;
                                 double station = Math.Abs(along) < split ? (along < 0 ? -split : split) : Clamp(along, -back, front);
                                 double f = .5 + direction * ((station + back) / (front + back)-.5);
-                                double thickness = r * depth * ((.16+.03*kick)*Smooth((f-.18)/.78)+.042*Smooth(1-f/.4));
+                                double thickness = r * depth * ((.16+.03*rush)*Smooth((f-.18)/.78)+.042*Smooth(1-f/.4));
                                 if (writing) d -= thickness;
                                 else
                                 {
@@ -445,8 +425,8 @@ namespace Hypr
                                     d = pair ? stroke : Lerp(d, stroke, wheelMix);
                                 }
                                 if (pair && ink.duplicate != 0) tint = ink.duplicate * Smooth(.5 + along * sideSign / r * .63);
-                                double dye = Smooth(f * 1.32 - .17 + kick * .11);
-                                if (rush>0) dye += (1-dye)*.78*rush*Smooth(1-Math.Abs(f-crest)/.34);
+                                double dye = Smooth(f * 1.32 - .12);
+                                if (rush>0) dye += (1-dye)*.52*rush*Smooth(1-Math.Abs(f-crest)/.34);
                                 tint = Lerp(tint, dye, wheelTint);
                             }
                             // Join the real trailing curve at the hotspot. Extruding the whole wheel
@@ -665,7 +645,7 @@ namespace Hypr
             double diameter = Lerp(p.diameter, s.size, Smooth(Math.Max(wheel, p.typing) / .86));
             ink = new Ink { axis = p.axis, scrollX = p.scrollX, scrollY = p.scrollY };
             double r = Math.Max(.65, diameter * .5);
-            double press = Clamp(v.press, -.3, 1.22), pop = Clamp(v.pop, -.4, 1), pressure = Clamp(v.pressure, -.25, 1.6);
+            double press = Clamp(v.press, -.3, 1.22), pop = Clamp(v.pop, -.4, 1);
             double active = Clamp(Math.Max(Math.Max(p.cross, p.axis) / r,
                                   Math.Max(Math.Max(p.bar / (r * 2.4), wheel), Math.Max(p.typing, p.reaction))));
             double free = Smooth(p.tail) * (1 - Smooth(.8*active));
@@ -684,9 +664,7 @@ namespace Hypr
             if(m.web.action!=WebAction.None)BrowserAccent(m.web,s.size*.5);
             if(ActionAccent(m.actions,s.size*.5))return;
             double ringProgress=(now-m.ringAt)/440;
-            if (m.zoomOrbit>0 && m.zoomExit<1)
-                DrawZoom(m.zoomExit,m.ringSize*m.zoomOrbit,m.ringSize*m.zoomRim,Pi*m.ringSweep);
-            else if (m.zoomOrbit==0 && ringProgress>=0 && ringProgress<1)
+            if (ringProgress>=0 && ringProgress<1)
             {
                 double eased=1-Math.Pow(1-ringProgress,3);
                 double orbit=m.ringSize*(1+1.23*m.ringPower+1.58*eased);
@@ -801,15 +779,14 @@ namespace Hypr
             }
             else if (wheel != 0)
             {
-                double lift = .25 * (xx + yy), release = Math.Sin(Pi * Clamp(1 - wheel) * Smooth(p.tail));
-                diameter *= 1 + .075 * release * release;
+                double lift = .25 * (xx + yy);
                 var tail=ink.trail;
                 double gather=1/(1+(tail.endX*tail.endX+tail.endY*tail.endY)/(r*r*2.25));
                 ink.scrollX = gather*(p.scrollX * (1 + xx + lift) + p.scrollY * xy);
                 ink.scrollY = gather*(p.scrollY * (1 + yy + lift) + p.scrollX * xy);
             }
             else tr.Apply(1 + xx - .34 * yy, 1.34 * xy, 1.34 * xy, 1 + yy - .34 * xx);
-            Paint(diameter,pressure,press);
+            Paint(diameter,press);
         }
     }
 }

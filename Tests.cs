@@ -117,12 +117,11 @@ namespace Hypr
                         cards[6].click();q('zoomDirection').lastElementChild.click();
                         const wheel=new WheelEvent('wheel',{deltaY:-120,cancelable:true});
                         if(q('zoom').dispatchEvent(wheel) || q('zoomDirection').firstElementChild.getAttribute('aria-pressed')!=='true')return false;
-                        for(const delay of [260,390,480,640]){
+                        for(const delay of [240,295,340,480,640]){
                             const before=zoomStage(delay),after=zoomStage(0,before);
-                            if(after.release!==before.release||Math.abs(after.restore-before.restore)>.0001)return false;
-                            const end=zoomStage(160,before);
-                            if(end.release && end.restore!==1)return false;
+                            if(after!==before||zoomStage(160,before)!==1)return false;
                         }
+                        for(let i=0;i<=160;i+=5)if(zoomStage(210+i)!==zoomStage(730-i))return false;
                         q(app+'On').click();
                     }
                     q('bindAdobe').click();return true;")=="true","Adobe tools and hover previews");

@@ -8,7 +8,7 @@ namespace Hypr
         internal const double LoadExit=360;
         internal WebAction action;
         internal double start,finish;
-        double zoomAt,zoomFrom,reopenUntil;
+        double zoomAt,zoomFrom;
         bool busy;
 
         internal void Reset() { action=WebAction.None; busy=false; }
@@ -19,15 +19,14 @@ namespace Hypr
 
         internal double ZoomRadius(double now)
         {
-            double k=Math.Max(0,1-(now-zoomAt)/Motion.ZoomRise);
-            if(action==WebAction.ZoomReset)return zoomFrom*k*k*(3-2*k);
-            double target=action==WebAction.ZoomIn?3.5:1.46;
-            double rise=(1-k)*(1+k-1.2*k*k);
-            return zoomFrom+(target-zoomFrom)*rise;
-        }
-        internal double ZoomProgress(double now)
-        {
-            return Math.Max(0,Math.Max((now-finish)/Renderer.ZoomExit,(reopenUntil-now)/130));
+            bool reset=action==WebAction.ZoomReset;
+            bool closing=!reset && now>=finish;
+            double elapsed=now-(closing?finish:zoomAt);
+            double t=Math.Max(0,Math.Min(1,elapsed/Motion.ZoomRise));
+            double k=closing||reset?t:1-t;
+            double target=reset?zoomFrom:action==WebAction.ZoomIn?3.5:1.46;
+            double from=closing||reset?0:zoomFrom;
+            return from+(target-from)*(1-k)*(1+k-1.2*k*k);
         }
 
         internal bool Step(Input f,Settings s,double now,bool loading,bool blocked)
@@ -53,16 +52,15 @@ namespace Hypr
             }
             if(IsZoom(next) && s.browserZoomOn)
             {
-                // Retarget the visible ring, including a partially retracted tail.
-                if(!IsZoom(action) || now>=finish+Renderer.ZoomExit)
+                // Resume at the radius on screen even when the previous ring is shrinking.
+                if(!IsZoom(action) || now>=finish+Motion.ZoomRise)
                 {
-                    zoomAt=start=now; reopenUntil=0;
-                    zoomFrom=next==WebAction.ZoomReset?3.35:.22;
+                    zoomAt=start=now;
+                    zoomFrom=next==WebAction.ZoomReset?3.35:0;
                 }
-                else
+                else if(now>finish || next!=action)
                 {
-                    if(now>finish)reopenUntil=now+130*ZoomProgress(now);
-                    if(next!=action){zoomFrom=ZoomRadius(now);zoomAt=now;}
+                    zoomFrom=ZoomRadius(now);zoomAt=now;
                 }
                 action=next; finish=now+Motion.ZoomHold;
             }
@@ -73,7 +71,7 @@ namespace Hypr
             }
             if(loading && action==WebAction.Load && (busy || now<finish))finish=Math.Max(start+190,now+50);
             busy=loading;
-            if(now>=finish+(action==WebAction.Load?LoadExit:IsZoom(action) && action!=WebAction.ZoomReset?Renderer.ZoomExit:0))
+            if(now>=finish+(action==WebAction.Load?LoadExit:IsZoom(action) && action!=WebAction.ZoomReset?Motion.ZoomRise:0))
                 action=WebAction.None;
             return action!=WebAction.None;
         }
@@ -148,7 +146,9 @@ namespace Hypr
             }
             else if(BrowserMotion.IsZoom(web.action))
             {
-                DrawZoom(web.ZoomProgress(now),r*web.ZoomRadius(now),.32*r*Smooth(ms/65));
+                double orbit=r*web.ZoomRadius(now),width=.32*r*Smooth(ms/65)*Smooth(orbit/r);
+                double e=orbit+width;
+                Stroke(Bounds(-e,-e,e,e),0,width,accent,Math.Min(settings.edge,.44*width),1,orbit);
             }
             else if(web.action==WebAction.Close)
             {

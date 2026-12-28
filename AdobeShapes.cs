@@ -45,7 +45,7 @@ namespace Hypr
         internal static double ToolSeconds(string a,string b,double duration)
         {
             if(Motion.Zoom(b))return Motion.Zoom(a) ? .13 : .175;
-            if(Motion.Zoom(a))return .165;
+            if(Motion.Zoom(a))return .175;
             return Related(a,b) && !Conflicting(drawings[a],drawings[b])
                 ? Clamp(duration*.00043,.19,.405) : Clamp(duration*.00064,.315,.585);
         }
@@ -138,26 +138,6 @@ namespace Hypr
             }
         }
 
-        // Continue from the visible arc, including a partial wheel pulse or an interrupted entry.
-        internal static void ReleaseZoom(Motion m,Settings s,double now)
-        {
-            var b=m.b;
-            double share=b.mix;
-            for(int i=0;i<b.count;i++)
-                if(Related(b.sources[i],b.effect))share+=b.weights[i]*(1-b.mix);
-            double t=Clamp(b.value.reaction)*Clamp((share-.35)/.65);
-            if(t<=0)return;
-            var arc=new StrokePose();
-            arc.Add(drawings[b.effect].marks[0],t,Clamp(m.springValues.press)+.7*Clamp(m.springValues.pressure),1,0,s.spring,0);
-            m.zoomExit=0;
-            m.zoomOrbit=arc.a;
-            m.zoomRim=arc.w;
-            m.ringAt=now;
-            m.ringSize=b.value.diameter*.5;
-            m.ringPower=1;
-            m.ringSweep=Clamp(arc.sweep/Pi);
-        }
-
         Rgb Picked()
         {
             int rgb=motion.picked;
@@ -212,7 +192,6 @@ namespace Hypr
                 for(int k=0;k<shape.marks.Length;k++)
                 {
                     Mark mark=shape.marks[k];
-                    if(motion.zoomOrbit>0 && mark.zoom!=0 && Motion.Zoom(i==last?kind:body.sources[i]))continue;
                     // Finish retracting the old paths before the new ones leave the core.
                     double phase=t*Clamp((group-.35)/.65);
                     if(mark.core)

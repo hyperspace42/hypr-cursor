@@ -1,12 +1,4 @@
 'use strict';
-function zoomTail(progress,mid,sweep,orbit,width){
-  const t=clamp(progress),caught=sweep*smooth(clamp(t/.72));
-  mid+=caught+.54*t*(2-t);
-  sweep-=caught;
-  orbit*=1-smooth(clamp((t-.58)/.42));
-  width*=1+.17*smooth(clamp((t-.38)/.34));
-  return {mid,sweep,orbit,width};
-}
 // Preserve an interrupted transition, including its partially drawn modifiers.
 function toolBlend(previous,kind,progress){
   const shape=adobeMarks[kind];
@@ -81,7 +73,7 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
     if(!group)continue;
     const angle=turn/group*(1-drift)+tilt;
     shape.marks.forEach((m,k)=>{
-      const progress=t*clamp((group-.35)/.65);
+      const progress=t*clamp((group-.35)/.65)*(shape.family==='zoom'?(action?.zoom??1):1);
       if(m.core){
         add(tip,m,progress,weight,angle,group*offset-weight*drift);
         tip.values[4]+=.16*t*weight*(1-group);
@@ -115,21 +107,6 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
     });
   }
   const taken=action?.taken||0;
-  if(action?.release!=null){
-    const ring=lines.get('zoom/0');
-    if(ring){
-      const [x,y,a,b,w,s]=ring.values;
-      const arc=zoomTail(action.release,b,s,a,w);
-      if(action.restore){
-        ring.values=[x,y,lerp(.22,a,action.restore),b,w*action.restore,s];
-      }else if(arc.sweep===0){
-        const px=arc.orbit*Math.cos(arc.mid),py=arc.orbit*Math.sin(arc.mid);
-        ring.values=[px,py,px,py,arc.width];
-      }else ring.values=[x,y,arc.orbit,arc.mid,arc.width,arc.sweep];
-    }
-    const dot=smooth(clamp(1.6*action.release))*(1-action.restore);
-    tip.values=tip.values.map((v,i)=>lerp(v,i===4?1:0,dot));
-  }
   tip.values[4]+=.18*taken;
   if(action?.pen)penBead(c,r,action.pen,edge);
   lines.set('core',tip);

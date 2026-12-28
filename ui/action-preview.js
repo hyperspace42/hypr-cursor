@@ -74,16 +74,12 @@ function drawExtraReaction(c,kind,elapsed,r,edge,halo,cap){
   }else{
     const cycle=Math.floor(elapsed/970),ms=elapsed%970;
     if(kind==='browserZoomOn'){
-      const k=1-clamp(ms/160),reset=cycle%3===2;
-      const radius=r*(reset?3.35*ease(k):lerp(.22,cycle%3?1.46:3.5,(1-k)*(1+k-1.2*k*k)));
-      if(ms<(reset?160:440)){
-        const {mid,sweep,orbit,width}=zoomTail(clamp((ms-210)/230),-pi/2,pi,radius,.32*r*ease(ms/65));
-        c.beginPath();
-        if(sweep)c.arc(0,0,orbit,mid-sweep,mid+sweep);
-        else{
-          const x=orbit*Math.cos(mid),y=orbit*Math.sin(mid);
-          c.moveTo(x,y);c.lineTo(x+.001,y);
-        }
+      const reset=cycle%3===2;
+      const k=reset?clamp(ms/160):1-clamp(ms/160)+clamp((ms-210)/160);
+      const orbit=r*(reset?3.35:cycle%3?1.46:3.5)*(1-k)*(1+k-1.2*k*k);
+      if(orbit>0){
+        const width=.32*r*ease(ms/65)*ease(orbit/r);
+        c.beginPath();c.arc(0,0,orbit,0,2*pi);
         if(width>0)stroke(width);
       }
     }else{

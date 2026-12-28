@@ -27,7 +27,6 @@ function catchWheel(){
   if(!b.wheelCatch)return;
   b.velocity.scrollX=-4*b.value.scrollX;
   b.velocity.scrollY=-4*b.value.scrollY;
-  speed.pressure=Math.min(0,speed.pressure);
 }
 function advanceTrail(dt,soft,bounce){
   const style=$('feel').value,tempo=style==='soft'?1.32:style==='precise'?.67:1;
@@ -63,7 +62,7 @@ function advanceTrail(dt,soft,bounce){
   }
   const force=soft||!custom||!over?0:.17*smooth(clamp((velocity-65)/725));
   const k=force/Math.max(.001,dist*dist);
-  const target={press:+down,pop:0,pressure:0,xx:dx*dx*k,xy:dx*dy*k,yy:dy*dy*k};
+  const target={press:+down,pop:0,xx:dx*dx*k,xy:dx*dy*k,yy:dy*dy*k};
   if(down&&!motion.held){motion.pressX=point.x;motion.pressY=point.y}
   motion.held=down;
   motion.dragging=down&&(motion.dragging||Math.hypot(point.x-motion.pressX,point.y-motion.pressY)>4);

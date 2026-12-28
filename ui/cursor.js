@@ -42,7 +42,7 @@ function previewSpeed(rate){
   for(const alarm of alarms)armPreview(alarm);
   previewDirty=true;wake();
 }
-const springValues={press:0,pop:0,pressure:0,xx:0,xy:0,yy:0,pullX:0,pullY:0,brakeX:0,brakeY:0,recoil:0};
+const springValues={press:0,pop:0,xx:0,xy:0,yy:0,pullX:0,pullY:0,brakeX:0,brakeY:0,recoil:0};
 const trail=[.41,.33,.26].map(f=>({x:0,y:0,vx:0,vy:0,f}));
 const speed={...springValues};
 let profile=0,textChoice=2,shown='link',demoStart=0,previewDirty=true;
@@ -84,12 +84,12 @@ const zoomOut={ae:false,pr:false},directionButtons=[...$('zoomDirection').childr
 let app='',toolStart=0,clickAt=0,toolEnd=0,binding='';
 let previousTool='',displayedTool='',transitionMs=0,entryStart=0;
 let pressAtSwitch=0,releaseStart=0;
-let pulseAt=-1e9,pulse=0,pulseSpeed=0,zoomResume=null;
+let pulseAt=-1e9,pulse=0,pulseSpeed=0,zoomResume=1;
 const isZoomTool=kind=>kind==='prZoomIn'||kind==='prZoomOut'||kind==='aeZoomIn'||kind==='aeZoomOut';
 const revealTime=kind=>isZoomTool(kind)?160:clamp(+duration.value*.79,280,740)/(kind&&kind!=='aeHand'?1.22:1);
 function toolTime(a,b){
   if(isZoomTool(b))return isZoomTool(a)?130:175;
-  if(isZoomTool(a))return 165;
+  if(isZoomTool(a))return 175;
   return relatedTool(a,b)&&!conflicting(adobeMarks[a],adobeMarks[b])
     ?clamp(+duration.value*.43,190,405):clamp(+duration.value*.64,315,585);
 }
@@ -196,19 +196,13 @@ function previewPressure(now){
   return Math.max(toolPressure(now-clickAt),pressAtSwitch*(1-smooth(clamp((now-releaseStart)/145))));
 }
 function actionTime(kind){return isZoomTool(kind)?730:450}
-function zoomStage(ms,from){
-  if(ms>=730)return null;
-  if(ms<210){
-    if(!from)return null;
-    if(from.release<1)return {release:clamp(from.release-ms/130),restore:0};
-    ms=570+from.growth*160+ms;
-  }
-  const growth=clamp((ms-570)/160);
-  return {release:clamp((ms-210)/230),restore:smooth(growth),growth};
+function zoomStage(ms,from=1){
+  if(ms<210)return clamp(from+Math.max(0,ms)/160);
+  return clamp(1-(ms-210)/160)+clamp((ms-570)/160);
 }
 function toolAction(kind,ms){
   if(reduce.matches)return null;
-  if(isZoomTool(kind))return zoomStage(ms);
+  if(isZoomTool(kind))return {zoom:zoomStage(ms)};
   if(kind==='aePick'&&$('pickOn').checked){
     const u=smooth(clamp((ms+260)/240)),amount=smooth(clamp((ms+285)/155))*(1-smooth(clamp((ms-225)/205)));
     const pick=[59,202,181].map((v,i)=>lerp(v,[255,165,61][i],u));
@@ -410,10 +404,10 @@ function demoPose(kind,now){
   const ms=now-demoStart,soft=reduce.matches;
   sample.idleMs=0;sample.wakeAt=-1e9;
   if(demoTimer?.pair){
-    sample.rush=kind==='fastScroll'?1:0;
+    sample.goal.rush=kind==='fastScroll'?1:0;
     return kind==='fastScroll'?'scrollY':kind;
   }
-  sample.rush=kind==='fastScroll'?soft?1:smooth(clamp((ms-220)/460))*smooth(clamp((1730-ms)/420)):0;
+  sample.goal.rush=kind==='fastScroll'?soft?1:smooth(clamp((ms-220)/300))*smooth(clamp((1600-ms)/255)):0;
   if(kind==='fastScroll')return ms>=1750&&!soft?'dot':'scrollY';
   if(kind==='pan'&&reactionTimer&&!soft&&ms>=650&&ms<1900)return 'scrollY';
   if(kind==='longPress'&&!soft&&(ms<420||ms>=1650))return 'dot';
@@ -507,10 +501,10 @@ function canvasSize(canvas,w,h){
   return true;
 }
 function body(){
-  const initial={diameter:6,bar:0,background:0,ink:0,angle:0,axis:0,cross:0,grip:0,scrollX:0,scrollY:0,reverse:0,flow:0,typing:0,tail:1,gap:+$('gap').value,blend:0,reaction:0,heading:0};
+  const initial={diameter:6,bar:0,background:0,ink:0,angle:0,axis:0,cross:0,grip:0,scrollX:0,scrollY:0,reverse:0,rush:0,flow:0,typing:0,tail:1,gap:+$('gap').value,blend:0,reaction:0,heading:0};
   const velocity=Object.fromEntries(Object.keys(initial).map(k=>[k,0]));
   return {value:{...initial},velocity,goal:initial,text:textChoice,typing:typingChoice,fold:0,started:0,
-    ringAt:-1e9,ringSize:0,wakeAt:-1e9,restAt:Infinity,relaxed:0,faded:0,deep:0,idleMs:0,rush:0};
+    ringAt:-1e9,ringSize:0,wakeAt:-1e9,restAt:Infinity,relaxed:0,faded:0,deep:0,idleMs:0};
 }
 const cursorBody=body(),sample=body();
 function aim(b,kind,now=bodyClock(b)){
@@ -661,8 +655,8 @@ function stepBody(b,step,wheel){
   const writingMotion=g.typing||v.typing&&(writing||!to);
   const pen=step&&writingMotion?springStep(step[4]/rate,5100/+duration.value,.86):step;
   if(from!=='wheel'||!g.tail)b.wheelCatch=false;
-  const settle=step&&from==='wheel'&&g.tail?springStep(step[4]/rate,b.wheelCatch?29:clamp(rate*1.45,14,22)+(b===cursorBody?8*motion.gain:0),b.wheelCatch?.85:.81):wheel;
-  const scroll=step&&to==='wheel'?springStep(step[4]/rate,clamp(rate*1.65,14,26),Math.max(.64,1-.56*Math.sqrt(+spring.value/100))):settle;
+  const settle=step&&from==='wheel'&&g.tail?springStep(step[4]/rate,b.wheelCatch?29:clamp(rate*1.35,13,21)+(b===cursorBody?8*motion.gain:0),b.wheelCatch?.85:.84):wheel;
+  const scroll=step&&to==='wheel'?springStep(step[4]/rate,clamp(rate*1.48,13,23),1-.31*Math.sqrt(+spring.value/100)):settle;
   if(step&&from==='wheel'&&to==='wheel'&&
     ((!v.scrollX&&!g.scrollX&&v.scrollY*g.scrollY<-.02)||(!v.scrollY&&!g.scrollY&&v.scrollX*g.scrollX<-.02))){
     v.scrollX=-v.scrollX;v.scrollY=-v.scrollY;u.scrollX=-u.scrollX;u.scrollY=-u.scrollY;
@@ -670,6 +664,10 @@ function stepBody(b,step,wheel){
   }
   for(const key in g){
     if(key==='ink')continue;
+    if(key==='rush'){
+      if(v.rush||g.rush)active=integrate(v,u,g,key,step&&springStep(step[4]/rate,24,1))||active;
+      continue;
+    }
     if(step&&key==='reaction'&&b.effect==='grab'){
       const travel=step[4]/rate*1000/(g.reaction?revealTime():clamp(+duration.value*.63,260,590));
       v.reaction=clamp(v.reaction+clamp(g.reaction-v.reaction,-travel,travel));
@@ -712,7 +710,7 @@ function scrollSpan(d){
   return 12.4*(d/6)**.55*+$('scrollSize').value/100;
 }
 // The same ink stretches into a line or splits into pairs. Only the small cursor tile is sampled.
-function paint(c,p,resolution,cap,pressure,press,tone,caret){
+function paint(c,p,resolution,cap,press,tone,caret){
   const grip=clamp(p.grip);
   const r=Math.max(1,cap.diameter*.5);
   const extent=Math.max(0,p.bar)/(6.8*Math.sqrt((p.previewSize||+radius.value)/6));
@@ -731,8 +729,8 @@ function paint(c,p,resolution,cap,pressure,press,tone,caret){
   const travel=Math.hypot(p.scrollX,p.scrollY),scrolling=travel>.001;
   let ux=p.scrollX/(travel||1),uy=p.scrollY/(travel||1);
   const rush=p.rush||0;
-  const depth=clamp(travel),kick=clamp(pressure*1.65);
-  const length=scrolling?scrollSpan(2*r)*travel*(.88+.31*kick+.26*rush):0;
+  const depth=clamp(travel);
+  const length=scrolling?scrollSpan(2*r)*travel*(.86+.34*rush):0;
   const pair=scrolling&&xSpan>.001&&!cross;
   // The caret and the wheel share the same centreline. Only the ends change.
   const writing=scrolling&&stem>0;
@@ -749,7 +747,7 @@ function paint(c,p,resolution,cap,pressure,press,tone,caret){
     ux=sideSign*Math.cos(angle);uy=sideSign*Math.sin(angle);
   }
   const gather=scrolling&&!writing&&!pair?smooth(clamp(p.tail))*(1-depth):0;
-  const direction=1-2*clamp(p.reverse||0),bias=direction*(.105+.105*kick+.14*gather);
+  const direction=1-2*clamp(p.reverse||0),bias=direction*.055;
   const front=length*(.5+bias)+(pair?xSpan:0),back=length*(.5-bias)+(pair?xSpan:0);
   const split=pair?xSpan*(1-smooth(progress)):0;
   const neck=pair?r*Math.sin(Math.PI*clamp(split/(1.45*r))):0;
@@ -781,7 +779,7 @@ function paint(c,p,resolution,cap,pressure,press,tone,caret){
   const ctx=preview?fine:brush;
   // Pointer motion often changes only the transform of the high-resolution preview.
   if(preview){
-    const key=[...Object.values(p),...Object.values(cap),resolution,pressure,press,caret,color,accent,borderColor,opposing,tone.t,$('edge').value,radius.value].join('|');
+    const key=[...Object.values(p),...Object.values(cap),resolution,press,caret,color,accent,borderColor,opposing,tone.t,$('edge').value,radius.value].join('|');
     if(key===previewKey){
       c.drawImage(detail,0,0,w,h,-startX/unit,-startY/unit,w/unit,h/unit);
       return;
@@ -862,13 +860,13 @@ function paint(c,p,resolution,cap,pressure,press,tone,caret){
         const along=x*ux+y*uy,side=x*uy-y*ux;
         const station=Math.abs(along)<split?(along<0?-split:split):clamp(along,-back,front);
         const f=.5+direction*((station+back)/(front+back)-.5);
-        const thickness=(.16+.03*kick)*smooth(clamp((f-.18)/.78))+.042*smooth(clamp(1-f/.4));
+        const thickness=(.16+.03*rush)*smooth(clamp((f-.18)/.78))+.042*smooth(clamp(1-f/.4));
         let stroke=Math.sqrt(side*side+(along-station)**2)-r*depth*thickness;
         if(neck>0)stroke=join(stroke,Math.sqrt(side*side+(Math.abs(along)+split)**2),neck);
         if(writing)d-=r*depth*thickness;
         else d=pair?stroke:lerp(d,stroke,clamp(travel*2.4+gather));
-        let dye=smooth(clamp(f*1.32-.17+kick*.11));
-        if(rush)dye+=(1-dye)*.78*rush*smooth(clamp(1-Math.abs(f-p.crest)/.34));
+        let dye=smooth(clamp(f*1.32-.12));
+        if(rush)dye+=(1-dye)*.52*rush*smooth(clamp(1-Math.abs(f-p.crest)/.34));
         if(pair&&p.duplicate)tint=p.duplicate*smooth(clamp(.5+along*sideSign/r*.63));
         tint=lerp(tint,dye,pair?progress:depth*(1-.5*gather));
       }
@@ -969,7 +967,7 @@ function writeTransition(c,b,r,scale,caret,tone,xx,xy,yy){
   const ink={...p,glyphs,nx,ny,boundX,boundY,rhythm,clock,
     glue:.56*r*Math.sin(t*Math.PI)*clamp(amount),retire:1.65*r*smooth(clamp((t-.12)/.61))*clamp(amount)};
   c.rotate(turn);
-  paint(c,ink,scale,{length:0,x:0,y:0,diameter:2*r},0,0,tone,caret);
+  paint(c,ink,scale,{length:0,x:0,y:0,diameter:2*r},0,tone,caret);
 }
 function rightRing(c,t,diameter,ink){
   const close=smooth(clamp((t-.155)/.68));
@@ -993,7 +991,7 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint()){
   if(kind==='copy'){
     const axis=b.value.axis+(r+b.value.gap*.5)*clamp(b.value.reaction,0,1.1)*(1-fall);
     c.scale(1-.16*bounce,1+.3*bounce);
-    paint(c,{...b.value,axis,duplicate:t*(1-smooth(fall))},scale,{length:0,x:0,y:0,diameter:2*r},0,0,tone,b.text);
+    paint(c,{...b.value,axis,duplicate:t*(1-smooth(fall))},scale,{length:0,x:0,y:0,diameter:2*r},0,tone,b.text);
     return;
   }
   const edge=Math.min(r*.46,+$('edge').value);
@@ -1014,7 +1012,7 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint()){
     Object.assign(ink,{lift:spread*r*2.52,neck:r*spread*.97,bead:r*t*lerp(.93,.65,work),dye:spread});
     c.translate(0,ink.lift*.5*(1-work));
     const diameter=2*r*(1-.07*spread*(1-work));
-    paint(c,ink,scale,{length:0,x:0,y:0,diameter},0,0,tone,b.text);
+    paint(c,ink,scale,{length:0,x:0,y:0,diameter},0,tone,b.text);
     return;
   }
   if(kind==='right'){
@@ -1059,7 +1057,7 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint()){
   c.translate(0,.31*lift*arrive+.22*r*bounce);
   c.scale(1+.3*bounce,1-.16*bounce);
   const ink={...b.value,lift,bead:r*arrive,dye:arrive*(1-smooth(fall)),neck:r*arrive*Math.sin(Math.PI*Math.sqrt(fall))};
-  paint(c,ink,scale,{length:0,x:0,y:0,diameter:2*r},0,0,tone,b.text);
+  paint(c,ink,scale,{length:0,x:0,y:0,diameter:2*r},0,tone,b.text);
 }
 function render(c,style,b,scale,phase,live,caret=b.text,mini=false){
   const now=bodyClock(b),wake=clamp((now-b.wakeAt)/600);
@@ -1073,7 +1071,6 @@ function render(c,style,b,scale,phase,live,caret=b.text,mini=false){
   const demoClick=!live&&demoTimer&&previewMode==='link'&&!reduce.matches;
   const press=mirror?clamp(v.press,-.3,1.22):demoClick?Math.exp(-((phase-.54)**2)/.003):0;
   const pop=mirror?clamp(v.pop,-.4,1):demoClick?.72*Math.exp(-((phase-.69)**2)/.006):0;
-  const pressure=live||b===sample&&wheel?clamp(v.pressure,-.25,1.6):0;
   const active=clamp(Math.max(p.cross/r,p.axis/r,p.bar/(r*2.4),wheel,p.typing,p.reaction));
   const free=live?smooth(clamp(p.tail))*(1-smooth(.8*active)):1;
   const length=+$('trailSize').value,flow=+stretch.value?clamp(p.flow*+$('dotDeform').value*.01):0;
@@ -1170,18 +1167,16 @@ function render(c,style,b,scale,phase,live,caret=b.text,mini=false){
     if(live&&motion.slider.active)ink.axis*=1+1.6*motion.slider.slider*deformation;
     else Object.assign(ink,{xx:xx+lift+.64*pullX,xy:xy+.64*pullY,yy:yy+lift-.64*pullX});
   }else if(wheel){
-    // Change the spine only. Neither motion nor scroll pressure pinches the stroke.
+    // Keep the diameter constant while the spine extends.
     const lift=.25*(xx+yy);
-    const release=clamp(1-wheel)*smooth(clamp(p.tail));
-    cap.diameter*=1+.075*Math.sin(Math.PI*release)**2;
     const gather=live?1/(1+cap.length**2/(r*r*2.25)):1;
     ink={...p,rawX:p.scrollX,rawY:p.scrollY,
       scrollX:gather*(p.scrollX*(1+xx+lift)+p.scrollY*xy),scrollY:gather*(p.scrollY*(1+yy+lift)+p.scrollX*xy),
-      rush:b.rush,crest:b.rush?(mini||reduce.matches?.29:now%460/460*1.6-.3):0};
+      crest:p.rush?(mini||reduce.matches?.29:now%460/460*1.6-.3):0};
   }else{
     c.transform(1+xx-.34*yy,1.34*xy,1.34*xy,1+yy-.34*xx,0,0);
   }
-  paint(c,ink,scale,cap,pressure,press,tone,caret);
+  paint(c,ink,scale,cap,press,tone,caret);
   c.restore();
 }
 function toolPreview(c,now){
@@ -1190,7 +1185,7 @@ function toolPreview(c,now){
   if($('diskOn').checked)disc(c,0,0,(1-.12*press)*+$('diskSize').value/2,diskColor,+$('backing').value/100);
   drawAdobe(c,toolKind(),+radius.value/2,accent,color,+$('edge').value,amount,.72,press,
     previousTool||toolKind(),!previousTool||reduce.matches?1:clamp((now-toolStart)/transitionMs),
-    !reduce.matches&&now-pulseAt<730?{...zoomStage(now-pulseAt,zoomResume),wheel:zoomPulse(now)}:toolAction(toolKind(),now-clickAt));
+    !reduce.matches&&now-pulseAt<730?{zoom:zoomStage(now-pulseAt,zoomResume),wheel:zoomPulse(now)}:toolAction(toolKind(),now-clickAt));
 }
 function draw(canvas,large,now){
   if(large)now=previewClock(now);
@@ -1208,7 +1203,7 @@ function draw(canvas,large,now){
     const d=+radius.value,gap=+$('gap').value;
     const room=family==='reaction'||demoTimer?d+36*Math.sqrt(d/6):0;
     const limit=app?Math.max(disk+3,30,5.5*d):Math.max(24,disk+3,room,23*Math.sqrt(d/6),d*+$('hoverSize').value*.017,
-      d*1.2+scrollSpan(d)*2.12,d*3.4,d+gap+14,d+.5*+$('trailSize').value);
+      d*1.2+scrollSpan(d)*1.44,d*3.4,d+gap+14,d+.5*+$('trailSize').value);
     const width=app?Math.max(limit,7.6*d):Math.max(limit,3.35*d+2*gap,1.15*+$('trailSize').value+d);
     const magnify=clamp(Math.min((canvas.clientHeight-(app?138:100))/limit,(canvas.clientWidth-48)/width),1,21);
     const factor='×'+String(Math.floor(magnify*10)/10).replace('.',',');
@@ -1248,7 +1243,7 @@ function drawReactionThumbnail(canvas,kind){
   c.resetTransform();c.clearRect(0,0,canvas.width,canvas.height);
   c.translate(canvas.width/2,canvas.height/2);c.scale(scale,scale);
   if(kind==='fastScroll'){
-    p.scrollY=1;b.rush=1;
+    p.scrollY=1;p.rush=1;
   }else{
     b.effect=kind==='working'?'busy':kind;
     p.reaction=1;p.background=+(kind==='working');
@@ -1282,12 +1277,9 @@ function tick(now){
   moving=moving||animatePreview||!!pan?.speed||!soft&&(mode==='typing'||!!effect||!!demoTimer&&previewMode==='link');
   cursorBody.idleMs=over&&custom&&morph.checked&&sleepOn.checked&&$('idleOn').checked&&!down&&(canRest()||mode==='sleep')?Math.max(0,now-cursorBody.restAt):0;
   moving=idleStage(cursorBody,dt,soft)||moving||mode==='longPress'&&now-cursorBody.started<760&&!soft;
-  if((wheelMode&&burst||cursorBody.rush)&&!soft&&$('fastScrollOn').checked){
-    const goal=clamp((burst-1.15)/1.25)*smooth(clamp(1-(now-lastWheel)/255));
-    cursorBody.rush=lerp(cursorBody.rush,goal,1-Math.exp(-dt/.035));
-    if(goal||cursorBody.rush>.001)moving=true;
-    else cursorBody.rush=0;
-  }else cursorBody.rush=0;
+  cursorBody.goal.rush=wheelMode&&!soft&&$('fastScrollOn').checked?
+    smooth(clamp((burst-1.12)/1.36))*smooth(clamp(1-(now-lastWheel)/255)):0;
+  if(!demoTimer&&previewMode!=='fastScroll')sample.goal.rush=cursorBody.goal.rush;
   if(pull&&down){
     const x=point.x-pull.x,y=point.y-pull.y,d=x*x+y*y;
     if(d>16){
@@ -1304,7 +1296,7 @@ function tick(now){
   const wheel=soft?null:springStep(dt,clamp(8500/+duration.value,11,24),Math.max(.48,damping));
   const tension=soft||!$('releaseOn').checked?null:springStep(dt,down?34:26,down?.79:1-.48*Math.sqrt(bounce));
   for(const key in target){
-    const response=key==='recoil'?releaseSpring(dt,bounce):key==='press'?impact:key.startsWith('pull')?tension:key==='pressure'||key==='pop'?wheel:elastic;
+    const response=key==='recoil'?releaseSpring(dt,bounce):key==='press'?impact:key.startsWith('pull')?tension:key==='pop'?wheel:elastic;
     moving=integrate(springValues,speed,target,key,response)||moving;
   }
   moving=stepBody(cursorBody,step,wheel)||moving;
@@ -1312,8 +1304,7 @@ function tick(now){
   const idleChanged=idleStage(sample,delta,soft);
   const previewStep=slow?springStep(delta,6800/+duration.value,damping):step;
   const previewWheel=slow?springStep(delta,clamp(8500/+duration.value,11,24),Math.max(.48,damping)):wheel;
-  const changing=stepBody(sample,previewStep,previewWheel)||idleChanged||
-    !!(springValues.pressure&&(sample.value.scrollX||sample.value.scrollY));
+  const changing=stepBody(sample,previewStep,previewWheel)||idleChanged;
   orientWheel(cursorBody);orientWheel(sample);
   moving=changing||moving;
   if(custom)draw(pointer,false,now);
@@ -1415,7 +1406,7 @@ function locate(e){
       for(const key of ['scrollX','scrollY']){
         if(cursorBody.value[key]*cursorBody.velocity[key]>0)cursorBody.velocity[key]=0;
       }
-      clearWheel(true);evaluate(e.target);
+      clearWheel();evaluate(e.target);
     }
   }
   const waking=effect==='sleep'&&dist>0;
@@ -1431,10 +1422,9 @@ function locate(e){
   }else if(waking||heldState!==held?.state||lastTarget!==e.target||root.classList.contains('live-pointer')!==(custom&&!touch))evaluate(e.target);
   else if(custom)wake();
 }
-function clearWheel(coast=false){
+function clearWheel(){
   clearTimeout(wheelTimer);wheelMode='';
   burst=0;
-  if(!coast)cursorBody.rush=0;
 }
 $('rollX').addEventListener('wheel',e=>{
   if(e.ctrlKey||e.deltaX||!e.deltaY)return;
@@ -1451,12 +1441,11 @@ document.addEventListener('wheel',e=>{
   const kind=horizontal?'scrollX':'scrollY',sign=Math.sign(horizontal?x:e.deltaY);
   if(!over)locate(e);
   const delta=Math.abs(horizontal?x:e.deltaY)*(e.deltaMode===1?32:e.deltaMode===2?500:1);
-  if(!reduce.matches)speed.pressure=clamp(speed.pressure+Math.min(16,delta*.17),0,26);
   const now=performance.now(),gap=now-lastWheel;
   cursorBody.wakeAt=-1e9;
   clearEffect();clearTimeout(wheelTimer);
-  if(kind!==wheelMode||sign!==wheelSign)burst=cursorBody.rush=0;
-  burst=$('fastScrollOn').checked?Math.min(3,(gap>170?0:burst*Math.exp(-gap/145))+delta/100):0;
+  const carry=smooth(clamp((210-gap)/90));
+  burst=$('fastScrollOn').checked?Math.min(3,burst*Math.exp(-gap/145)*carry+delta/100):0;
   lastWheel=now;wheelX=point.x;wheelY=point.y;wheelMode=kind;wheelSign=sign;evaluate(e.target);
   wheelTimer=setTimeout(()=>{clearWheel();evaluate(document.elementFromPoint(point.x,point.y));rest()},350);
 },{passive:true});
@@ -1736,7 +1725,7 @@ for(const el of reactionChecks)el.oninput=()=>{
   if(!el.checked){
     if(el.id==='longPressOn'){endHold();cursorBody.ringAt=-1e9}
     if(el.id==='wakeOn')cursorBody.wakeAt=-1e9;
-    if(el.id==='fastScrollOn')burst=cursorBody.rush=0;
+    if(el.id==='fastScrollOn')burst=0;
   }
   evaluate();
 };

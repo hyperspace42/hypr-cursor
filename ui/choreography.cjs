@@ -76,7 +76,7 @@ function pose(shape,m,i,t,press){
       w=mix(m.w,grip.w,press)*u(.06,.43);
       mid+=.09*(1-u(0,.76));
     }else if(f==='zoom'){
-      // The complete rim emerges from behind the core. Only the exit unwinds.
+      // The complete rim follows the same track in both directions.
       orbit=mix(.22,orbit,reach(0,.84,.026))+(badge==='no'?-.1:.21*m.zoom)*press;
       mid=-pi/2;
     }else if(f==='orbit'||f==='rotate'||f==='camera'){

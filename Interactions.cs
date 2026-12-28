@@ -14,7 +14,7 @@ namespace Hypr
         bool held, tracking, autoScroll, panDismissed, dragging, grabbing;
         bool pulling;
         XY previous, pressPoint, wheelPoint;
-        double rest, thresholdAt, lastTyped, scrollEnd, effectEnd, editEnd, pressedAt, lastWheel, burst;
+        double rest, thresholdAt, lastTyped, scrollEnd, effectEnd, editEnd, pressedAt, lastWheel, burst, rushSpeed;
         string scroll, effect, press;
 
         internal void Reset(XY p,double scale,double now)
@@ -25,7 +25,7 @@ namespace Hypr
             held=tracking=autoScroll=panDismissed=pan=dragging=grabbing=false;
             pulling=false;
             scroll=kind=effect=press=null;
-            sx=sy=editEnd=burst=0;
+            sx=sy=editEnd=burst=rushSpeed=0;
             rest=now;
         }
 
@@ -199,9 +199,10 @@ namespace Hypr
                 {
                     // Integrate fractions of a Windows wheel detent, including high-resolution trackpads.
                     string axis=f.zoom??(f.horizontal?"scrollX":"scrollY");
-                    if (axis!=scroll || (sx+sy)*f.wheel<=0) burst=motion.rush=0;
+                    // Speed survives a reversal. Direction belongs to the centreline and gradient.
                     double gap=now-lastWheel;
-                    burst=Math.Min(3,(gap>170?0:burst*Math.Exp(-gap/145))+Math.Abs((double)f.wheel)/120);
+                    double carry=Math.Min(1,Math.Max(0,(210-gap)/90));
+                    burst=Math.Min(3,burst*Math.Exp(-gap/145)*carry*carry*(3-2*carry)+Math.Abs((double)f.wheel)/120);
                     lastWheel=now;
                     wheelPoint=f.p;
                     sx=f.zoom==null && f.horizontal?Math.Sign(f.wheel):0;
@@ -209,7 +210,7 @@ namespace Hypr
                     scroll=axis;
                     scrollEnd=now+(f.zoom==null?350:Motion.ZoomHold);
                     tracking=false; effect=null; CancelTyping();
-                    if (!s.reduced) motion.Wheel(f.wheel,f.zoom!=null);
+                    if (!s.reduced && f.zoom!=null) motion.ZoomPulse(f.wheel);
                 }
             }
             if (!(f.middle || f.panCursor) || f.escape || (f.taps&3)!=0 || stopPan)
@@ -250,15 +251,15 @@ namespace Hypr
             motion.idleMs=s.idleOn && !s.reduced ? now-rest : 0;
             if (sleepAllowed && now-rest>=1000*s.sleepDelay) kind="sleep";
 
-            if (scroll==null) burst=0;
-            if (!s.fastScrollOn || s.reduced || pan || f.panCursor || f.middle ||
-                (scroll!=null && scroll!="scrollX" && scroll!="scrollY")) burst=motion.rush=0;
-            else if (burst>1.15 || motion.rush>0)
+            if (scroll!="scrollX" && scroll!="scrollY") burst=0;
+            if (!s.fastScrollOn || s.reduced || pan || f.panCursor || f.middle)
+                burst=motion.rush=rushSpeed=0;
+            else if (burst>1.12 || motion.rush>0)
             {
                 double fade=Math.Max(0,1-(now-lastWheel)/255);
-                double target=Math.Min(1,Math.Max(0,(burst-1.15)/1.25))*fade*fade*(3-2*fade);
-                motion.rush+=(target-motion.rush)*(1-Math.Exp(-dt/.035));
-                if (target==0 && motion.rush<.001) motion.rush=0;
+                double k=Math.Min(1,Math.Max(0,(burst-1.12)/1.36));
+                double target=k*k*(3-2*k)*fade*fade*(3-2*fade);
+                new Motion.Spring(dt,24,1).Step(ref motion.rush,ref rushSpeed,target);
             }
             bool blocked=stopPan || tracking && autoScroll || system || kind=="typing" || kind=="middle";
             // A stationary pointer needs one final redraw when an accent ends or is cancelled.

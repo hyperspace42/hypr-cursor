@@ -113,8 +113,6 @@ namespace Hypr
         internal readonly BrowserMotion web=new BrowserMotion();
         internal readonly ActionMotion actions=new ActionMotion();
         internal double ringAt=-1e9, ringSize, ringPower, ringSweep;
-        internal double zoomOrbit,zoomRim;
-        internal double zoomExit;
         internal const double ZoomHold=210,ZoomRise=160;
         internal static bool Zoom(string kind)
         {
@@ -161,7 +159,7 @@ namespace Hypr
             Place(x, y);
             undoUntil = 0;
             rush = idleMs = relaxed = faded = deep = 0;
-            wakeAt = ringAt = -1e9; zoomOrbit=0; longLink = false;
+            wakeAt = ringAt = -1e9; longLink = false;
             pickAt=-1e9; picked=-1;
             web.Reset();
             actions.Reset();
@@ -180,7 +178,6 @@ namespace Hypr
             // A press redirects an expanding wheel stroke into the click, preserving its size.
             b.velocity.scrollX=-4*b.value.scrollX;
             b.velocity.scrollY=-4*b.value.scrollY;
-            speed.pressure=Math.Min(0,speed.pressure);
         }
         public void Release(Settings s)
         {
@@ -200,10 +197,10 @@ namespace Hypr
             }
             else speed.pop=20*bounce;
         }
-        public void Wheel(double magnitude,bool zoom)
+        public void ZoomPulse(double magnitude)
         {
             double impulse=Math.Min(16,Math.Abs(magnitude)*.17);
-            speed.pressure=Clamp(speed.pressure+impulse*(zoom?1.6:1),0,zoom?32:26);
+            speed.pressure=Clamp(speed.pressure+impulse*1.6,0,32);
         }
         public void Replay() { b.replay = true; }
         internal void Wake(double dx, double dy, double now)
@@ -367,8 +364,7 @@ namespace Hypr
             if (soft || p.reaction <= 0) { b.toolFrom = null; b.toolProgress = 1; b.count=0; }
             else if (p.typing==0 && b.effect != b.nextEffect && Adobe(b.effect) && Adobe(b.nextEffect))
                 b.Retarget();
-            // Let the arc clear the next tool's strokes before unfolding them.
-            if (b.toolFrom != null && !(zoomOrbit>0 && zoomExit<.56 && !zooming && Zoom(b.toolFrom)))
+            if (b.toolFrom != null)
             {
                 double seconds=Renderer.ToolSeconds(b.toolFrom,b.effect,s.duration);
                 b.toolProgress = Math.Min(1, b.toolProgress + toolDt/seconds);
@@ -415,7 +411,7 @@ namespace Hypr
                 if (p.axis == 0) p.angle = g.angle;
             }
             if (!soft && from != "" && to != "" && !sweep && !writing && (from != to || switched) &&
-                Fold(s.size,zooming?new Spring(dt,60,.8):step,Zoom(b.effect)?dt*1.8:toolDt))
+                Fold(s.size,zooming?new Spring(dt,60,.8):step,Zoom(b.effect)?dt*210/ZoomRise:toolDt))
                 return true;
 
             b.fold = 0;
@@ -434,7 +430,7 @@ namespace Hypr
             Spring pen = !soft && typing ? new Spring(dt,5100/s.duration,.86) : step;
             if(from!="wheel" || g.tail==0)wheelCatch=false;
             Spring settle = !soft && from == "wheel" && g.tail != 0 ?
-                new Spring(dt, wheelCatch?29:Clamp(rate * 1.45, 14, 22) + 8*gain, wheelCatch?.85:.81) : wheel;
+                new Spring(dt, wheelCatch?29:Clamp(rate * 1.35, 13, 21) + 8*gain, wheelCatch?.85:.84) : wheel;
             bool active = pen.Step(ref p.diameter, ref u.diameter, g.diameter);
             active |= wheel.Step(ref p.background, ref u.background, g.background);
             active |= pen.Step(ref p.bar, ref u.bar, g.bar);
@@ -445,7 +441,7 @@ namespace Hypr
             active |= pen.Step(ref p.grip, ref u.grip, g.grip);
             Spring scroll = !sweep && p.bar == 0 && p.axis == 0 ? settle : pen;
             if(!soft && to=="wheel" && !sweep && p.bar==0 && p.axis==0)
-                scroll=new Spring(dt,Clamp(rate*1.65,14,26),Math.Max(.64,1-.56*Math.Sqrt(b.elasticity)));
+                scroll=new Spring(dt,Clamp(rate*1.48,13,23),1-.31*Math.Sqrt(b.elasticity));
             // Reverse the dye and the taper in place, keeping a continuous wheel stroke.
             if(!soft && from=="wheel" && to=="wheel" &&
                ((p.scrollX==0 && g.scrollX==0 && p.scrollY*g.scrollY<-.02) ||
@@ -466,7 +462,7 @@ namespace Hypr
             if (!soft && !toolWriting && Adobe(b.effect))
             {
                 // Stroke trajectories already contain acceleration, recoil and settling.
-                double travel=Zoom(b.effect) ? dt/(zooming ? ZoomRise*.001 : .165)
+                double travel=Zoom(b.effect) ? dt*1000/ZoomRise
                     : toolDt/(g.reaction==0?Clamp(s.duration*.00063,.26,.59):Clamp(s.duration*.00079,.28,.74));
                 // The Windows grab cursor also uses aeHand.
                 if(!Zoom(b.effect) && b.effect!="aeHand")travel*=1.22;
@@ -519,18 +515,6 @@ namespace Hypr
             dragging=down && (dragging || Length(x-pressX,y-pressY)>4);
             if (!s.context || !s.enabled) kind = "dot";
             bool zoom=Zoom(kind);
-            if (zoomOrbit>0 && (zoom || zoomExit<1))
-            {
-                // A new detent during the exit reopens the same arc instead of flashing a second ring.
-                zoomExit=zoom ? (zoomExit>=1 ? 0 : Math.Max(0,zoomExit-dt/.13)) : Clamp((now-ringAt)/Renderer.ZoomExit);
-                if (zoomExit<=0 || s.reduced || !s.context || !s.enabled || kind=="aeNoZoom" || (!s.aeOn && !s.prOn))
-                {
-                    ringAt=-1e9;zoomOrbit=0;
-                }
-            }
-            if (!zoom && kind!="aeNoZoom" && !s.reduced && s.context && s.enabled &&
-                b.effect==b.nextEffect && Zoom(b.effect) && (b.effect[0]=='a'?s.aeOn:s.prOn) && b.value.reaction>0)
-                Renderer.ReleaseZoom(this,s,now);
             if (b.effect=="longPress" && kind!="longPress")
             {
                 // A released ring completes independently of the shape under the pointer.
@@ -538,7 +522,6 @@ namespace Hypr
                 if (b.value.reaction>0 && b.value.reaction>=remaining)
                 {
                     ringAt=now;
-                    zoomOrbit=0;
                     ringSize=b.value.diameter*.5;
                     ringPower=Clamp(b.value.reaction);
                     ringSweep=ringPower*Smooth(Clamp((now-b.started)/680));
@@ -546,7 +529,7 @@ namespace Hypr
                 b.effect="";
                 b.value.reaction=b.velocity.reaction=b.fold=0;
             }
-            if (s.reduced || !s.context || !s.enabled || (!s.longPressOn && zoomOrbit==0)) ringAt=-1e9;
+            if (s.reduced || !s.context || !s.enabled || !s.longPressOn) ringAt=-1e9;
             Aim(s, kind, angle, sx, sy);
             bool soft = s.reduced || !s.enabled;
             double bounce = Clamp(s.spring / 100), inertia = soft ? 0 : Clamp(s.stretch / 100);
@@ -570,7 +553,7 @@ namespace Hypr
             halo |= IdleStage(ref faded, idle, delay+5000, 2000, dt, soft);
             bool ambient=IdleStage(ref deep, idle, delay+13000, 2000, dt, soft);
             ambient |= halo && s.diskOn && s.backing>0 || !soft && b.nextEffect=="sleep";
-            moving |= now-wakeAt < 600 || (zoomOrbit>0 ? zoomExit<1 : now-ringAt < 440) || rush > 0;
+            moving |= now-wakeAt < 600 || now-ringAt < 440 || rush > 0;
             moving |= amount < 1 || gain > 0 || (!soft && (kind == "typing" ||
                 (b.nextEffect != "" && b.nextEffect!="sleep" && (b.nextEffect=="longPress" ? now-b.started < 760 :
                     (!Adobe(b.nextEffect) && b.nextEffect != "pan") || now - b.started < 430))));
