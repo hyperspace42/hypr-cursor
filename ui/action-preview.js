@@ -1,3 +1,48 @@
+function drawNoDrop(c,r,edge,k,copy=0){
+  const ease=t=>smooth(clamp(t));
+  let outer=r*(1+1.18*k),rim=Math.min(edge,r*.46);
+  const band=.56*r*ease(k/.84),slash=ease((k-.22)/.78);
+  let span=(outer-rim-band*.5)*slash,angle=-Math.PI*.25;
+  let w=.48*band*ease(slash/.5),x=0,y=0,stem=0,border=0;
+  if(copy){
+    const [core,line]=adobeMarks['prCursorID-5'].marks;
+    function sample(mark,phase,i){
+      const a=mark.track,n=a.length-5,f=phase*(n/5-1),index=Math.min(Math.floor(f),n/5-2),start=5*index+i;
+      const v=lerp(a[start],a[start+5],f-index);
+      return v+(i===4?0:(+spring.value-45)*.013*ease((phase-.48)/.26)*(v-a[n-5+i]))+a[n+i]*ease(phase);
+    }
+    const phase=clamp((copy-.18)/.82),read=i=>sample(line,phase,i),coreWidth=sample(core,copy,4);
+    const turn=clamp(k),travel=1-turn,join=ease(copy/.16),lift=ease(turn/.055)*ease(copy/.32);
+    outer+=r*(coreWidth-1)*travel;
+    rim=lerp(rim,Math.min(edge,.44*r*coreWidth),travel);
+    x=r*travel*join*lerp((read(0)+read(2))*.5,2.48,lift);
+    y=r*travel*join*lerp(read(1),2.48,lift);
+    angle*=lerp(1,ease((turn-.14)/.7),join);
+    const half=r*lerp((read(2)-read(0))*.5,.98,lift);
+    span=lerp(span,lerp(half,outer-rim-.5*band,turn),join);
+    stem=half*ease((travel-.42)/.51);
+    w=lerp(w,r*lerp(lerp(read(4),.43,lift),.48*.56,turn),join);
+    const detached=ease(travel/.27)*join;
+    w+=Math.min(edge,.44*w)*ease((turn-.2)/.4)*detached;
+    border=Math.min(edge,.44*w)*detached;
+  }
+  const face=Math.abs(luma(normalRGB)-luma(activeRGB))>=78000?normalRGB:
+    Array(3).fill(luma(activeRGB)>=128000?18:248);
+  c.save();
+  function stroke(width,paint){
+    c.save();c.translate(x,y);c.rotate(angle);
+    c.beginPath();c.moveTo(-span,0);c.lineTo(span,0);
+    if(stem>0){c.moveTo(0,-stem);c.lineTo(0,stem)}
+    c.lineCap='round';c.strokeStyle=paint;c.lineWidth=2*width;c.stroke();c.restore();
+  }
+  if(border)stroke(w,borderColor);
+  if(rim)disc(c,0,0,outer,borderColor);
+  if(band>0)disc(c,0,0,outer-rim,accent);
+  disc(c,0,0,outer-rim-band,'rgb('+normalRGB.map((v,i)=>Math.round(lerp(v,face[i],ease(k/.8)))).join(',')+')');
+  if(w>0)stroke(w-border,accent);
+  c.restore();
+}
+
 function drawExtraReaction(c,kind,elapsed,r,edge,halo,cap){
   const pi=Math.PI,ease=t=>smooth(clamp(t));
   const dot=(radius=r,tone=0)=>drawDrop(c,{...cap,diameter:2*radius},false,cursorTint(tone));
@@ -39,18 +84,7 @@ function drawExtraReaction(c,kind,elapsed,r,edge,halo,cap){
     const t=elapsed%1700;
     const k=reduce.matches?1:t<1110?1-springStep(t/1000,24,1-.36*Math.sqrt(+spring.value*.01))[0]:
       Math.max(0,springStep(Math.min(t-1110,150)/1000,32,.82)[0]);
-    const outer=r*(1+1.18*k),rim=Math.min(edge,r*.46),band=.56*r*ease(k/.84);
-    const slash=ease((k-.22)/.78);
-    const face=Math.abs(luma(normalRGB)-luma(activeRGB))>=78000?normalRGB:
-      Array(3).fill(luma(activeRGB)>=128000?18:248);
-    if(rim)disc(c,0,0,outer,borderColor);
-    if(band>0)disc(c,0,0,outer-rim,accent);
-    disc(c,0,0,outer-rim-band,'rgb('+normalRGB.map((v,i)=>Math.round(lerp(v,face[i],ease(k/.8)))).join(',')+')');
-    if(slash>0){
-      const x=(outer-rim-band*.5)*slash/Math.SQRT2;
-      c.strokeStyle=accent;c.lineWidth=.96*band*ease(slash/.5);
-      c.beginPath();c.moveTo(-x,x);c.lineTo(x,-x);c.stroke();
-    }
+    drawNoDrop(c,r,edge,k);
   }else{
     const cycle=Math.floor(elapsed/970),ms=elapsed%970;
     if(kind==='browserZoomOn'){

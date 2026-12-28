@@ -349,7 +349,17 @@ namespace Hypr
             // Narrow the moving gradient when both sides of its peak are visible.
             double alignment = direction*direction;
             double dyeFocus = 1 + .36*(1-alignment*alignment);
-            double bias = direction * .048;
+            var trail=ink.trail;
+            // Bend towards the moving hotspot. The signed cross product also survives a dye reversal.
+            double steer=0;
+            if (scrolling && trail.count>0 && !writing && !pair && settings.otherDeform>0)
+            {
+                double across=(uy*trail.endX-ux*trail.endY)/r;
+                steer=1.28*Math.Tanh(across*1.1*settings.otherDeform*.01)*direction;
+                double c=Math.Cos(steer),sine=Math.Sin(steer),tx=ux;
+                ux=tx*c-uy*sine; uy=tx*sine+uy*c;
+            }
+            double bias = direction * (.048 + .105 * steer * steer);
             double front = wheel * (.5 + bias) + (pair ? xSpan : 0);
             double back = wheel * (.5 - bias) + (pair ? xSpan : 0);
             double split = pair ? xSpan * (1 - Smooth(progress)) : 0;
@@ -358,7 +368,6 @@ namespace Hypr
             double spanWheel=Math.Max(front,back);
             double ex = Math.Max(Math.Max(r + xSpan, inkRadius + Math.Abs(ux) * spanWheel), ink.boundX) + 1;
             double ey = Math.Max(Math.Max(r + xSpan + Math.Max(bar,beadY+shift), inkRadius + Math.Abs(uy) * spanWheel), ink.boundY) + 1;
-            var trail=ink.trail;
             if(ink.clip>0)ex=Math.Max(ex,r+Math.Abs(sin)*stem+1);
             if(direct>0)ey=Math.Max(ey,Math.Max(stem,Math.Abs(dropY))+1.6*r+1);
             if(writing)ex=Math.Max(ex,inkRadius+Math.Abs(turnSin)*(Math.Max(bar,beadY+shift)+wheel*.02)+1);
@@ -582,16 +591,18 @@ namespace Hypr
             }
             else if (kind == "busy")
             {
-                // A background task keeps the hotspot still as the smaller drop orbits.
-                double work=Clamp(p.background);
-                double spread=t;
+                // Pivot about the satellite so the main drop spirals inward without altering the orbit phase.
+                double work=Smooth(p.background), curl=work*(1-work);
+                double span=t*r*2.52;
                 tr.Rotate(reduced?.75:time*4.65);
-                ink.lift=spread*r*2.52;
-                ink.neck=r*spread*.97;
+                ink.lift=span*(1-.25*curl);
+                ink.neck=r*t*.97;
                 ink.bead=r*t*Lerp(.93,.65,work);
-                ink.dye=spread;
-                tr.Translate(0,ink.lift*.5*(1-work));
-                Paint(2*r*(1-.07*spread*(1-work)));
+                ink.dye=t;
+                tr.Translate(0,span*.5*(1-work)-ink.lift);
+                if(curl>0) tr.Rotate(-.46*curl);
+                tr.Translate(0,ink.lift);
+                Paint(2*r*(1-.07*t*(1-work)));
             }
             else if (body.clipboard)
             {
@@ -806,7 +817,14 @@ namespace Hypr
                 else DrawCurve(ink.trail,diameter*.5,edge);
                 return;
             }
-            if (p.axis != 0 || p.cross != 0)
+            if (body.resizing && p.axis > 0 && p.cross == 0)
+            {
+                // Let the beads drift out as they swing, without shearing their common axis.
+                double spin = body.velocity.angle * body.velocity.angle;
+                ink.axis *= 1 + .18 * Math.Max(0, press) + .52 * Math.Max(0, xx + yy)
+                    + .105 * deformation * spin / (spin + 64);
+            }
+            else if (p.axis != 0 || p.cross != 0)
             {
                 double lift = .18 * (xx + yy);
                 ink.axis *= 1 + .18 * press;

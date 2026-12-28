@@ -9,6 +9,7 @@ namespace Hypr
         internal EditGesture gesture;
         internal double start,ban;
         double banSpeed;
+        bool copyDrag;
         internal double slider;
         double trackVelocity,sliderVelocity;
         internal bool onTrack;
@@ -51,6 +52,7 @@ namespace Hypr
         {
             gesture=EditGesture.None;
             ban=banSpeed=0;
+            copyDrag=false;
             slider=trackVelocity=sliderVelocity=0;
             onTrack=false;
         }
@@ -66,9 +68,14 @@ namespace Hypr
             bool forbidden=f.kind=="forbidden";
             if(s.reduced){Reset();ban=forbidden?1:0;return false;}
             double oldBan=ban,oldSlider=slider;
+            copyDrag=f.kind=="prCursorID-5" || forbidden && copyDrag;
             if(forbidden || ban>0)
-                new Motion.Spring(dt,forbidden?24:32,forbidden?1-.36*Math.Sqrt(s.spring*.01):.82)
-                    .Step(ref ban,ref banSpeed,forbidden?1:0);
+            {
+                // Keep the slash alive while the copy badge travels out from the hotspot.
+                double rate=copyDrag?Math.Max(12,Math.Min(26,9800/s.duration)):forbidden?24:32;
+                double damping=copyDrag?1-.05*Math.Sqrt(s.spring*.01):forbidden?1-.36*Math.Sqrt(s.spring*.01):.82;
+                new Motion.Spring(dt,rate,damping).Step(ref ban,ref banSpeed,forbidden?1:0);
+            }
             onTrack=f.kind=="slider" && s.sliderOn;
             if(!onTrack)slider=trackVelocity=sliderVelocity=0;
             else
@@ -104,14 +111,45 @@ namespace Hypr
         // Resolve the rim, coloured band and slash together so shared edges are sampled only once.
         void NoDrop(double r,double amount)
         {
+            bool copying=this.body.effect=="prCursorID-5" && this.body.count==0 && p.reaction>0;
             double outer=r*(1+1.18*amount),edge=Math.Min(settings.edge,r*.46);
             double band=.56*r*Smooth(amount/.84),slash=Smooth((amount-.22)/.78);
             double reach=(outer-edge-.5*band)*slash/Math.Sqrt(2);
             double width=.48*band*Smooth(slash/.5),aa=Lerp(unit,unit/samples,Smooth(amount/.55));
+            double extent=outer,badge=0,rimWidth=0;
+            int arms=0;
+            if(copying)
+            {
+                // Sample the actual incoming / outgoing plus, including a reversal halfway through its launch.
+                double phase=Clamp((p.reaction-.18)/.82),press=Clamp(motion.springValues.press);
+                var marks=drawings[this.body.effect].marks;
+                var core=new StrokePose();var line=new StrokePose();
+                core.Add(marks[0],p.reaction,press,1,0,settings.spring,0);
+                line.Add(marks[1],phase,press,1,0,settings.spring,0);
+                double k=Clamp(amount),travel=1-k,join=Smooth(p.reaction/.16);
+                double lift=Smooth(k/.055)*Smooth(p.reaction/.32);
+                outer+=r*(core.w-1)*travel;
+                edge=Lerp(edge,Math.Min(settings.edge,.44*r*core.w),travel);
+                double x=r*travel*join*Lerp((line.x+line.a)*.5,2.48,lift);
+                double y=r*travel*join*Lerp(line.y,2.48,lift);
+                double angle=-Pi*.25*Lerp(1,Smooth((k-.14)/.7),join);
+                double c=Math.Cos(angle),s=Math.Sin(angle);
+                double half=r*Lerp((line.a-line.x)*.5,.98,lift);
+                double span=Lerp(reach*Math.Sqrt(2),Lerp(half,outer-edge-.5*band,k),join);
+                double stem=half*Smooth((travel-.42)/.51);
+                path[0].Set(x-span*c,y-span*s,x+span*c,y+span*s);
+                path[1].Set(x+stem*s,y-stem*c,x-stem*s,y+stem*c);
+                arms=stem>0?2:1;
+                double radius=Lerp(width,r*Lerp(Lerp(line.w,.43,lift),.48*.56,k),join);
+                double detached=Smooth(travel/.27)*join;
+                badge=radius+Math.Min(settings.edge,.44*radius)*Smooth((k-.2)/.4)*detached;
+                rimWidth=Math.Min(settings.edge,.44*badge)*detached;
+                extent=Math.Max(outer,Math.Max(x,y)+Math.Max(span,stem)+badge);
+            }
             Rgb face=Math.Abs(baseColor.luma-accent.luma)>=78000 ? baseColor :
                 accent.luma>=128000 ? new Rgb(18,18,18) : new Rgb(248,248,248);
             face=normal.Mix(face,Smooth(amount/.8));
-            var tile=Bounds(-outer,-outer,outer,outer);
+            var tile=Bounds(-outer,-outer,extent,extent);
             for(int j=tile.top;j<tile.bottom;j++,tile.y+=samples*tile.by)
             {
                 byte* dst=bits+j*stride+tile.left*4;
@@ -124,17 +162,25 @@ namespace Hypr
                     {
                         double x=x0+u*tile.ax,y=tile.y+v*tile.by;
                         double d=outer-Norm(x,y);
-                        total+=Clamp(.5+d*aa);
+                        double cover=Clamp(.5+d*aa);
                         double body=Clamp(.5+(d-edge)*aa);
-                        inside+=body;
                         double hole=Math.Min(body,Clamp(.5+(d-edge-band)*unit));
-                        if(width>0 && hole>0)
+                        if(copying)
+                        {
+                            double gap=badge-PathDistance(x,y,arms);
+                            double opacity=Clamp(2*badge*aa);
+                            double paint=Clamp(.5+(gap-rimWidth)*aa)*opacity;
+                            cover=Math.Max(cover,Clamp(.5+gap*aa)*opacity);
+                            body=Math.Max(body,paint);
+                            hole=Math.Min(hole,body-paint);
+                        }
+                        else if(width>0 && hole>0)
                         {
                             double h=Clamp((x-y)*.5,-reach,reach);
                             double line=Clamp(.5+(width-Norm(x-h,y+h))*aa)*Clamp(2*width*aa);
                             hole=Math.Min(hole,1-line);
                         }
-                        fill+=hole;
+                        total+=cover;inside+=body;fill+=hole;
                     }
                     if(total<=0)continue;
                     double rim=(total-inside)*weight,ink=(inside-fill)*weight;

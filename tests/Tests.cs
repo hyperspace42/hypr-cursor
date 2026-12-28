@@ -78,6 +78,24 @@ namespace Hypr
                     field.value=field.defaultValue;
                     return document.querySelectorAll('.tabMark').length===4;")=="true","switch languages without resetting edits");
                 Wait(()=>app.settings.language=="ru","Russian interface");
+                Check(Js(w,@"const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+                    ctx.canvas.width=ctx.canvas.height=96;
+                    ctx.translate(48,48);
+                    for(const pair of [['scrollY','flow'],['resizeEdge','resize'],['busy','working'],['forbidden','dragCopy']]){
+                        const b=body(),dt=1/60,step=springStep(dt,6800/+duration.value,.6),wheel=springStep(dt,16,.6);
+                        aim(b,pair[0]);stepBody(b,null,null);
+                        for(const kind of [pair[1],pair[0]]){
+                            aim(b,kind);
+                            for(let i=0;i<36;i++){
+                                stepBody(b,step,wheel);
+                                if(b.fold||!Object.values(b.value).every(Number.isFinite))return false;
+                                if(i%5)continue;
+                                ctx.clearRect(-48,-48,96,96);render(ctx,b,1,0,false,true);
+                                if(!ctx.getImageData(14,14,68,68).data.some((v,i)=>i%4===3&&v>150))return false;
+                            }
+                        }
+                    }
+                    return true;")=="true","paint both directions of Windows transition previews");
                 Check(Js(w,@"const switches=document.querySelectorAll('input[role=switch]');
                     return switches.length===29 && [...switches].every(el=>{
                         const knob=getComputedStyle(el,'::after');
@@ -90,7 +108,12 @@ namespace Hypr
                     q('rates').firstElementChild.click();
                     if(previewRate!==.25)return false;
                     q('rates').lastElementChild.click();
-                    q('pair').click();q('pairFrom').value='text';q('pairTo').value='typing';
+                    q('pair').click();
+                    for(const id of ['scrollY','flow','resizeEdge','resize','busy','working','dragCopy','forbidden']){
+                        q('pairFrom').value=id;
+                        if(q('pairFrom').value!==id)return false;
+                    }
+                    q('pairFrom').value='text';q('pairTo').value='typing';
                     q('pairTo').dispatchEvent(new Event('change'));q('playPair').click();
                     if(previewMode!=='text'||!demoTimer)return false;
                     q('pair').click();if(demoTimer)return false;
@@ -482,6 +505,41 @@ namespace Hypr
             return pixels;
         }
 
+        static void WheelExitTest()
+        {
+            var renderer=new Renderer();
+            var s=new Settings {diskOn=false,size=8,edge=0,color="#000000",accent="#ff0000"};
+            foreach(bool horizontal in new[]{false,true})
+            foreach(int sign in new[]{-1,1})
+            {
+                var input=new Input {kind="dot",horizontal=horizontal,wheel=120*sign};
+                var state=new Interactions();
+                state.Reset(new XY(0,0),1,0);
+                for(int ms=5;ms<=500;ms+=5)
+                {
+                    if(ms>200){
+                        int travel=(ms-200)*sign;
+                        input.p=horizontal?new XY(0,travel):new XY(travel,0);
+                    }
+                    state.Step(input,s,ms,.005,1);
+                    input.wheel=0;
+                    if(ms==205)Check(state.kind!="dot","wheel ended on a small tremor");
+                    if(ms!=285)continue;
+                    Check(state.kind=="dot","wheel held after sideways motion");
+                    var pixels=Raster(renderer,state.motion,s,ms);
+                    double moment=0,mass=0;
+                    for(int i=0;i<80*80;i++){
+                        double red=pixels[i*4+2];
+                        mass+=red;
+                        moment+=red*((horizontal?i/80:i%80)-39.5);
+                    }
+                    Check(pixels[(40*80+40)*4+3]==255 && sign*moment>.4*mass,"scroll tip missed the turn");
+                }
+                var pose=state.motion.b.value;
+                Check(pose.scrollX==0 && pose.scrollY==0 && pose.tail>.95,"wheel exit did not settle");
+            }
+        }
+
         static void OutlineTest()
         {
             var renderer=new Renderer();
@@ -855,6 +913,8 @@ namespace Hypr
                 {
                     Motion.SelfTest(); Wave.SelfTest(); OutlineTest(); RetargetTest(); InteractionTests.Run(); AdobeCatalog.SelfTest(); ShellCursors.SelfTest();
                     BrowserTransitions.Run(); HandoffTests.Run(); Renderer.CheckToolBridges();
+                    WheelExitTest(); LoadingTransitionTests.Run(); ResizeTransitionTests.Run(); DragTransitionTests.Run();
+                    log.WriteLine("OK scroll into motion, resize turns, busy orbit and blocked-to-copy transitions");
                     log.WriteLine("OK typing, paste, autoscroll, tab reversals and Adobe tool transitions");
                     Displays(log);
                     log.WriteLine("OK release, AE picker, pen and reduced motion");

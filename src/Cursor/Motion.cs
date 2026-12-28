@@ -98,7 +98,7 @@ namespace Hypr
             effect=nextEffect; toolProgress=0; replay=false;
         }
         public double started, fold, foldPeak;
-        public bool replay, clipboard;
+        public bool replay, clipboard, resizing;
     }
 
     internal sealed class Motion
@@ -273,7 +273,8 @@ namespace Hypr
             bool hand = kind == "grab" || kind == "grabbing";
             effect |= hand;
             b.nextEffect = hand ? "aeHand" : kind == "working" ? "busy" : effect ? kind : "";
-            g.background = kind == "working" ? 1 : 0;
+            // A departing background cursor pulls its satellite in without lifting the center.
+            if (b.nextEffect == "busy") g.background = kind == "working" ? 1 : 0;
             g.reaction = effect ? 1 : 0;
             g.gap = s.gap;
             g.tail = kind == "dot" || kind == "link" ? 1 : 0;
@@ -283,8 +284,11 @@ namespace Hypr
             g.diameter = g.ink > 0 ? d * s.hoverSize / 100 : caret ? 5 * Math.Sqrt(d / 6) :
                 pair || cluster ? group : d;
             g.bar = caret ? 6.8 * Math.Sqrt(d / 6) : 0;
-            g.angle = pair ? angle : 0;
-            if (pair && v.axis > 0) g.angle = NearAxis(g.angle, v.angle);
+            // Choose the arc once. Residual momentum must not flip a near-right-angle turn.
+            bool keepAxis = b.resizing && v.axis > 0 &&
+                (g.tail > 0 || kind == "resize" && Math.Abs(NearAxis(angle, g.angle) - g.angle) < 1e-8);
+            b.resizing = kind == "resize" || keepAxis;
+            if (!keepAxis) g.angle = !pair ? 0 : v.axis > 0 ? NearAxis(angle, v.angle) : angle;
             g.axis = pair ? (group + s.gap) / 2 : 0;
             g.cross = cluster ? (group + s.gap * .36) / Math.Sqrt(2) * (kind=="hold"?1.12:1) : 0;
             g.grip = kind == "hold" || kind == "grabbing" ? 1 : 0;
@@ -454,7 +458,8 @@ namespace Hypr
             }
             double rate = 6800 / s.duration;
             bool typing = g.typing>0 || p.typing>0 && (writing || to=="");
-            Spring pen = lettering ? new Spring(dt,Clamp(7900/s.duration,12.5,17),.82) :
+            Spring pen = !soft && b.effect=="busy" ? new Spring(dt,Clamp(10500/s.duration,14,26),1) :
+                lettering ? new Spring(dt,Clamp(7900/s.duration,12.5,17),.82) :
                 !soft && typing ? new Spring(dt,5100/s.duration,.86) : step;
             if(from!="wheel" || g.tail==0)wheelCatch=false;
             Spring settle = !soft && from == "wheel" && g.tail != 0 ?
@@ -468,7 +473,7 @@ namespace Hypr
             }
             else if (p.caretPaste>0) p.caretPaste=Math.Max(0,p.caretPaste-dt/.14);
             bool active = pen.Step(ref p.diameter, ref u.diameter, g.diameter);
-            active |= wheel.Step(ref p.background, ref u.background, g.background);
+            active |= pen.Step(ref p.background, ref u.background, g.background);
             active |= pen.Step(ref p.bar, ref u.bar, g.bar);
             if (b.clipboard || p.pickup!=0)
             {
@@ -478,7 +483,9 @@ namespace Hypr
                 else active |= pen.Step(ref p.pickup,ref u.pickup,lift?1:0);
             }
             active |= p.ink != g.ink;
-            active |= pen.Step(ref p.angle, ref u.angle, g.angle, false);
+            Spring turn = !soft && b.resizing && from == "pair" ?
+                new Spring(dt, Clamp(rate * 1.95, 16, 35), 1 - .41 * Math.Sqrt(b.elasticity)) : pen;
+            active |= turn.Step(ref p.angle, ref u.angle, g.angle, false);
             active |= pen.Step(ref p.axis, ref u.axis, g.axis);
             active |= pen.Step(ref p.cross, ref u.cross, g.cross);
             active |= pen.Step(ref p.grip, ref u.grip, g.grip);

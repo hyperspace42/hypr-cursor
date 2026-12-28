@@ -4,9 +4,9 @@ An animated dot for Windows 10 and 11 x64. It stretches as you move, leans into 
 
 [**Download for Windows**](https://github.com/hyperspace42/hypr-cursor/releases/latest) · [User guide](docs/guide.md) · [Build and test](#build-and-test)
 
-[![The dot in motion, scrolling, typing, sampling a color in After Effects, editing in Premiere Pro and falling asleep](docs/hypr-cursor.gif)](docs/hypr-cursor.mp4)
+[![hypr Cursor in motion. Watch the dot turn after scrolling, merge into a text caret, resize a window, switch between loading states, and change a blocked drop into a copy. The demo also shows the After Effects eyedropper and Premiere Pro editing tools.](docs/cursor-in-motion.gif)](docs/cursor-in-motion.mp4)
 
-[Watch the demo at 60 fps](docs/hypr-cursor.mp4) · [Compare the three motion profiles](docs/hypr-motion-profiles.mp4)
+[Watch the 28-second demo at 60 fps](docs/cursor-in-motion.mp4) · [Compare the three motion profiles](docs/hypr-motion-profiles.mp4)
 
 ## Get started
 
@@ -24,7 +24,7 @@ The app requires .NET Framework 4.8. Install [Microsoft Edge WebView2 Runtime](h
 
 ![The Windows preview with a dark backdrop, cursor states below and shape and halo controls on the right](docs/interface.png)
 
-Choose a state below the preview, or open **Two states** to loop a pair at 1×, ½× or ¼× speed. Try **Text → Paste** to see a bead slide down the caret. **Copy → Paste** keeps both dots in motion between actions.
+Choose a state below the preview, or open **Two states** to loop a pair at 1×, ½× or ¼× speed. Try **Text → Paste** to see a bead slide down the gradient caret. Choose **Window edge → Resize** to watch the dots turn a corner, or **Unavailable action → Drag to copy** to see the slash become a plus.
 
 - **Shape** and **Color** — Tune the dot, trail, halo and outline. Test contrast against dark, white and checkerboard backgrounds.
 - **Motion** — Compare Soft, Elastic and Precise. Adjust how far the dot and other shapes stretch independently.

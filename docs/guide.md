@@ -70,14 +70,17 @@ Open **Windows → Reactions** and click a card to preview it. Cards with switch
 
 - **Copy, cut, and paste.** In a text field, **Ctrl+C** splits the caret into two dots horizontally. **Ctrl+X** splits them diagonally. With **Ctrl+V**, the accent bead slides down the caret and flows back into the gradient. Pasting immediately after copying keeps both dots in motion. The **Cut** switch controls the Ctrl+X reaction. hypr Cursor never reads clipboard contents.
 - **Long press.** Hold the left button still over a dot or link for 420 ms to draw an arc. On release, the ring expands and fades over 440 ms.
-- **Busy** and **Background** follow the Windows busy indicators. Both drops rotate when Windows is busy. One stays still during background work. Click the card again to stop the preview.
-- **Dragging.** A plus beside the dot means Windows is offering to copy the item, including when dragging from OneCommander to a browser. Move and create-shortcut actions keep their system pointers. If File Explorer or OneCommander hides the pointer during a drag, a plain dot remains visible.
+- **Resizing.** Moving from a window edge to a corner swings both dots around the same center. Holding the mouse button keeps them round. Click **Resize** to see the turn, or loop **Window edge → Resize** in **Two states**.
+- **Busy** and **Working in background** follow the Windows busy indicators. As a task moves into the background, one dot settles at the center while the other keeps orbiting. Click the card again to stop the preview.
+- **Dragging.** A plus beside the dot means Windows is offering to copy the item. When you move from a blocked area to a valid copy target, the slash swings out of the circle and becomes the plus. Try **Unavailable action → Drag to copy** in **Two states**. Move and create-shortcut actions keep their system pointers. If File Explorer or OneCommander hides the pointer during a drag, a plain dot remains visible.
 
 Open **Effects → General & Ae** to customize the left-click ripple, bounce after dragging, undo and redo (**Ctrl+Z**, **Ctrl+Y**, **Ctrl+Shift+Z**), and reactions to native Windows sliders. Hover over a row or focus it with **Tab** to preview it. **Unavailable action** always appears when Windows signals that an action is blocked. Click the row to replay it.
 
 ### Scrolling and middle-click
 
-Quick wheel steps lengthen the drop automatically. Reverse direction and the accent flows to the opposite end. The drop stays for 350 ms if the mouse is still. Move 6 logical pixels across the scroll axis or 12 along it to start returning to the shape under the pointer. Typing, deleting, or submitting text interrupts the scroll animation. With the mouse still, the app ignores residual wheel input for another 180 ms.
+Quick wheel steps lengthen the drop automatically. Reverse direction and the accent flows to the opposite end. The drop stays for 350 ms if the mouse is still. Move 6 logical pixels across the scroll axis or 12 along it to start returning to the shape under the pointer. When you move sideways, the colored tip bends into the direction of travel as the trail takes over. Try **Vertical scroll → In motion** in **Two states**.
+
+Typing, deleting, or submitting text interrupts the scroll animation. With the mouse still, the app ignores residual wheel input for another 180 ms.
 
 A middle-click briefly flashes two arcs. Autoscroll shows four stationary arcs at the origin and a directional drop as you move away. To try it in **Test**, middle-click either scrolling area, move away, then return to the starting point. Press **Esc** or middle-click again to exit. If you hold the middle button and immediately drag, releasing it ends autoscroll. Other apps control their own autoscroll behavior.
 

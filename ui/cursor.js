@@ -11,11 +11,11 @@ let down=false, over=false, lastTarget=null, touch=false;
 const point={x:0,y:0},motion={x:0,y:0,lastX:0,lastY:0,gain:0,recoilX:0,recoilY:0,
   slider:{track:0,slider:0,speed:{slider:0}}};
 let pull=null,experiment=null;
-const labels={dot:'Точка',flow:'В движении',link:'Ссылка',text:'Текст',typing:'Набор текста',move:'Движение',grab:'Рука',hold:'Захват',resize:'Размер',slider:'Ползунок',scrollY:'Скролл по Y',scrollX:'Скролл по X'};
+const labels={dot:'Точка',flow:'В движении',link:'Ссылка',text:'Текст',typing:'Набор текста',move:'Движение',grab:'Рука',hold:'Захват',resizeEdge:'Край окна',resize:'Размер',slider:'Ползунок',scrollY:'Скролл по Y',scrollX:'Скролл по X',forbidden:'Недоступное действие',dragCopy:'Копирование при перетаскивании'};
 const duration=$('duration'),stretch=$('stretch');
 const typingThreshold=$('typingThreshold'),typingStartDelay=$('typingStartDelay'),typingDelay=$('typingDelay');
 const sleepOn=$('sleepOn'),sleepDelay=$('sleepDelay');
-const poses=['flow','link','text','typing','text','copy','paste','typing','paste','right','middle','pan','scrollY','scrollX','slider','resize','grab','move','hold','sleep','dot','typing','dot'];
+const poses=['flow','link','text','typing','text','copy','paste','typing','paste','right','middle','pan','scrollY','scrollX','flow','slider','resizeEdge','resize','grab','move','hold','forbidden','dragCopy','busy','working','sleep','dot','typing','dot'];
 let wheelMode='',wheelSign=1,wheelTimer=0,wheelX=0,wheelY=0;
 let held=null,holdTimer=0,settleTimer=0,burst=0,lastWheel=-1e9;
 let mode='dot',angle=0,frame=0,previous=0,demoTimer=0,previewMode='dot',demoIndex=0;
@@ -436,7 +436,10 @@ function demoPose(kind,now){
   }
   return kind;
 }
-poseButtons.forEach(b=>b.onclick=()=>{showPose(b.dataset.pose);gallery('state')});
+poseButtons.forEach(b=>b.onclick=()=>{
+  if(b.dataset.pose==='resize')sample.resizeAt=previewClock();
+  showPose(b.dataset.pose);gallery('state');
+});
 document.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey||e.repeat||e.isComposing)return;
   if(e.target.closest('textarea,select,dialog,input:not([type=range]):not([type=checkbox]),[contenteditable]'))return;
@@ -514,7 +517,7 @@ function canvasSize(canvas,w,h){
   return true;
 }
 function body(){
-  const initial={diameter:6,bar:0,background:0,ink:0,angle:0,axis:0,cross:0,grip:0,scrollX:0,scrollY:0,reverse:0,rush:0,flow:0,typing:0,tail:1,gap:+$('gap').value,blend:0,reaction:0,heading:0,pickup:0};
+  const initial={diameter:6,bar:0,background:0,ban:0,ink:0,angle:0,axis:0,cross:0,grip:0,scrollX:0,scrollY:0,reverse:0,rush:0,flow:0,typing:0,tail:1,gap:+$('gap').value,blend:0,reaction:0,heading:0,pickup:0};
   const velocity=Object.fromEntries(Object.keys(initial).map(k=>[k,0]));
   return {value:{...initial},velocity,goal:initial,typing:typingChoice,fold:0,started:0,
     ringAt:-1e9,ringSize:0,wakeAt:-1e9,restAt:Infinity,relaxed:0,faded:0,deep:0,idleMs:0};
@@ -535,20 +538,29 @@ function aim(b,kind,now=bodyClock(b)){
   const d=+radius.value,gap=+$('gap').value,scale=Math.sqrt(d/6);
   const group=d<=6?d:6*(d/6)**.4;
   const g=b.goal;
-  g.reaction=+(kind==='grab'||effects.includes(kind));
+  g.ban=+(kind==='forbidden');
+  b.copyDrag=kind==='dragCopy'||!!g.ban&&b.copyDrag;
+  g.reaction=+(kind==='grab'||kind==='dragCopy'||effects.includes(kind));
   b.nextEffect=kind==='working'?'busy':g.reaction?kind:'';
-  g.background=+(kind==='working');
+  if(b.nextEffect==='busy')g.background=+(kind==='working');
   const caret=kind==='text';
   g.tail=+(kind==='dot'||kind==='link');
   g.gap=gap;
   g.flow=+(kind==='flow');
   g.ink=+(kind==='link'||kind==='longPress'&&b===cursorBody&&held?.kind==='link');
   g.typing=+(kind==='typing');
-  const pair=kind==='resize'||kind==='slider',cluster=kind==='move'||kind==='hold';
+  const resizing=kind==='resize'||kind==='resizeEdge',pair=resizing||kind==='slider',cluster=kind==='move'||kind==='hold';
   g.diameter=g.ink?d*+$('hoverSize').value/100:caret?5*scale:pair||cluster?group:d;
   g.bar=caret?6.8*scale:0;
-  g.angle=kind==='resize'?(b===sample?Math.PI/4:angle):0;
-  if(pair&&b.value.axis>0)g.angle+=Math.round((b.value.angle-g.angle)/Math.PI)*Math.PI;
+  let axis=kind==='resize'?(b===sample?Math.PI/4:angle):0;
+  if(b===sample&&b.resizeAt!=null){
+    const stage=(now-b.resizeAt)/clamp(+duration.value*.86,390,780);
+    if(kind!=='resize'||demoTimer||reduce.matches||stage>=3)b.resizeAt=null;
+    else axis=stage<1?0:stage<2?Math.PI/4:Math.PI/2;
+  }
+  const keepAxis=b.resizing&&b.value.axis>0&&(g.tail||resizing&&Math.abs(Math.sin(axis-g.angle))<1e-8);
+  b.resizing=resizing||keepAxis;
+  if(!keepAxis)g.angle=pair&&b.value.axis>0?axis+Math.round((b.value.angle-axis)/Math.PI)*Math.PI:axis;
   g.axis=pair?(group+gap)/2:0;
   g.cross=cluster?(group+gap*.36)/Math.SQRT2*(kind==='hold'?1.12:1):0;
   g.grip=+(kind==='hold');
@@ -649,7 +661,8 @@ function stepBody(b,step,wheel){
     if(to==='reaction'&&b.effect!=='copy'){b.effect='copy';b.started=bodyClock(b)}
     if(!v.axis)v.angle=g.angle;
   }
-  if(step&&from&&to&&!sweep&&!writing&&!lettering&&(from!==to||switched)){
+  const wheelFlow=from==='wheel'&&to==='flow'||from==='flow'&&to==='wheel';
+  if(step&&from&&to&&!sweep&&!wheelFlow&&!writing&&!lettering&&(from!==to||switched)){
     // A half-open shape only has half the distance left to close on a retarget.
     const d=+radius.value,unit=Math.sqrt(d/6);
     if(!b.fold){
@@ -687,10 +700,11 @@ function stepBody(b,step,wheel){
   }
   let active=v.ink!==g.ink;
   const writingMotion=g.typing||v.typing&&(writing||!to);
-  const pen=lettering?springStep(step[4]/rate,clamp(7900/+duration.value,12.5,17),.82):
+  const pen=step&&b.effect==='busy'?springStep(step[4]/rate,clamp(10500/+duration.value,14,26),1):
+    lettering?springStep(step[4]/rate,clamp(7900/+duration.value,12.5,17),.82):
     step&&writingMotion?springStep(step[4]/rate,5100/+duration.value,.86):step;
   if(from!=='wheel'||!g.tail)b.wheelCatch=false;
-  const settle=step&&from==='wheel'&&g.tail?springStep(step[4]/rate,b.wheelCatch?29:clamp(rate*1.35,13,21)+(b===cursorBody?8*motion.gain:0),b.wheelCatch?.85:.84):wheel;
+  const settle=step&&from==='wheel'&&(g.tail||g.flow)?springStep(step[4]/rate,b.wheelCatch?29:clamp(rate*1.35,13,21)+8*(b===cursorBody?motion.gain:clamp(v.flow)),b.wheelCatch?.85:.84):wheel;
   const scroll=step&&to==='wheel'?springStep(step[4]/rate,clamp(rate*1.48,13,23),1-.31*Math.sqrt(+spring.value/100)):settle;
   if(step&&from==='wheel'&&to==='wheel'&&(!g.scrollX||!g.scrollY)&&v.scrollX*g.scrollX+v.scrollY*g.scrollY<-.02){
     v.scrollX=-v.scrollX;v.scrollY=-v.scrollY;u.scrollX=-u.scrollX;u.scrollY=-u.scrollY;
@@ -705,6 +719,21 @@ function stepBody(b,step,wheel){
   g.pickup=direct?+(age>=155):+(b.clipboard&&clip&&b.effect==='paste'&&age>=55&&age<285);
   for(const key in g){
     if(key==='ink')continue;
+    if(key==='ban'){
+      if(v.ban||g.ban){
+        const bounce=Math.sqrt(+spring.value*.01);
+        const pace=b.copyDrag?clamp(9800/+duration.value,12,26):g.ban?24:32;
+        const damping=b.copyDrag?1-.05*bounce:g.ban?1-.36*bounce:.82;
+        active=integrate(v,u,g,key,step&&springStep(step[4]/rate,pace,damping))||active;
+        if(!g.ban&&v.ban<=0)v.ban=u.ban=0;
+      }
+      continue;
+    }
+    if(key==='angle'&&step&&b.resizing&&from==='pair'){
+      const turn=springStep(step[4]/rate,clamp(rate*1.95,16,35),1-.41*Math.sqrt(+spring.value/100));
+      active=integrate(v,u,g,key,turn)||active;
+      continue;
+    }
     if(direct&&key==='pickup'){
       active=integrate(v,u,g,key,springStep(step[4]/rate,17,.75))||active;
       continue;
@@ -717,14 +746,15 @@ function stepBody(b,step,wheel){
       v.reaction=Math.max(0,clamp(v.reaction)-step[4]/rate/clamp(duration.value*.0007,.34,.44));
       u.reaction=0;active=active||v.reaction>0;continue;
     }
-    if(step&&key==='reaction'&&b.effect==='grab'){
-      const travel=step[4]/rate*1000/(g.reaction?revealTime():clamp(+duration.value*.63,260,590));
+    if(step&&key==='reaction'&&(b.effect==='grab'||b.effect==='dragCopy')){
+      const copy=b.effect==='dragCopy';
+      const travel=step[4]/rate*1000/(g.reaction?revealTime(copy?'prCursorID-5':null):clamp(+duration.value*.63,260,590)/(copy?1.22:1));
       v.reaction=clamp(v.reaction+clamp(g.reaction-v.reaction,-travel,travel));
       u.reaction=0;active=active||v.reaction!==g.reaction;continue;
     }
     const prior=v[key];
     const axis=key.startsWith('scroll')&&!sweep&&!v.bar&&!v.axis;
-    active=integrate(v,u,g,key,key==='reverse'||key==='tail'||key==='background'?wheel:axis?scroll:pen)||active;
+    active=integrate(v,u,g,key,key==='reverse'||key==='tail'?wheel:axis?scroll:pen)||active;
     if(!g[key]&&key!=='angle'&&prior*v[key]<=0)v[key]=u[key]=0;
   }
   if(g.tail&&(v.reaction>0||v.typing>0))v.tail=u.tail=0;
@@ -828,7 +858,15 @@ function paint(c,p,resolution,cap,press,tone){
     ux=sideSign*Math.cos(angle);uy=sideSign*Math.sin(angle);
   }
   const gather=scrolling&&!writing&&!pair?smooth(clamp(p.tail))*(1-depth):0;
-  const dyePeak=1-clamp(p.reverse||0),direction=2*dyePeak-1,bias=direction*.048;
+  const dyePeak=1-clamp(p.reverse||0),direction=2*dyePeak-1;
+  let steer=0;
+  if(scrolling&&cap.length>.05&&!writing&&!pair){
+    const across=(uy*cap.x-ux*cap.y)*cap.length/r;
+    steer=1.28*Math.tanh(across*1.1*+$('otherDeform').value*.01)*direction;
+    const cos=Math.cos(steer),sin=Math.sin(steer),tx=ux;
+    ux=tx*cos-uy*sin;uy=tx*sin+uy*cos;
+  }
+  const bias=direction*(.048+.105*steer*steer);
   const alignment=direction*direction,dyeFocus=1+.36*(1-alignment*alignment);
   const front=length*(.5+bias)+(pair?xSpan:0),back=length*(.5-bias)+(pair?xSpan:0);
   const split=pair?xSpan*(1-smooth(progress)):0;
@@ -846,12 +884,17 @@ function paint(c,p,resolution,cap,press,tone){
   const junction=Math.min(r,length,1.35*Math.abs((ux*turnCos-uy*turnSin)*dy-(uy*turnCos+ux*turnSin)*dx));
   const path=[];
   let minX=Math.min(0,dx),minY=Math.min(0,dy),maxX=Math.max(0,dx),maxY=Math.max(0,dy);
-  if(!cap.bend&&cap.length>.05&&cap.weight){
+  if((!cap.bend||scrolling)&&cap.length>.05&&cap.weight){
     let x=0,y=0;
+    // Sample the preview parabola as a cubic so the wheel joins it only at the hotspot.
+    const ax=cap.bend?(dx+cap.bend*dy)/3:(trail[0].x-point.x)*cap.weight;
+    const ay=cap.bend?(dy-cap.bend*dx)/3:(trail[0].y-point.y)*cap.weight;
+    const bx=cap.bend?ax+dx/3:(trail[1].x-point.x)*cap.weight;
+    const by=cap.bend?ay+dy/3:(trail[1].y-point.y)*cap.weight;
     for(let i=1;i<=6;i++){
-      const t=i/6,u=1-t,a=3*u*u*t*cap.weight,b=3*u*t*t*cap.weight;
-      const endX=(trail[0].x-point.x)*a+(trail[1].x-point.x)*b+dx*t*t*t;
-      const endY=(trail[0].y-point.y)*a+(trail[1].y-point.y)*b+dy*t*t*t;
+      const t=i/6,u=1-t,a=3*u*u*t,b=3*u*t*t;
+      const endX=ax*a+bx*b+dx*t*t*t;
+      const endY=ay*a+by*b+dy*t*t*t;
       const vx=endX-x,vy=endY-y;
       path.push({x,y,vx,vy,inv:1/(vx*vx+vy*vy||1)});x=endX;y=endY;
       minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);
@@ -882,7 +925,7 @@ function paint(c,p,resolution,cap,press,tone){
     for(let i=0;i<w;i++){
       const px=(i+.5-startX)/unit;
       let s=path.length?0:clamp(px*cap.x+py*cap.y,0,cap.length),lift=0;
-      if(cap.bend&&cap.length>.01){
+      if(!path.length&&cap.bend&&cap.length>.01){
         // Project onto the same curved path during a transition as in the resting preview.
         const slope=cap.bend*(1-2*s/cap.length);
         const error=px*cap.y-py*cap.x-cap.bend*s*(1-s/cap.length);
@@ -1091,11 +1134,13 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint()){
   }
   if(kind==='busy'){
     const ink={...b.value};
-    const work=clamp(ink.background),spread=t;
+    const work=smooth(clamp(ink.background)),curl=work*(1-work),span=t*r*2.52;
     c.rotate(fixed?.75:time*4.65);
-    Object.assign(ink,{lift:spread*r*2.52,neck:r*spread*.97,bead:r*t*lerp(.93,.65,work),dye:spread});
-    c.translate(0,ink.lift*.5*(1-work));
-    const diameter=2*r*(1-.07*spread*(1-work));
+    Object.assign(ink,{lift:span*(1-.25*curl),neck:r*t*.97,bead:r*t*lerp(.93,.65,work),dye:t});
+    c.translate(0,span*.5*(1-work)-ink.lift);
+    if(curl>0)c.rotate(-.46*curl);
+    c.translate(0,ink.lift);
+    const diameter=2*r*(1-.07*t*(1-work));
     paint(c,ink,scale,{length:0,x:0,y:0,diameter},0,tone);
     return;
   }
@@ -1156,10 +1201,14 @@ function render(c,b,scale,phase,live,mini=false){
   const press=mirror?clamp(v.press,-.3,1.22):demoClick?Math.exp(-((phase-.54)**2)/.003):0;
   const pop=mirror?clamp(v.pop,-.4,1):demoClick?.72*Math.exp(-((phase-.69)**2)/.006):0;
   const active=clamp(Math.max(p.cross/r,p.axis/r,p.bar/(r*2.4),wheel,p.typing,p.reaction));
-  const free=live?smooth(clamp(p.tail))*(1-smooth(.8*active)):1;
+  const free=live?smooth(clamp(p.tail))*(1-smooth(.8*active)):wheel?1-smooth(.8*active):1;
   const breathing=b.effect==='sleep'&&!reduce.matches?Math.sin((now-b.started)*.00235):0;
   const halo=1-.12*press+.14*pop-(.17-.08*breathing)*clamp(p.reaction)*+(b.effect==='sleep');
   if(!mini&&$('diskOn').checked)disc(c,0,0,halo*(1+.24*bloom)*+$('diskSize').value/2,diskColor,(1-.22*b.relaxed)*(1-b.faded)*+$('backing').value/100);
+  if(p.ban>0){
+    drawNoDrop(c,+radius.value*.5,+$('edge').value,p.ban,b.effect==='dragCopy'?clamp(p.reaction):0);
+    return;
+  }
   const release=(now-b.ringAt)/440;
   if(release>=0&&release<1){
     const eased=1-(1-release)**3,orbit=b.ringSize*(1+1.23*b.ringPower+1.58*eased);
@@ -1204,7 +1253,8 @@ function render(c,b,scale,phase,live,mini=false){
   if(p.reaction>0){
     c.transform(1+xx-.34*yy,1.34*xy,1.34*xy,1+yy-.34*xx,0,0);
     if(b.effect==='grab')c.scale(1+.72*pullX,1-.72*pullX);
-    if(b.effect==='grab')drawAdobe(c,'aeHand',r,accent,color,+$('edge').value,clamp(p.reaction),.72,clamp(press));
+    if(b.effect==='dragCopy')drawAdobe(c,'prCursorID-5',r,accent,color,+$('edge').value,clamp(p.reaction),.72,1);
+    else if(b.effect==='grab')drawAdobe(c,'aeHand',r,accent,color,+$('edge').value,clamp(p.reaction),.72,clamp(press));
     else reactionShape(c,b,r,mini,scale,tone);
     c.restore();return;
   }
@@ -1227,7 +1277,11 @@ function render(c,b,scale,phase,live,mini=false){
     c.restore();return;
   }
   let ink=p;
-  if(p.axis||p.cross){
+  if(b.resizing&&p.axis>0&&!p.cross){
+    const spin=b.velocity.angle**2;
+    const reach=1+.18*Math.max(0,press)+.52*Math.max(0,xx+yy)+.105*deformation*spin/(spin+64);
+    ink={...p,axis:p.axis*reach};
+  }else if(p.axis||p.cross){
     // Move the centres, so the dots stay round even during a drag.
     const lift=.18*(xx+yy);
     ink={...p,axis:p.axis*(1+.18*press)};
@@ -1236,7 +1290,7 @@ function render(c,b,scale,phase,live,mini=false){
   }else if(wheel){
     // Keep the diameter constant while the spine extends.
     const lift=.25*(xx+yy);
-    const gather=live?1/(1+cap.length**2/(r*r*2.25)):1;
+    const gather=1/(1+cap.length**2/(r*r*2.25));
     ink={...p,rawX:p.scrollX,rawY:p.scrollY,
       scrollX:gather*(p.scrollX*(1+xx+lift)+p.scrollY*xy),scrollY:gather*(p.scrollY*(1+yy+lift)+p.scrollX*xy)};
   }else{
@@ -1352,7 +1406,8 @@ function tick(now){
   let {tempo,target,moving}=advanceTrail(dt,soft,bounce);
   const clock=previewClock(now);
   if(activeCard)moving=stepCard(clock)||moving;
-  if(!app&&demos[previewMode])aim(sample,previewMode,clock);
+  if(!app&&(demos[previewMode]||sample.resizeAt!=null))aim(sample,previewMode,clock);
+  moving=moving||sample.resizeAt!=null;
   const animatePreview=app?toolEnd>0:!soft&&scene.parentElement.hidden&&(previewMode==='typing'||effects.includes(previewMode)||!!demos[previewMode]);
   if(soft||clock>=toolEnd)toolEnd=0;
   moving=moving||animatePreview||!!pan?.speed||!soft&&(mode==='typing'||!!effect||!!demoTimer&&previewMode==='link');
