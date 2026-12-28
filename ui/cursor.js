@@ -45,20 +45,20 @@ function previewSpeed(rate){
 const springValues={press:0,pop:0,xx:0,xy:0,yy:0,pullX:0,pullY:0,brakeX:0,brakeY:0,recoil:0};
 const trail=[.41,.33,.26].map(f=>({x:0,y:0,vx:0,vy:0,f}));
 const speed={...springValues};
-let textChoice=2,shown='link',demoStart=0,previewDirty=true;
+let shown='link',demoStart=0,previewDirty=true;
 let typingChoice=0,typed=0,typeTimer=0,typeStart=Infinity,typeEnd=0,resumeUntil=0,typingPreview='';
-const texts=[...$('texts').children],typing=[...$('typing').children];
+const typing=[...$('typing').children];
 const reactions=[...$('reactions').querySelectorAll('[data-effect]')],effects=reactions.map(el=>el.dataset.effect);
 const reactionChecks=[...document.querySelectorAll('#reactions input,#reactionControls input,#sleepTiming input[type=checkbox],#effectsPanel input')];
 const clipboardActions=['copy','paste','cut'];
 const demos={copy:1600,paste:1600,cut:1600,longPress:2200,fastScroll:2000,pan:2550,sleep:6960};
 const loops=kind=>kind==='busy'||kind==='working';
 effects.push('longPress','busy','working','sleep');
-const families={text:texts,typing,reaction:reactions};
+const families={typing,reaction:reactions};
 Object.assign(labels,{copy:'Копирование',paste:'Вставка',cut:'Вырезание',right:'Правая кнопка',middle:'Нажатие колеса',pan:'Автопрокрутка',sleep:'Сон'});
 Object.assign(labels,{longPress:'Долгое нажатие',busy:'Загрузка',working:'Фоновая загрузка',fastScroll:'Быстрый скролл'});
 let effect='',effectTimer=0,restTimer=0,reactionTimer=0,pan=null;
-let family='text';
+let family='typing';
 const poseButtons=[...$('poses').children];
 const tools={
   ae:[
@@ -368,8 +368,7 @@ function showPose(kind){
   play(false);
 }
 function chooseShape(kind,i){
-  if(kind==='text')textChoice=i;
-  else typingChoice=i;
+  typingChoice=i;
   mark(families[kind],i);
   morph.checked=true;
   showPose(kind);
@@ -501,7 +500,7 @@ function canvasSize(canvas,w,h){
 function body(){
   const initial={diameter:6,bar:0,background:0,ink:0,angle:0,axis:0,cross:0,grip:0,scrollX:0,scrollY:0,reverse:0,rush:0,flow:0,typing:0,tail:1,gap:+$('gap').value,blend:0,reaction:0,heading:0};
   const velocity=Object.fromEntries(Object.keys(initial).map(k=>[k,0]));
-  return {value:{...initial},velocity,goal:initial,text:textChoice,typing:typingChoice,fold:0,started:0,
+  return {value:{...initial},velocity,goal:initial,typing:typingChoice,fold:0,started:0,
     ringAt:-1e9,ringSize:0,wakeAt:-1e9,restAt:Infinity,relaxed:0,faded:0,deep:0,idleMs:0};
 }
 const cursorBody=body(),sample=body();
@@ -599,7 +598,7 @@ function stepBody(b,step,wheel){
     if(length*smooth(v.tail)>.15)return true;
     v.tail=0;
   }
-  const switched=(from==='text'&&b.text!==textChoice)||
+  const switched=
     (from==='typing'&&b.typing!==typingChoice)||(from==='reaction'&&(b.effect!==b.nextEffect||b.replay));
   if(step&&(b.nextEffect==='middle'||b.nextEffect==='pan'||
     to==='wheel'&&from==='reaction'&&(b.effect==='pan'||b.effect==='middle'))){
@@ -610,19 +609,20 @@ function stepBody(b,step,wheel){
   if(!step||!v.reaction)b.clipboard=false;
   if(step&&clip&&from==='text'&&!v.typing&&!v.scrollX&&!v.scrollY)b.clipboard=true;
   let lettering=b.clipboard&&(clip||to==='text'||to==='wheel');
-  if(b.clipboard&&to==='wheel')g.angle=v.angle;
+  if(b.clipboard&&!clip&&to!=='pair')g.angle=v.angle;
   if(lettering&&clip){
-    if(b.replay&&b.effect===b.nextEffect&&v.reaction>.8)u.reaction=-6;
+    if(v.reaction>.8&&(b.replay||b.effect!==b.nextEffect))u.reaction=b.replay?-4:-1.6;
     if(b.effect!==b.nextEffect||b.replay)b.started=bodyClock(b);
     b.effect=b.nextEffect;b.replay=false;
     g.angle=b.effect==='copy'?Math.PI/2:b.effect==='cut'?Math.PI/4:0;
+    if(v.reaction<=0){v.angle=g.angle;u.angle=0}
   }
   const sourcePair=from==='pair'||from==='reaction'&&(b.effect==='copy'||b.clipboard);
   const targetPair=to==='pair'||to==='reaction'&&b.nextEffect==='copy';
   const sweep=(sourcePair||from==='text'&&!v.typing)&&to==='wheel'||from==='wheel'&&(targetPair||to==='text'&&!v.axis);
   const writing=(from==='text'||from==='typing')&&(to==='text'||to==='typing')&&
     (from!==to||v.typing&&v.bar)&&!v.scrollX&&!v.scrollY&&!switched;
-  if(writing){b.text=textChoice;b.typing=typingChoice}
+  if(writing)b.typing=typingChoice;
   if(sweep&&targetPair){
     if(to==='reaction'&&b.effect!=='copy'){b.effect='copy';b.started=bodyClock(b)}
     if(!v.axis)v.angle=g.angle;
@@ -656,7 +656,7 @@ function stepBody(b,step,wheel){
   if(!geometryKind(v)||!step){
     b.clipboard=b.nextEffect==='cut';
     if(b.clipboard){g.angle=Math.PI/4;lettering=!!step}
-    b.text=textChoice;b.typing=typingChoice;
+    b.typing=typingChoice;
     if(b.effect!==b.nextEffect||b.replay)b.started=bodyClock(b);
     b.replay=false;
     if(b.nextEffect==='busy'&&b.effect!=='busy'){v.background=g.background;u.background=0}
@@ -665,7 +665,7 @@ function stepBody(b,step,wheel){
   }
   let active=v.ink!==g.ink;
   const writingMotion=g.typing||v.typing&&(writing||!to);
-  const pen=lettering?springStep(step[4]/rate,clamp(11000/+duration.value,15,24),.83):
+  const pen=lettering?springStep(step[4]/rate,clamp(7900/+duration.value,12.5,17),.82):
     step&&writingMotion?springStep(step[4]/rate,5100/+duration.value,.86):step;
   if(from!=='wheel'||!g.tail)b.wheelCatch=false;
   const settle=step&&from==='wheel'&&g.tail?springStep(step[4]/rate,b.wheelCatch?29:clamp(rate*1.35,13,21)+(b===cursorBody?8*motion.gain:0),b.wheelCatch?.85:.84):wheel;
@@ -722,17 +722,12 @@ function scrollSpan(d){
   return 12.4*(d/6)**.55*+$('scrollSize').value/100;
 }
 // The same ink stretches into a line or splits into pairs. Only the small cursor tile is sampled.
-function paint(c,p,resolution,cap,press,tone,caret){
+function paint(c,p,resolution,cap,press,tone){
   const grip=clamp(p.grip);
   const r=Math.max(1,cap.diameter*.5);
   const extent=Math.max(0,p.bar)/(6.8*Math.sqrt((p.previewSize||+radius.value)/6));
   const stem=Math.max(0,p.bar);
   const clip=p.clip||0;
-  const serif=caret?smooth(clamp(extent-(p.glyphs ? 1.15*p.typing : .63*clip))):0;
-  const bend=caret===2?serif:0;
-  // The curved serif is a circular arc with tangent round caps.
-  const reach=(1.48+.2*bend)*r*serif,rise=.46*r*bend;
-  const arcRadius=rise?(reach*reach+rise*rise)/(2*rise):0;
   const axis=Math.max(0,p.axis),cross=Math.max(0,p.cross),span=axis+cross;
   const cos=Math.cos(p.angle),sin=Math.sin(p.angle);
   const xx=1+(p.xx||0),xy=p.xy||0,yy=1+(p.yy||0);
@@ -747,9 +742,13 @@ function paint(c,p,resolution,cap,press,tone,caret){
   const pair=scrolling&&xSpan>.001&&!cross;
   // The caret and the wheel share the same centreline. Only the ends change.
   const writing=scrolling&&(stem>0||clip);
-  const bar=stem+clip*(r+p.gap*.5)+(writing?length*.5:p.glyphs?p.typing*6.8*Math.sqrt(+radius.value/6):0);
-  const capInset=caret?r*(.24-.08*bend)*(1-smooth(clamp(clip/.68))):0;
-  const capJoin=r*(.22*serif+.53*bend)+(clip?p.glue:0);
+  const axial=clip?smooth(clamp(1-p.angle*4/Math.PI)):0,separate=clip*(r+p.gap*.5);
+  const bar=stem*(1-(1-axial)*smooth(clamp(clip/.78)))+axial*separate+
+    (writing?length*.5:p.glyphs?p.typing*6.8*Math.sqrt(+radius.value/6):0);
+  const beadY=separate+axial*stem+(writing?length*.5:0);
+  const waist=clip?Math.min(beadY,p.glue*8):0;
+  const tilt=clip&&writing?p.angle*extent/(extent+travel):p.angle;
+  const stemCos=tilt===p.angle?cos:Math.cos(tilt),stemSin=tilt===p.angle?sin:Math.sin(tilt);
   const sideSign=p.wheelSide||1,rawX=p.rawX??p.scrollX,rawY=p.rawY??p.scrollY;
   const turn=(p.wheelTurn||0)+Math.atan2(uy*rawX-ux*rawY,ux*rawX+uy*rawY);
   const bearing=writing?turn*travel/(travel+extent+clip):0;
@@ -772,9 +771,9 @@ function paint(c,p,resolution,cap,press,tone,caret){
   const inkRadius=r*(1+.26*depth);
   const dots=p.glyphs;
   const spanWheel=Math.max(front,back);
-  const ex=Math.max(r+xSpan,inkRadius+Math.abs(ux)*spanWheel,serif*r*2.7,p.boundX||0,
-    writing?inkRadius+Math.abs(turnSin)*(bar+length*.02)+reach:0)+1;
-  const ey=Math.max(r+xSpan+bar,inkRadius+Math.abs(uy)*spanWheel,p.boundY||0)+1+.08*cap.length;
+  const ex=Math.max(r+xSpan,inkRadius+Math.abs(ux)*spanWheel,clip?r+Math.abs(sin)*stem:0,p.boundX||0,
+    writing?inkRadius+Math.abs(turnSin)*(Math.max(bar,beadY)+length*.02):0)+1;
+  const ey=Math.max(r+xSpan+Math.max(bar,beadY),inkRadius+Math.abs(uy)*spanWheel,p.boundY||0)+1+.08*cap.length;
   const dx=cap.length*cap.x,dy=cap.length*cap.y-(p.lift||0);
   const junction=Math.min(r,length,1.35*Math.abs((ux*turnCos-uy*turnSin)*dy-(uy*turnCos+ux*turnSin)*dx));
   const path=[];
@@ -795,7 +794,7 @@ function paint(c,p,resolution,cap,press,tone,caret){
   const ctx=preview?fine:brush;
   // Pointer motion often changes only the transform of the high-resolution preview.
   if(preview){
-    const key=[...Object.values(p),...Object.values(cap),resolution,press,caret,color,accent,borderColor,opposing,tone.t,$('edge').value,radius.value].join('|');
+    const key=[...Object.values(p),...Object.values(cap),resolution,press,color,accent,borderColor,opposing,tone.t,$('edge').value,radius.value].join('|');
     if(key===previewKey){
       c.drawImage(detail,0,0,w,h,-startX/unit,-startY/unit,w/unit,h/unit);
       return;
@@ -831,9 +830,10 @@ function paint(c,p,resolution,cap,press,tone,caret){
       }
       const x=writing?px*turnCos+py*turnSin:px-s*cap.x-lift*cap.y;
       const y=writing?py*turnCos-px*turnSin-sideSign*length*.02:py-s*cap.y+lift*cap.x;
-      const yy=Math.max(0,Math.abs(y)-bar+(.49*serif+.4*bend)*r),y2=yy*yy;
+      const stemX=clip?x*stemCos-y*stemSin:x,stemY=clip?x*stemSin+y*stemCos:y;
+      const yy=Math.max(0,Math.abs(stemY)-bar);
       let d,tint=0;
-      if(!two)d=Math.sqrt(x*x+y2);
+      if(!two)d=Math.sqrt(stemX*stemX+yy*yy);
       else{
         const sum=x*x+y*y+hx*hx+hy*hy,proj=2*Math.abs(x*hx+y*hy);
         d=Math.sqrt(Math.max(0,sum-proj));
@@ -849,17 +849,15 @@ function paint(c,p,resolution,cap,press,tone,caret){
         tint=smooth(clamp(.5+(d-incoming)/r)) * p.dye;
         d=join(d,incoming,p.neck);
       }
-      if(serif>0||clip){
-        const ax=Math.abs(x),dy=Math.abs(y)-bar+.35*r*bend;
-        const h=arcRadius-dy;
-        const line=rise===0?Math.sqrt(Math.max(0,ax-reach)**2+dy*dy)
-          :ax*(arcRadius-rise)>h*reach?Math.sqrt((ax-reach)**2+(dy-rise)**2)
-          :Math.abs(Math.sqrt(x*x+h*h)-arcRadius);
-        d=join(d+(clip?p.retire:0),line+capInset,capJoin);
-        if(bend)tint=bend*smooth(clamp((Math.abs(y)/r-1.36)*.59+smooth(clamp(ax/reach))*.26));
+      if(bar>0)tint=clamp(bar/r)*smooth(clamp(.34-stemY/(bar+r)));
+      if(clip){
+        let offset=Math.abs(y);
+        if(offset<waist)offset=.5*(waist+offset*offset/waist);
+        offset-=beadY;
+        d=lerp(d,Math.sqrt(x*x+offset*offset),p.rhythm)-p.glue*(1-axial);
+        if(axial>0&&offset<0)d=lerp(d,Math.sqrt(x*x+(offset*p.rhythm)**2),axial);
+        tint=lerp(tint,smooth(clamp(.5-y/r*.63)),p.rhythm);
       }
-      if(!caret&&bar>0)tint=clamp(bar/r)*smooth(clamp(.34-y/(bar+r)));
-      if(clip)tint=lerp(tint,smooth(clamp(.5-y/r*.63)),p.rhythm);
       if(dots){
         d+=p.retire;
         for(let n=0;n<3;n++){
@@ -961,7 +959,7 @@ function typingDots(c,r,t,kind,mini,gap,blend,xx,xy,yy,tone,now){
     }
   }
 }
-function writeTransition(c,b,r,scale,caret,tone,xx,xy,yy){
+function writeTransition(c,b,r,scale,tone,xx,xy,yy){
   const p=b.value,full=6.8*Math.sqrt(+radius.value/6);
   const amount=p.typing+p.bar/full,t=clamp(p.typing/amount);
   const turn=lerp(t,smooth(t),.36)*Math.PI/2,nx=Math.sin(turn),ny=Math.cos(turn);
@@ -972,19 +970,19 @@ function writeTransition(c,b,r,scale,caret,tone,xx,xy,yy){
   let boundX=0,boundY=0;
   // The two serifs become the outer dots. Keep the same wave phase on reversal.
   for(const [i,dot] of glyphs.entries()){
-    const tip=(i-1)*(full-(caret===2?.35*r:0));
+    const tip=(i-1)*full;
     const along=lerp(tip,dot.x,smooth(t))*clamp(amount);
     const across=dot.y*rhythm*clamp(amount);
     dot.x=nx*across;dot.y=-along+ny*across;dot.h*=rhythm*clamp(amount);
     dot.tint*=clamp(amount);
-    dot.size=lerp(r*(caret?.67:.92),dot.size,smooth(clamp(t/.68)));
+    dot.size=lerp(r*.92,dot.size,smooth(clamp(t/.68)));
     boundX=Math.max(boundX,Math.abs(dot.x)+dot.h+dot.size);
     boundY=Math.max(boundY,Math.abs(dot.y)+dot.h+dot.size);
   }
   const ink={...p,glyphs,nx,ny,boundX,boundY,rhythm,clock,
     glue:.56*r*Math.sin(t*Math.PI)*clamp(amount),retire:1.65*r*smooth(clamp((t-.12)/.61))*clamp(amount)};
   c.rotate(turn);
-  paint(c,ink,scale,{length:0,x:0,y:0,diameter:2*r},0,tone,caret);
+  paint(c,ink,scale,{length:0,x:0,y:0,diameter:2*r},0,tone);
 }
 function rightRing(c,t,diameter,ink){
   const close=smooth(clamp((t-.155)/.68));
@@ -1001,23 +999,20 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint()){
   const kind=b.effect||b.nextEffect,fixed=mini||reduce.matches;
   const time=fixed?.26:Math.max(0,(bodyClock(b)-b.started)/1000);
   const t=clamp(b.value.reaction);
-  // Both clipboard gestures reunite at 650 ms and finish the same recoil.
-  const rise=smooth(clamp(time/.25)),fall=smooth(clamp((time-.09)/.56)**2);
-  const contact=clamp((time-.4)/.59);
+  const rise=smooth(clamp(time/.3)),fall=smooth(clamp((time-.24)/.46));
+  const contact=clamp((time-.5)/.52);
   const bounce=t*Math.sin(contact*Math.PI*3)*Math.exp(-4.3*contact);
   if(b.clipboard){
-    const p=b.value,turn=clamp(p.angle*2/Math.PI);
-    const ink={...p,clip:t,glue:.45*r*Math.sin(Math.PI*t),
-      retire:1.42*r*smooth(clamp((t-.18)/.67)),rhythm:smooth(clamp(t/.73))};
+    const p=b.value;
+    const ink={...p,clip:t,glue:.16*r*Math.sin(Math.PI*t),rhythm:smooth(clamp(t/.94))};
     c.rotate(p.angle);
-    c.translate(0,-.38*(r+p.gap*.5)*clamp(t-2*turn));
-    paint(c,ink,scale,{length:0,x:0,y:0,diameter:2*r},0,tone,b.text);
+    paint(c,ink,scale,{length:0,x:0,y:0,diameter:2*r},0,tone);
     return;
   }
   if(kind==='copy'){
     const axis=b.value.axis+(r+b.value.gap*.5)*clamp(b.value.reaction,0,1.1)*(1-fall);
     c.scale(1-.16*bounce,1+.3*bounce);
-    paint(c,{...b.value,axis,duplicate:t*(1-smooth(fall))},scale,{length:0,x:0,y:0,diameter:2*r},0,tone,b.text);
+    paint(c,{...b.value,axis,duplicate:t*(1-smooth(fall))},scale,{length:0,x:0,y:0,diameter:2*r},0,tone);
     return;
   }
   const edge=Math.min(r*.46,+$('edge').value);
@@ -1038,7 +1033,7 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint()){
     Object.assign(ink,{lift:spread*r*2.52,neck:r*spread*.97,bead:r*t*lerp(.93,.65,work),dye:spread});
     c.translate(0,ink.lift*.5*(1-work));
     const diameter=2*r*(1-.07*spread*(1-work));
-    paint(c,ink,scale,{length:0,x:0,y:0,diameter},0,tone,b.text);
+    paint(c,ink,scale,{length:0,x:0,y:0,diameter},0,tone);
     return;
   }
   if(kind==='right'){
@@ -1079,13 +1074,13 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint()){
   }
   // Paste lands on the hotspot. The two circles share one outline as they merge.
   const arrive=t*rise;
-  const lift=(2*r+Math.min(b.value.gap,1.14*r))*(.74+.28*rise)*(1-fall)*(1-clamp(b.value.blend));
+  const lift=(2*r+Math.min(b.value.gap,1.14*r))*rise*(1-fall)*(1-clamp(b.value.blend));
   c.translate(0,.31*lift*arrive+.22*r*bounce);
   c.scale(1+.3*bounce,1-.16*bounce);
   const ink={...b.value,lift,bead:r*arrive,dye:arrive*(1-smooth(fall)),neck:r*arrive*Math.sin(Math.PI*Math.sqrt(fall))};
-  paint(c,ink,scale,{length:0,x:0,y:0,diameter:2*r},0,tone,b.text);
+  paint(c,ink,scale,{length:0,x:0,y:0,diameter:2*r},0,tone);
 }
-function render(c,b,scale,phase,live,caret=b.text,mini=false){
+function render(c,b,scale,phase,live,mini=false){
   const now=bodyClock(b),wake=clamp((now-b.wakeAt)/600);
   const bloom=wake>0&&wake<.64?Math.sin(Math.PI*wake/.64)**2:0;
   const v=springValues,tone=cursorTint(lerp(smooth(clamp(b.value.ink)),1,.68*bloom),false);
@@ -1148,7 +1143,7 @@ function render(c,b,scale,phase,live,caret=b.text,mini=false){
   }
   if(p.typing>0){
     if(p.bar>0){
-      writeTransition(c,b,r,scale,caret,tone,xx,xy,yy);
+      writeTransition(c,b,r,scale,tone,xx,xy,yy);
       c.restore();return;
     }
     const lift=.12*(xx+yy);
@@ -1180,7 +1175,7 @@ function render(c,b,scale,phase,live,caret=b.text,mini=false){
   }else{
     c.transform(1+xx-.34*yy,1.34*xy,1.34*xy,1+yy-.34*xx,0,0);
   }
-  paint(c,ink,scale,cap,press,tone,caret);
+  paint(c,ink,scale,cap,press,tone);
   c.restore();
 }
 function toolPreview(c,now){
@@ -1225,9 +1220,9 @@ function draw(canvas,large,now){
 }
 function thumbnails(){
   toolThumbnails();
-  for(const group of [texts,typing,reactions]){
-    const b=body(),isText=group===texts,isTyping=group===typing;
-    Object.assign(b.value,{diameter:isText?5:6,bar:isText?6.8:0,typing:+isTyping});
+  for(const group of [typing,reactions]){
+    const b=body(),isTyping=group===typing;
+    Object.assign(b.value,{diameter:6,typing:+isTyping});
     group.forEach((button,i)=>{
       b.typing=i;
       const kind=button.dataset.effect;
@@ -1235,11 +1230,11 @@ function thumbnails(){
         b.effect=kind;b.value.reaction=1;b.value.diameter=6.5;b.value.gap=3;
         b.clipboard=kind==='cut';b.value.angle=b.clipboard?Math.PI/4:0;
       }
-      const scale=kind==='right'?4.5:kind==='paste'?6.5:isText||isTyping?5.8:7.5;
+      const scale=kind==='right'?4.5:kind==='paste'?6.5:isTyping?5.8:7.5;
       const canvas=button.querySelector('canvas'),c=canvas.getContext('2d');
       c.resetTransform();c.clearRect(0,0,canvas.width,canvas.height);
       c.translate(canvas.width/2,canvas.height/2);c.scale(scale,scale);
-      render(c,b,scale,1,false,i,true);
+      render(c,b,scale,1,false,true);
     });
   }
   reactionThumbnails();
@@ -1257,7 +1252,7 @@ function drawReactionThumbnail(canvas,kind){
     if(kind==='working'){c.translate(-2.4,0);c.rotate(Math.PI/2-.75)}
     if(kind==='sleep'){p.diameter=5;disc(c,0,0,8,diskColor,.28)}
   }
-  render(c,b,scale,1,false,b.text,true);
+  render(c,b,scale,1,false,true);
 }
 // Only the trailing points follow each other. The head follows the pointer directly.
 function idleStage(b,dt,soft){
@@ -1748,7 +1743,7 @@ $('reset').onclick=()=>{
   for(const input of reactionChecks)input.checked=true;
   outline='auto';
   tint(originalPalette,'#161616');tint(accentPalette,'#ff7166');tint(diskPalette,'#959595');
-  play(false);settings();chooseShape('typing',0);chooseShape('text',2);showPose('link');
+  play(false);settings();chooseShape('typing',0);showPose('link');
 };
 function position(cx,cy,width){
   const W=scene.clientWidth,H=scene.clientHeight;

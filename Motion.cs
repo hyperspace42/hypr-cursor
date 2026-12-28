@@ -26,7 +26,7 @@ namespace Hypr
     {
         public Pose value = new Pose { diameter = 6, tail = 1, gap = 3 };
         public Pose goal = new Pose(), velocity = new Pose();
-        public int text, typing;
+        public int typing;
         public string effect = "", nextEffect = "";
         public string toolFrom;
         public double toolProgress = 1;
@@ -376,8 +376,7 @@ namespace Hypr
                 b.toolProgress = Math.Min(1, b.toolProgress + toolDt/seconds);
                 if (b.toolProgress == 1) { b.toolFrom = null; b.count=0; }
             }
-            bool switched = (from == "text" && b.text != s.textChoice) ||
-                (from == "typing" && b.typing != s.typingChoice) ||
+            bool switched = (from == "typing" && b.typing != s.typingChoice) ||
                 (from == "reaction" && (b.effect != b.nextEffect || b.replay));
             // Hover changes colour independently of shape transitions and spring damping.
             double fade = dt / .17;
@@ -397,18 +396,19 @@ namespace Hypr
                 bool closing = from != "" && (from != to || switched);
                 step = new Spring(dt, closing ? (b.effect=="pan" || b.effect=="middle" ? 26 : 17) : 46, .71);
             }
-            // The two ends of the caret become the two clipboard beads, even on a quick C → V.
+            // Choose the split axis before the beads appear. Only an interrupted gesture has a visible axis to retarget.
             bool clip = Clipboard(b.nextEffect);
             if (soft || p.reaction<=0) b.clipboard=false;
             if (!soft && clip && from=="text" && p.typing==0 && p.scrollX==0 && p.scrollY==0) b.clipboard=true;
             bool lettering=b.clipboard && (clip || to=="text" || to=="wheel");
-            if (b.clipboard && to=="wheel") g.angle=p.angle;
+            if (b.clipboard && !clip && to!="pair") g.angle=p.angle;
             if (lettering && clip)
             {
-                if (b.replay && b.effect==b.nextEffect && p.reaction>.8) u.reaction=-6;
+                if (p.reaction>.8 && (b.replay || b.effect!=b.nextEffect)) u.reaction=b.replay?-4:-1.6;
                 if (b.effect!=b.nextEffect || b.replay) b.started=now;
                 b.effect=b.nextEffect; b.replay=false;
                 g.angle=b.effect=="copy" ? Math.PI/2 : b.effect=="cut" ? Math.PI/4 : 0;
+                if (p.reaction<=0) { p.angle=g.angle; u.angle=0; }
             }
             bool sourcePair = from == "pair" || (from == "reaction" && (b.effect == "copy" || b.clipboard));
             bool targetPair = to == "pair" || (to == "reaction" && b.nextEffect == "copy");
@@ -423,7 +423,7 @@ namespace Hypr
                 if(from=="typing"){b.effect=b.nextEffect;b.started=now;}
                 writing=true;
             }
-            if (writing) { b.text = s.textChoice; b.typing = s.typingChoice; }
+            if (writing) b.typing = s.typingChoice;
             if (sweep && targetPair)
             {
                 if (to == "reaction" && b.effect != "copy") { b.effect = "copy"; b.started = now; }
@@ -439,7 +439,7 @@ namespace Hypr
                 b.clipboard=b.nextEffect=="cut";
                 if (b.clipboard) { g.angle=Math.PI/4; lettering=!soft; }
                 b.toolFrom = null; b.toolProgress = 1; b.count=0;
-                b.text = s.textChoice; b.typing = s.typingChoice;
+                b.typing = s.typingChoice;
                 if (b.effect != b.nextEffect || b.replay) b.started = now;
                 b.replay = false;
                 if (b.nextEffect=="busy" && b.effect!="busy") { p.background=g.background; u.background=0; }
@@ -448,7 +448,7 @@ namespace Hypr
             }
             double rate = 6800 / s.duration;
             bool typing = g.typing>0 || p.typing>0 && (writing || to=="");
-            Spring pen = lettering ? new Spring(dt,Clamp(11000/s.duration,15,24),.83) :
+            Spring pen = lettering ? new Spring(dt,Clamp(7900/s.duration,12.5,17),.82) :
                 !soft && typing ? new Spring(dt,5100/s.duration,.86) : step;
             if(from!="wheel" || g.tail==0)wheelCatch=false;
             Spring settle = !soft && from == "wheel" && g.tail != 0 ?
@@ -695,6 +695,9 @@ namespace Hypr
                 run(operation,8,0);
                 if (!model.b.clipboard || model.b.value.bar<=0 || model.b.value.reaction<=0 || model.b.fold!=0)
                     throw new InvalidOperationException("Caret folded on "+operation);
+                double axis=operation=="copy"?Math.PI/2:operation=="cut"?Math.PI/4:0;
+                if (Math.Abs(model.b.value.angle-axis)>.001 || model.b.value.reaction>.45)
+                    throw new InvalidOperationException("Clipboard spun or snapped on "+operation);
                 run(operation=="copy"?"paste":"copy",24,0);
                 if (model.b.fold!=0 || model.b.value.reaction<.95) throw new InvalidOperationException("Clipboard retarget");
                 run("text",8,0);
@@ -704,6 +707,11 @@ namespace Hypr
                 if (model.b.value.scrollY<=0 || model.b.value.reaction<=0 || model.b.fold!=0)
                     throw new InvalidOperationException("Scroll after "+operation);
             }
+            run("text",120,0);
+            run("copy",36,0);
+            run("text",12,0);
+            if (Math.Abs(model.b.value.angle-Math.PI/2)>.001 || model.b.fold!=0)
+                throw new InvalidOperationException("Copy spun back into caret");
             run("middle",18,0); run("pan",54,0);
             if (model.b.effect!="pan" || model.b.value.reaction<.99)
                 throw new InvalidOperationException("Autoscroll marker missing");

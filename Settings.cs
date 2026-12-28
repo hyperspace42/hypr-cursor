@@ -17,7 +17,7 @@ namespace Hypr
         public string[] excluded=new string[0];
         public int hotkeyMods=7,hotkeyKey=70;
         public bool browserZoomOn=true,historyOn=true,cutOn=true,sliderOn=true;
-        public int textChoice=2, typingChoice;
+        public int typingChoice;
         public int typingThreshold=3, typingStartDelay, typingDelay=900, sleepDelay=5;
         public bool context=true, diskOn=true, ripple=true, enabled=true, hotkeyOn=true, light=true;
         public bool aeOn=true, prOn=true;
@@ -58,7 +58,7 @@ namespace Hypr
                 if(string.IsNullOrWhiteSpace(exe) || exe.Length>220 || exe.Length<=4 ||
                     !exe.EndsWith(".exe",StringComparison.OrdinalIgnoreCase) || exe.IndexOfAny(Path.GetInvalidFileNameChars())>=0)
                     throw new FormatException("Укажи имя файла приложения с расширением .exe");
-            textChoice=(int)Limit(textChoice,0,2); typingChoice=(int)Limit(typingChoice,0,2);
+            typingChoice=(int)Limit(typingChoice,0,2);
             typingThreshold=(int)Limit(typingThreshold,1,10);
             typingStartDelay=50*(int)Math.Round(Limit(typingStartDelay,0,2000)/50,MidpointRounding.AwayFromZero);
             typingDelay=50*(int)Math.Round(Limit(typingDelay,200,3000)/50,MidpointRounding.AwayFromZero);
@@ -108,6 +108,7 @@ namespace Hypr
             data.Remove("selectionOn"); // Retired in 1.0.9. Preserve every other saved preference.
             data.Remove("fastScrollOn");
             data.Remove("profile");
+            data.Remove("textChoice");
             var settings=json.ConvertToType<Settings>(data);
             if (settings.bindings!=null)
             {

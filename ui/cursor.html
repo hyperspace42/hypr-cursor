@@ -771,19 +771,13 @@ body.focus #shelf{display:none}
     <div id="windowsShelf">
     <div class="line">
       <div id="families" role="group" aria-label="Формы курсора">
-        <button id="textStyles" aria-pressed="true">Для текста</button>
-        <button id="typingStyles" aria-pressed="false">При наборе</button>
+        <button id="typingStyles" aria-pressed="true">При наборе</button>
         <button id="reactionStyles" aria-pressed="false">Реакции</button>
       </div>
       <span class="keys" id="choiceHint">Выбор клавишами <kbd>1</kbd>–<kbd>3</kbd></span>
       <span id="autoHint" hidden>Нажмите на карточку для просмотра. Прокрутка включена всегда.</span>
     </div>
-    <div class="choices" id="texts" role="group" aria-label="Форма над текстом">
-      <button aria-pressed="false" aria-keyshortcuts="1"><small>1</small><canvas width="192" height="144" aria-hidden="true"></canvas>Линия</button>
-      <button aria-pressed="false" aria-keyshortcuts="2"><small>2</small><canvas width="192" height="144" aria-hidden="true"></canvas>Классика</button>
-      <button aria-pressed="true" aria-keyshortcuts="3"><small>3</small><canvas width="192" height="144" aria-hidden="true"></canvas>Изгиб</button>
-    </div>
-    <div class="choices" id="typing" role="group" aria-label="После трёх символов подряд" hidden>
+    <div class="choices" id="typing" role="group" aria-label="Анимация при наборе текста">
       <button aria-pressed="true" aria-keyshortcuts="1"><small>1</small><canvas width="192" height="144" aria-hidden="true"></canvas>Волна</button>
       <button aria-pressed="false" aria-keyshortcuts="2"><small>2</small><canvas width="192" height="144" aria-hidden="true"></canvas>Пульс</button>
       <button aria-pressed="false" aria-keyshortcuts="3"><small>3</small><canvas width="192" height="144" aria-hidden="true"></canvas>Ритм</button>

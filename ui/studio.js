@@ -88,7 +88,7 @@
   const keep=new Set(['hotkeyOn','hotkeyKey','hotkeyMods','excluded','batterySaver','gamePause','hideCapture','enabled']);
   let last=host?null:snapshot(),queued=0,gesture=null,comparing=false;
   function snapshot(){
-    const data={textChoice,typingChoice,color,accent,diskColor,outline,enabled:custom,
+    const data={typingChoice,color,accent,diskColor,outline,enabled:custom,
       light:root.classList.contains('light'),feel:$('feel').value,hotkeyMods,hotkeyKey,excluded:excluded.slice()};
     for(const input of sliders)data[input.id]=input.valueAsNumber;
     for(const input of checks)data[input.id]=input.checked;
@@ -107,12 +107,10 @@
     if(Number.isInteger(data.hotkeyMods)&&Number.isInteger(data.hotkeyKey)){
       hotkeyMods=data.hotkeyMods;hotkeyKey=data.hotkeyKey;renderHotkey();
     }
-    function choice(items,value,current){
-      if(!Number.isInteger(value)||!items[value])return current;
-      mark(items,value);return value;
+    if(Number.isInteger(data.typingChoice)&&typing[data.typingChoice]){
+      typingChoice=data.typingChoice;
+      mark(typing,typingChoice);
     }
-    textChoice=choice(texts,data.textChoice,textChoice);
-    typingChoice=choice(typing,data.typingChoice,typingChoice);
     for(const [palette,value] of [[originalPalette,data.color],[accentPalette,data.accent],[diskPalette,data.diskColor]]){
       if(typeof value==='string'&&/^#[a-f0-9]{6}$/i.test(value)&&palette.querySelector('input').value!==value.toLowerCase())tint(palette,value.toLowerCase());
     }

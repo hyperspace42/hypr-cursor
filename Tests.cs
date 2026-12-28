@@ -214,7 +214,8 @@ namespace Hypr
                 Js(w,@"const q=s=>document.querySelector(s);
                     q('#native').click(); q('#theme').click();
                     q('#trailSize').value=23;
-                    q('#texts button:first-child').click();q('#typing button:last-child').click();
+                    q('#typingStyles').click();
+                    q('#typing:not([hidden]) button:last-child').click();
                     q('#typingThreshold').value=7;q('#typingDelay').value=1550;
                     q('#typingStartDelay').value=300;q('#sleepDelay').value=23;
                     q('#hotkeyOn').click();
@@ -223,7 +224,7 @@ namespace Hypr
                     size.dispatchEvent(new Event('change',{bubbles:true}));");
                 Wait(()=>app.settings.size==9,"UI → settings");
                 Settings s=app.settings;
-                Check(!s.enabled && !s.hotkeyOn && !s.light && s.trailSize==23 && s.hoverSize==115 && s.textChoice==0 && s.typingChoice==2,
+                Check(!s.enabled && !s.hotkeyOn && !s.light && s.trailSize==23 && s.hoverSize==115 && s.typingChoice==2,
                     "UI choices: "+storage.json.Serialize(s));
                 Check(s.typingThreshold==7 && s.typingDelay==1550,"typing settings");
                 app.Hotkey();
@@ -589,12 +590,14 @@ namespace Hypr
             string data=library.Export("Test");
             Check(!data.Contains("hotkey") && !data.Contains("excluded") && !data.Contains("hideCapture") &&
                 !data.Contains("bindings"),"portable style contains no system settings");
-            Check(!data.Contains("forbiddenOn") && !data.Contains("fastScrollOn") && !data.Contains("\"profile\""),"retired preset options");
-            File.WriteAllText(path,data.Replace("\"cutOn\":","\"profile\":1,\"forbiddenOn\":false,\"fastScrollOn\":false,\"cutOn\":"));
+            Check(!data.Contains("forbiddenOn") && !data.Contains("fastScrollOn") && !data.Contains("\"profile\"") &&
+                !data.Contains("textChoice"),"retired preset options");
+            File.WriteAllText(path,data.Replace("\"cutOn\":","\"textChoice\":2,\"profile\":1,\"forbiddenOn\":false,\"fastScrollOn\":false,\"cutOn\":"));
             library.Import(path);
             library=new Presets(prefs);
             Check(library.items.Count==2 && library.items[0].name=="Test (2)" &&
-                (string)library.items[0].style["feel"]=="soft" && !library.items[0].style.ContainsKey("profile"),"preset round trip");
+                (string)library.items[0].style["feel"]=="soft" && !library.items[0].style.ContainsKey("profile") &&
+                !library.items[0].style.ContainsKey("textChoice"),"preset round trip");
             library.items[0].style["enabled"]=false;
             File.WriteAllText(path,library.Export("Test (2)"));
             try {library.Import(path);throw new Exception("injected preset accepted");}
@@ -847,12 +850,14 @@ namespace Hypr
                     Check(migrated.typingThreshold==3 && migrated.typingDelay==900,"legacy typing settings");
                     File.WriteAllText(prefs.file,prefs.json.Serialize(new {linkChoice=3,hoverSize=125}));
                     Check(prefs.Load().hoverSize==125,"keep custom scale");
-                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {hoverSize=160,profile=1,trailSize=27,selectionOn=false,fastScrollOn=false,wakeOn=false,duration=730,typingIn=230,typingOut=510,typingDelay=1250}));
+                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {hoverSize=160,profile=1,trailSize=27,selectionOn=false,fastScrollOn=false,wakeOn=false,duration=730,textChoice=1,typingChoice=2,typingIn=230,typingOut=510,typingDelay=1250}));
                     var upgraded=prefs.Load();
                     Check(upgraded.typingStartDelay==0 && upgraded.typingDelay==1250 && upgraded.duration==730 &&
                         upgraded.sleepOn && upgraded.sleepDelay==5,"keep saved pause without treating morph speeds as delays");
-                    Check(upgraded.hoverSize==160 && !upgraded.wakeOn && !prefs.json.Serialize(upgraded).Contains("selectionOn") &&
-                        !prefs.json.Serialize(upgraded).Contains("fastScrollOn") && upgraded.trailSize==27 && !prefs.json.Serialize(upgraded).Contains("\"profile\""),
+                    string saved=prefs.json.Serialize(upgraded);
+                    Check(upgraded.hoverSize==160 && !upgraded.wakeOn && !saved.Contains("selectionOn") &&
+                        !saved.Contains("fastScrollOn") && upgraded.trailSize==27 && !saved.Contains("\"profile\"") &&
+                        upgraded.typingChoice==2 && !saved.Contains("textChoice"),
                         "preserve scale and reaction preferences after upgrade");
                     prefs.Save(new Settings {hoverSize=160});
                     Check(prefs.Load().hoverSize==160,"keep scale set after upgrade");
