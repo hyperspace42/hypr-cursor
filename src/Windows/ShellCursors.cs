@@ -107,7 +107,7 @@ namespace Hypr
         }
 
         IntPtr lastHit,lastFocus;
-        internal enum Panel { Desktop, Shell, Other }
+        internal enum Panel { Desktop, Overlay, Shell, Other }
         Panel hitPanel,focusPanel;
         bool canReadBand=true;
         internal static bool ShellPanel(string owner,string host)
@@ -115,13 +115,29 @@ namespace Hypr
             switch(owner.ToLowerInvariant())
             {
                 case "startmenuexperiencehost": case "shellexperiencehost": case "shellhost":
-                case "searchhost": case "searchapp": return true;
+                case "searchhost": case "searchapp": case "searchui": return true;
                 case "explorer":
-                    return host=="Windows.UI.Core.CoreWindow" || host=="Xaml_WindowedPopupClass" ||
+                    return host=="Shell_TrayWnd" || host=="Shell_SecondaryTrayWnd" ||
+                        host=="NotifyIconOverflowWindow" || host=="TaskListThumbnailWnd" || host=="#32768" ||
+                        host=="Windows.UI.Core.CoreWindow" || host=="Xaml_WindowedPopupClass" ||
                         host=="Microsoft.UI.Content.PopupWindowSiteBridge" || host=="TopLevelWindowForOverflowXamlIsland" ||
                         host=="XamlExplorerHostIslandWindow" || host=="Windows.UI.Composition.DesktopWindowContentBridge";
                 default: return false;
             }
+        }
+        uint? Band(IntPtr h)
+        {
+            if(canReadBand)
+            {
+                uint band;
+                try { if(GetWindowBand(h,out band))return band; }
+                catch(EntryPointNotFoundException) { canReadBand=false; }
+            }
+            return null;
+        }
+        static Panel ShellRoute(uint? band)
+        {
+            return band<=1 ? Panel.Overlay : Panel.Shell;
         }
         Panel SystemLayer(IntPtr h)
         {
@@ -139,22 +155,20 @@ namespace Hypr
                 catch(System.ComponentModel.Win32Exception) { }
             }
             // Some shell windows sit in a band above desktop TOPMOST and never appear in GW_HWNDPREV.
-            if(canReadBand)
-            {
-                uint band;
-                try { if(GetWindowBand(h,out band) && band>1)return Panel.Other; }
-                catch(EntryPointNotFoundException) { canReadBand=false; }
-            }
-            return Panel.Desktop;
+            return Band(h)>1 ? Panel.Other : Panel.Desktop;
         }
         internal Panel NativePanel(IntPtr root,IntPtr focus,XY point)
         {
             if(root==IntPtr.Zero)return Panel.Other;
             if(root!=lastHit) { lastHit=root;hitPanel=SystemLayer(root); }
-            if(hitPanel!=Panel.Desktop)return hitPanel;
-            if(focus==root || focus==IntPtr.Zero)return Panel.Desktop;
+            if(hitPanel==Panel.Other)return Panel.Other;
+            // Opening Start promotes the existing taskbar HWND to a higher band, even under a stationary mouse.
+            Panel hit=hitPanel==Panel.Shell ? ShellRoute(Band(root)) : Panel.Desktop;
+            if(hit==Panel.Shell || focus==root || focus==IntPtr.Zero)return hit;
             if(focus!=lastFocus) { lastFocus=focus;focusPanel=SystemLayer(focus); }
-            return focusPanel!=Panel.Desktop && Layer.Covers(focus,point) ? focusPanel : Panel.Desktop;
+            if(focusPanel==Panel.Desktop || !Layer.Covers(focus,point))return hit;
+            if(focusPanel==Panel.Other)return Panel.Other;
+            return ShellRoute(Band(focus))==Panel.Shell ? Panel.Shell : hit;
         }
 
         static bool Commander(string host)
@@ -290,9 +304,16 @@ namespace Hypr
         {
             const string core="Windows.UI.Core.CoreWindow";
             if(!ShellPanel("StartMenuExperienceHost",core) || !ShellPanel("ShellExperienceHost",core) ||
-                !ShellPanel("explorer","Xaml_WindowedPopupClass") || ShellPanel("explorer","Shell_TrayWnd") ||
+                !ShellPanel("explorer","Xaml_WindowedPopupClass") || !ShellPanel("explorer","Shell_TrayWnd") ||
+                !ShellPanel("explorer","Shell_SecondaryTrayWnd") || !ShellPanel("explorer","NotifyIconOverflowWindow") ||
+                !ShellPanel("explorer","TaskListThumbnailWnd") || !ShellPanel("explorer","#32768") ||
+                !ShellPanel("SearchHost",core) || !ShellPanel("SearchUI",core) || !ShellPanel("SearchApp",core) ||
+                ShellPanel("Editor","Shell_TrayWnd") || ShellPanel("Editor","#32768") ||
                 ShellPanel("explorer","CabinetWClass") || ShellPanel("Editor",core))
-                throw new InvalidOperationException("Recognize Start and shell flyouts only");
+                throw new InvalidOperationException("Recognize taskbars, Start, Search and shell flyouts only");
+            if(ShellRoute(1)!=Panel.Overlay || ShellRoute(6)!=Panel.Shell || ShellRoute(7)!=Panel.Shell ||
+                ShellRoute(null)!=Panel.Shell || ShellRoute(0)!=Panel.Overlay)
+                throw new InvalidOperationException("Choose the live overlay only in desktop bands");
             var pointers=new Pointers();
             foreach(double dpi in new[]{1,1.25,1.5,2,5})
             {

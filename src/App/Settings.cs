@@ -14,7 +14,7 @@ namespace Hypr
         public string feel="elastic";
         public string language="en";
         public double dotDeform=100,otherDeform=100;
-        public bool adaptiveOn,gamePause=true,batterySaver,hideCapture;
+        public bool adaptiveOn,gamePause=true,batterySaver,hideScreenshots,hideVideo;
         public string[] excluded=new string[0];
         public int hotkeyMods=7,hotkeyKey=70;
         public bool browserZoomOn=true,historyOn=true,cutOn=true,sliderOn=true;
@@ -109,6 +109,13 @@ namespace Hypr
             if (data==null) throw new InvalidDataException("The settings file is empty.");
             // Existing installations used Russian before there was a language switch.
             if (!data.ContainsKey("language")) data["language"]="ru";
+            object capture;
+            if (data.TryGetValue("hideCapture",out capture))
+            {
+                if (!data.ContainsKey("hideScreenshots")) data["hideScreenshots"]=capture;
+                if (!data.ContainsKey("hideVideo")) data["hideVideo"]=capture;
+                data.Remove("hideCapture");
+            }
             bool legacy=data.Remove("linkChoice");
             data.Remove("selectionOn"); // Retired in 1.0.9. Preserve every other saved preference.
             data.Remove("fastScrollOn");

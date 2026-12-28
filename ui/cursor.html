@@ -200,7 +200,10 @@
     </div>
     <label class="toggle"><span>Пауза в играх<small>Когда Windows распознаёт полноэкранную игру или игра ограничивает движение мыши</small></span><input id="gamePause" type="checkbox" role="switch" data-setting checked></label>
     <label class="toggle"><span>Экономия заряда<small>На батарее до 90 обновлений в секунду, в покое до 30</small></span><input id="batterySaver" type="checkbox" role="switch" data-setting></label>
-    <label class="toggle"><span>Скрывать на скриншотах и видео<small id="captureHint">На экране курсор и волны останутся видны. Работает в совместимых приложениях.</small></span><input id="hideCapture" type="checkbox" role="switch" data-setting></label>
+    <h3>Захват экрана</h3>
+    <label class="toggle"><span>Скрывать на скриншотах</span><input id="hideScreenshots" type="checkbox" role="switch" aria-describedby="captureHint" data-setting></label>
+    <label class="toggle"><span>Скрывать при записи видео</span><input id="hideVideo" type="checkbox" role="switch" aria-describedby="captureHint" data-setting></label>
+    <p id="captureHint" role="status"></p>
     <div class="line"><h3>Исключения</h3><button id="pickExe" class="libLink">Выбрать EXE</button></div>
     <p>Над окнами этих приложений останется их собственный курсор.</p>
     <div class="entry"><input type="text" id="exeName" autocomplete="off" maxlength="220" placeholder="Например, game.exe" aria-label="Имя приложения"><button id="addExe">Добавить</button></div>

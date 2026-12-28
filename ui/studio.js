@@ -126,7 +126,7 @@
     ...reactionChecks,...document.querySelectorAll('input[type=checkbox][data-setting]')])];
   const undo=$('undo'),compare=$('compare'),edits=[];
   const setLanguage=installLanguages();
-  const keep=new Set(['language','hotkeyOn','hotkeyKey','hotkeyMods','excluded','batterySaver','gamePause','hideCapture','enabled']);
+  const keep=new Set(['language','hotkeyOn','hotkeyKey','hotkeyMods','excluded','batterySaver','gamePause','hideScreenshots','hideVideo','enabled']);
   let last=null,queued=0,gesture=null,comparing=false;
   if(!host){setLanguage('en');last=snapshot()}
   $('language').onchange=e=>{

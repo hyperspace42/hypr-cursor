@@ -8,6 +8,8 @@ const lerp=(a,b,t)=>a+(b-a)*t;
 const smooth=t=>t*t*(3-2*t);
 let custom=true, color='#161616', accent='#ff7166', diskColor='#959595', shape=0, drag=null, layout=null;
 let down=false, over=false, lastTarget=null, touch=false;
+let nativePointer=false;
+const showLocalPointer=()=>over&&custom&&!touch&&!nativePointer;
 const point={x:0,y:0},motion={x:0,y:0,lastX:0,lastY:0,gain:0,recoilX:0,recoilY:0,
   slider:{track:0,slider:0,speed:{slider:0}}};
 let pull=null,experiment=null;
@@ -506,7 +508,7 @@ function evaluate(el=lastTarget){
   aim(cursorBody,mode);
   $('state').textContent=experiment?.label||(app?toolName(toolKind(),currentTool()[1]):tr(labels[previewMode]));
   aim(sample,previewMode);
-  root.classList.toggle('live-pointer',over&&custom&&!touch);
+  root.classList.toggle('live-pointer',showLocalPointer());
   wake();
 }
 function canvasSize(canvas,w,h){
@@ -1443,7 +1445,7 @@ function tick(now){
   const changing=stepBody(sample,previewStep,previewWheel)||idleChanged;
   orientWheel(cursorBody);orientWheel(sample);
   moving=changing||moving;
-  if(custom)draw(pointer,false,now);
+  if(showLocalPointer())draw(pointer,false,now);
   if(zoom.width&&zoom.height&&(experiment||previewDirty||changing||lastTarget===zoom&&(springValues.press||springValues.pop)||demoTimer||animatePreview))draw(zoom,true,now);
   previewDirty=changing;
   if(moving)frame=requestAnimationFrame(tick);
@@ -1560,7 +1562,7 @@ function locate(e){
   pointer.style.transform='translate3d('+point.x+'px,'+point.y+'px,0)';
   if(pan){
     lastTarget=e.target;mode=identify(e.target);aim(cursorBody,mode);wake();
-  }else if(waking||heldState!==held?.state||lastTarget!==e.target||root.classList.contains('live-pointer')!==(custom&&!touch))evaluate(e.target);
+  }else if(waking||heldState!==held?.state||lastTarget!==e.target||root.classList.contains('live-pointer')!==showLocalPointer())evaluate(e.target);
   else if(custom)wake();
 }
 function clearWheel(){
@@ -1646,7 +1648,7 @@ document.addEventListener('pointerdown',e=>{
   if(touch)clickWave(e,false);
 });
 function clickWave(e,inward){
-  if(!custom||!$('ripple').checked||reduce.matches)return;
+  if(nativePointer||!custom||!$('ripple').checked||reduce.matches)return;
   const wave=document.createElement(inward?'canvas':'span');wave.className=inward?'wave inward':'wave';
   wave.style.left=e.clientX+'px';wave.style.top=e.clientY+'px';
   if(inward){
@@ -1657,7 +1659,7 @@ function clickWave(e,inward){
     document.body.append(wave);
     requestAnimationFrame(function tick(now){
       const t=(now-start)/rightMs;
-      if(t>=1||!custom||!$('ripple').checked||reduce.matches){wave.remove();return}
+      if(t>=1||!wave.isConnected||!custom||!$('ripple').checked||reduce.matches){wave.remove();return}
       c.clearRect(-38,-38,76,76);
       rightRing(c,t,diameter,ink);
       requestAnimationFrame(tick);
@@ -2031,7 +2033,7 @@ title.oninput=e=>{
 };
 title.onblur=()=>{stopTyping();if(!title.value.trim()){title.value=title.defaultValue;fit()}};
 function measure(){
-  if(canvasSize(pointer,192,192)&&over&&custom)draw(pointer,false,performance.now());
+  if(canvasSize(pointer,192,192)&&showLocalPointer())draw(pointer,false,performance.now());
   if(canvasSize(zoom,zoom.clientWidth,zoom.clientHeight)&&zoom.width&&zoom.height)
     draw(zoom,true,performance.now());
   if(!$('playground').hidden){
@@ -2048,6 +2050,20 @@ tint(originalPalette,color);tint(accentPalette,accent);tint(diskPalette,diskColo
 
 const host=window.chrome?.webview;
 if(host){
+  // Only the native overlay can be excluded from captures of the settings window.
+  const captureOptions=[$('hideScreenshots'),$('hideVideo')];
+  function syncPointer(){
+    const native=captureOptions.some(input=>input.checked&&!input.disabled);
+    if(native===nativePointer)return;
+    nativePointer=native;
+    if(native)document.querySelectorAll('.wave').forEach(wave=>wave.remove());
+    if(showLocalPointer())draw(pointer,false,performance.now());
+    root.classList.toggle('live-pointer',showLocalPointer());
+  }
+  document.addEventListener('hypr-settings',syncPointer);
+  const supportObserver=new MutationObserver(syncPointer);
+  for(const input of captureOptions)supportObserver.observe(input,{attributeFilter:['disabled']});
+  syncPointer();
   $('bindAdobe').disabled=false;
   $('bindAdobe').onclick=()=>{
     if(binding){cancelBinding();return}

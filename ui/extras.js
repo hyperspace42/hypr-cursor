@@ -32,6 +32,16 @@ function renderExcluded(){
 (()=>{
   const el=id=>document.getElementById(id),lib=el('library'),note=el('libraryNote');
   const bridge=window.chrome?.webview;
+  const shots=el('hideScreenshots'),video=el('hideVideo'),captureHint=el('captureHint');
+  function renderCapture(){
+    const text=tr(shots.disabled?'Требуется Windows 10 версии 2004 или новее':
+      shots.checked===video.checked?'На экране курсор и волны останутся видны. Работает в совместимых приложениях.':
+      shots.checked?'При нажатии Win + Shift + S или Print Screen курсор может на миг исчезнуть и из записи. Для других снимков действует настройка видео.':
+      'При нажатии Win + Shift + S или Print Screen курсор может на миг появиться и в записи. Для других снимков действует настройка видео.');
+    if(captureHint.textContent!==text)captureHint.textContent=text;
+  }
+  document.addEventListener('hypr-settings',renderCapture);
+  renderCapture();
   const record=el('recordHotkey'),hint=el('hotkeyHint');
   let listening=false;
   function stop(){
@@ -137,13 +147,13 @@ function renderExcluded(){
   bridge.addEventListener('message',e=>{
     const data=e.data;
     if(data?.type==='exe'){add(data.name);return}
+    if((data?.type==='state'||data?.type==='presets')&&typeof data.capture==='boolean'){
+      shots.disabled=video.disabled=!data.capture;
+      renderCapture();
+    }
     if(data?.type!=='presets')return;
     if(Array.isArray(data.items)){
       show(data.items);el('presetName').value='';
-      if(!data.capture){
-        el('hideCapture').disabled=true;
-        el('captureHint').textContent=tr('Требуется Windows 10 версии 2004 или новее');
-      }
     }
     note.textContent=data.note||'';
   });

@@ -106,7 +106,7 @@ namespace Hypr
                     }
                     return true;")=="true","paint both directions of Windows transition previews");
                 Check(Js(w,@"const switches=document.querySelectorAll('input[role=switch]');
-                    return switches.length===29 && [...switches].every(el=>{
+                    return switches.length===30 && [...switches].every(el=>{
                         const knob=getComputedStyle(el,'::after');
                         return knob.position==='absolute' && 2*parseFloat(knob.top)+parseFloat(knob.height)===parseFloat(getComputedStyle(el).height);
                     })")=="true","centered switch knobs");
@@ -139,6 +139,23 @@ namespace Hypr
                     q('batterySaver').click();");
                 Wait(()=>app.settings.hotkeyMods==6 && app.settings.hotkeyKey==75 && app.settings.batterySaver &&
                     app.settings.excluded.SequenceEqual(new[]{"Example.exe"}),"record shortcut and set exclusions");
+                if(EyeSampler.Supported)
+                {
+                    Check(Js(w,@"const shot=$('hideScreenshots'), video=$('hideVideo');
+                        const e=new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse',clientX:10,clientY:11});
+                        root.dispatchEvent(e);
+                        if(!showLocalPointer()||shot.checked||video.checked)return false;
+                        clickWave(e,false);shot.click();
+                        if(!nativePointer||video.checked||getComputedStyle(pointer).display!=='none'||
+                           getComputedStyle(root).cursor==='none'||document.querySelector('.wave'))return false;
+                        shot.click();
+                        if(!showLocalPointer()||!root.classList.contains('live-pointer'))return false;
+                        window.hyprStudio.apply({size:11,hideScreenshots:true});
+                        video.click();$('undo').click();
+                        return $('size').valueAsNumber===13 && !shot.checked && video.checked &&
+                            nativePointer && !root.classList.contains('live-pointer');")=="true","independent capture controls, pointer and undo");
+                    Wait(()=>app.settings.hideVideo && !app.settings.hideScreenshots && app.settings.size==13,"save video only");
+                }
                 Check(Js(w,@"const q=id=>document.getElementById(id);
                     for(const app of ['pr','ae']){
                         q(app+'Mode').click();
@@ -333,6 +350,9 @@ namespace Hypr
                 Check(Js(w,"return outline==='#2475ac' && borderColor===outline && !!document.querySelector('#outlineControls .chosen')")=="true","reload outline");
                 Check(Js(w,"return reactionChecks.length===18 && reactionChecks.every(x=>!x.checked)")=="true","reload reactions and effects");
                 Check(Js(w,"return hotkeyMods===6 && hotkeyKey===75 && excluded[0]==='Example.exe'")=="true","reload shortcut and exclusions");
+                if(EyeSampler.Supported)
+                    Check(Js(w,@"if(!$('hideVideo').checked||$('hideScreenshots').checked)return false;
+                        $('hideScreenshots').click();return $('hideScreenshots').checked && $('hideVideo').checked;")=="true","reload separate capture options");
                 Check(Js(w,"return document.getElementById('typingStartDelay').valueAsNumber===300 && sleepDelay.disabled && sleepDelay.valueAsNumber===23")=="true","reload timings");
                 Check(Js(w,"return !document.getElementById('hotkeyOn').checked")=="true","reload hotkey preference");
                 Check(Js(w,"return document.getElementById('typingThreshold').valueAsNumber===7 && document.getElementById('typingDelay').valueAsNumber===1550")=="true","reload typing settings");
@@ -345,6 +365,7 @@ namespace Hypr
                 Wait(()=>app.settings.enabled && app.settings.size==8,"reset");
                 app.Flush();
                 var reset=storage.Load();
+                Check(!EyeSampler.Supported || reset.hideScreenshots && reset.hideVideo,"reset keeps capture options");
                 Check(reset.outline=="auto" && Js(w,"return borderColor==='#ffffff'")=="true","reset outline");
                 CheckDefaults(reset);
                 Check(reset.longPressOn && reset.busyOn && reset.workingOn,"reset reactions");
@@ -679,7 +700,7 @@ namespace Hypr
         static void OptionsTest(Preferences prefs)
         {
             var s=new Settings { feel="soft",dotDeform=166,otherDeform=-5,hotkeyMods=3,hotkeyKey=74,
-                excluded=new[]{"Example.exe"},hideCapture=true,adaptiveOn=true }.Validate();
+                excluded=new[]{"Example.exe"},hideScreenshots=true,hideVideo=true,adaptiveOn=true }.Validate();
             Check(s.dotDeform==150 && s.otherDeform==0 && SystemPolicy.Matches(s.excluded,"example.EXE") &&
                 !SystemPolicy.Matches(s.excluded,"other.exe"),"deformation and app exclusions");
             Check(SystemPolicy.Rate(240,false,false)==240 && SystemPolicy.Rate(240,true,false)==90 &&
@@ -693,7 +714,8 @@ namespace Hypr
             var path=Path.Combine(prefs.folder,"test-style.json");
             string data=library.Export("Test");
             Check(!data.Contains("hotkey") && !data.Contains("excluded") && !data.Contains("hideCapture") &&
-                !data.Contains("bindings"),"portable style contains no system settings");
+                !data.Contains("hideScreenshots") && !data.Contains("hideVideo") && !data.Contains("bindings"),
+                "portable style contains no system settings");
             Check(!data.Contains("forbiddenOn") && !data.Contains("fastScrollOn") && !data.Contains("\"profile\"") &&
                 !data.Contains("textChoice"),"retired preset options");
             File.WriteAllText(path,data.Replace("\"cutOn\":","\"textChoice\":2,\"profile\":1,\"forbiddenOn\":false,\"fastScrollOn\":false,\"cutOn\":"));
@@ -714,6 +736,11 @@ namespace Hypr
         [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr window,out uint flags);
         static void SceneTest()
         {
+            Check(InputWindow.ScreenshotChord(k=>k==44) &&
+                InputWindow.ScreenshotChord(k=>k==91 || k==16 || k==83) &&
+                InputWindow.ScreenshotChord(k=>k==92 || k==16 || k==83) &&
+                !InputWindow.ScreenshotChord(k=>k==91 || k==16 || k==82) &&
+                !InputWindow.ScreenshotChord(k=>k==16 || k==83),"screenshot shortcuts only");
             using (var scene=new Scene())
             {
                 var s=new Settings();
@@ -724,10 +751,29 @@ namespace Hypr
                 {
                     uint flags;
                     f.taps=0;
-                    scene.Frame(f,new Settings {hideCapture=true},16,.016,1);
+                    scene.Frame(f,new Settings {hideScreenshots=true,hideVideo=true},16,.016,1);
                     Check(GetWindowDisplayAffinity(handle,out flags) && flags==0x11,"capture exclusion");
                     IntPtr ring=GetWindow(handle,2);
                     Check(GetWindowDisplayAffinity(ring,out flags) && flags==0x11,"exclude the click wave too");
+                    var shots=new Settings {hideScreenshots=true};
+                    var video=new Settings {hideVideo=true};
+                    scene.Frame(f,shots,18,.002,1);
+                    Check(GetWindowDisplayAffinity(handle,out flags) && flags==0 &&
+                        GetWindowDisplayAffinity(ring,out flags) && flags==0,"visible in recordings");
+                    f.screenshot=true;
+                    scene.Frame(f,shots,20,.002,1);
+                    f.screenshot=false;
+                    scene.Frame(f,shots,22,.002,1);
+                    Check(GetWindowDisplayAffinity(handle,out flags) && flags==0x11 &&
+                        GetWindowDisplayAffinity(ring,out flags) && flags==0x11,"hide pointer and wave during snip");
+                    scene.Capture(shots,770,false);
+                    Check(GetWindowDisplayAffinity(handle,out flags) && flags==0,"recording resumes after snip");
+                    scene.Capture(video,800,false);
+                    Check(GetWindowDisplayAffinity(handle,out flags) && flags==0x11,"hide from recordings");
+                    scene.Capture(video,820,true);
+                    Check(GetWindowDisplayAffinity(handle,out flags) && flags==0,"show in screenshots");
+                    scene.Capture(video,1600,false);
+                    Check(GetWindowDisplayAffinity(handle,out flags) && flags==0x11,"resume recording exclusion");
                     scene.Frame(f,s,32,.016,1);
                     Check(GetWindowDisplayAffinity(handle,out flags) && flags==0,"capture restored");
                     Check(GetWindowDisplayAffinity(ring,out flags) && flags==0,"restore the click wave too");
@@ -794,6 +840,13 @@ namespace Hypr
                 f.taps=0; f.p.x+=50;
                 scene.Frame(f,s,32,.016,1);
                 var pointers=new Pointers();
+                IntPtr stockCopy=CopyImage(Pointers.LoadCursor(IntPtr.Zero,(IntPtr)32512),2,0,0,0);
+                try
+                {
+                    Check(stockCopy!=IntPtr.Zero && pointers.MenuRole(stockCopy)==0 &&
+                        pointers.ShellCopy(stockCopy)=="dot","recognize copied taskbar arrow without replacing a system role");
+                }
+                finally { if(stockCopy!=IntPtr.Zero)DestroyCursor(stockCopy); }
                 IntPtr custom=CopyImage(Cursors.Arrow.Handle,2,32,32,0);
                 Check(custom!=IntPtr.Zero,"test custom cursor copy");
                 try
@@ -952,6 +1005,17 @@ namespace Hypr
                     timing=new Settings {typingThreshold=0,typingDelay=3100}.Validate();
                     Check(timing.typingThreshold==1 && timing.typingDelay==3000,"typing limits");
                     Check(new Settings {typingDelay=170}.Validate().typingDelay==200,"minimum typing delay");
+                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {hideCapture=true}));
+                    var capture=prefs.Load();
+                    Check(capture.hideScreenshots && capture.hideVideo,"migrate capture exclusion to both options");
+                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {hideCapture=true,hideVideo=false}));
+                    capture=prefs.Load();
+                    Check(capture.hideScreenshots && !capture.hideVideo,"keep explicit video setting");
+                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {hideCapture=true,hideScreenshots=false}));
+                    capture=prefs.Load();
+                    prefs.Save(capture);
+                    Check(!capture.hideScreenshots && capture.hideVideo && !File.ReadAllText(prefs.file).Contains("hideCapture"),
+                        "keep explicit screenshot setting and retire combined option");
                     prefs.Save(new Settings {size=6,hoverSize=100,typingThreshold=3,typingDelay=900,sleepDelay=5});
                     var existing=prefs.Load();
                     Check(existing.size==6 && existing.hoverSize==100 && existing.typingThreshold==3 &&

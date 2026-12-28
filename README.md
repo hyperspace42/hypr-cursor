@@ -48,7 +48,7 @@ Adobe tool detection varies by version. You can [map an unrecognized pointer](do
 
 The typing animation counts keystrokes. It can also react to repeated letter shortcuts. The app does not save typed text or read clipboard contents.
 
-In **System**, exclude apps, pause in full-screen games or enable battery saving. You can also hide the pointer and click ripples from compatible capture tools while keeping them visible on your display.
+In **System**, exclude apps, pause in full-screen games or enable battery saving. Under **Screen capture**, choose whether to hide the pointer and click ripples in screenshots and recordings. When the two settings differ, **Win + Shift + S** or **Print Screen** briefly switches to the screenshot setting. This also affects any recording in progress. See [capture limitations](docs/guide.md#screen-capture).
 
 ## Build and test
 

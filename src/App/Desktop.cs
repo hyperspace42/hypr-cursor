@@ -164,7 +164,8 @@ namespace Hypr
             if (window==null) return;
             if (window.refreshBasic!=null) { window.refreshBasic(); return; }
             if (!window.ready) return;
-            window.Send(prefs.json.Serialize(new { type="state",settings=settings,startup=autostart.Checked,error=error }));
+            window.Send(prefs.json.Serialize(new { type="state",settings=settings,startup=autostart.Checked,
+                capture=EyeSampler.Supported,error=error }));
             error=null;
         }
         internal void Fail(string text)

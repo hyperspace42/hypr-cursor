@@ -37,7 +37,6 @@ function installLanguages(){
     $('systemNote').textContent=host?'':tr('Исключения и автозапуск доступны в приложении Windows.');
     renderHotkey();renderExcluded();
     playbackLabels(!!demoTimer,demoTimer?.pair);
-    if($('hideCapture').disabled&&host)$('captureHint').textContent=tr('Требуется Windows 10 версии 2004 или новее');
     if($('customOutline').parentNode.title)setOutline(outline);
     setTheme(root.classList.contains('light'));
     if(app)openTools(true);

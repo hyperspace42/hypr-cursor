@@ -144,7 +144,14 @@ Open **System** to adjust how the cursor behaves across apps.
 - **Exclusions** keep each listed app’s own cursor. Click **Choose EXE** or type an executable name and click **Add**.
 - **Pause in games** is on by default for recognized full-screen games and games that restrict mouse movement.
 - **Battery saver** caps updates on battery power at 90 per second during motion and 30 while idle.
-- **Hide in screenshots and video** keeps the cursor and click ripples visible on your screen while excluding them from compatible captures. This requires Windows 10 version 2004 or later. If your recorder adds the system pointer separately, turn that option off in the recorder.
+
+### Screen capture
+
+To keep the cursor in videos but hide it in screenshots, enable **Hide in screenshots** and leave **Hide in screen recordings** off. Both controls cover the pointer and click ripples, including those over Settings. Your existing capture preference carries over to both switches when you upgrade.
+
+Windows applies [one capture setting per window](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity). When the switches differ, hypr Cursor uses the recording setting by default and switches to the screenshot setting for 750 ms after **Win + Shift + S** or **Print Screen**. This affects recordings during that interval too. Instant captures can beat the switch. Other screenshot shortcuts use the recording setting. Turn both switches on for continuous exclusion.
+
+Exclusion requires Windows 10 version 2004 or later and a compatible capture app. Your pointer stays visible on your display. If a recorder adds the system pointer separately, turn that option off in the recorder.
 
 ### Displays and Windows menus
 
@@ -154,7 +161,9 @@ Once motion and transitions stop, checks drop to 60 per second on a 240 Hz displ
 
 Display information refreshes automatically after connecting a monitor, changing scaling, or waking the PC. For mirrored displays, the app uses the higher available refresh rate. Most app-specific pointers keep their original appearance, with exceptions for browser autoscroll and enabled Adobe profiles.
 
-In Start, Search, and taskbar menus, Windows displays a static dot with your color, outline, and halo. hypr Cursor temporarily replaces the active standard pointer (arrow, link, or text) in the current Windows session. Leaving the menu or pausing restores it. A separate recovery process restores the pointer after a crash. Your saved Windows cursor scheme stays intact. If the app can’t back up the pointer, Windows keeps the original. The overlay may be unavailable on the secure desktop or in exclusive full-screen mode.
+The taskbar uses the animated cursor whenever Windows lets the overlay stay on top. Opening Start, Search or a taskbar menu can raise the same taskbar above desktop windows. In that case, Windows shows a static dot with your color, outline, and halo. The animation resumes when the overlay can appear above the taskbar again.
+
+For the static dot, hypr Cursor temporarily replaces the active standard pointer (arrow, link, or text) in the current Windows session. Leaving the panel or pausing restores it. A separate recovery process restores the pointer after a crash. Your saved Windows cursor scheme stays intact. Private pointers and cursors that cannot be backed up keep their original appearance. The overlay may be unavailable on the secure desktop or in exclusive full-screen mode.
 
 ## Presets, startup, and removal
 

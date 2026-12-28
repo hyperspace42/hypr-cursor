@@ -21,7 +21,7 @@ namespace Hypr
         readonly IntPtr[] backups;
         Settings last;
         double scale;
-        int requested;
+        int requested,attempt;
         IntPtr saved;
 
         internal static bool Supported(int id) { return Array.IndexOf(roles,id)>=0; }
@@ -75,10 +75,13 @@ namespace Hypr
         internal void Update(int role,Settings s,double dpi)
         {
             if(!s.enabled)role=0;
-            if(role==requested && (role==0 || last==s && dpi==scale))return;
+            if(role==requested && (role==0 || last==s && dpi==scale &&
+                (saved!=IntPtr.Zero || unchecked((uint)(Environment.TickCount-attempt))<500)))return;
             if(!Restore())throw new InvalidOperationException(s.T("Could not restore the system cursor.","Не удалось вернуть системный курсор."));
             requested=role; last=s; scale=dpi;
             if(!Supported(role))return;
+            // A transient failure while Explorer is changing bands must not stick until the mouse leaves.
+            attempt=Environment.TickCount;
             IntPtr dot=Layer.MenuDot(s,dpi);
             if(dot==IntPtr.Zero)return;
             try

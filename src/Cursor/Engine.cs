@@ -85,6 +85,18 @@ namespace Hypr
         readonly Renderer renderer=new Renderer();
         readonly Interactions state=new Interactions();
         readonly EyeSampler sampler=new EyeSampler();
+        bool hideFromCapture;
+        double screenshotUntil;
+        internal void Capture(Settings s,double now,bool screenshot)
+        {
+            // Windows provides one capture flag per window. Give the snipping shortcut a brief override.
+            if (!s.enabled || s.hideScreenshots==s.hideVideo) screenshotUntil=0;
+            else if (screenshot) screenshotUntil=now+750;
+            bool hide=EyeSampler.Supported && s.enabled && (now<screenshotUntil?s.hideScreenshots:s.hideVideo);
+            if (hide!=hideFromCapture) sampler.Reset();
+            hideFromCapture=hide;
+            pointer.Capture(hide);
+        }
         readonly BackgroundContrast contrast=new BackgroundContrast();
         XY pickPoint;
         internal bool IsTyping(Settings s,double now) { return pointer.visible && state.IsTyping(s,now); }
@@ -168,7 +180,7 @@ namespace Hypr
             double age=now-m.pickAt;
             if(picking || age<100 && state.kind=="dot")
             {
-                int rgb=sampler.Sample(pointer.Handle,age<100?pickPoint:f.p,now,click,s.hideCapture);
+                int rgb=sampler.Sample(pointer.Handle,age<100?pickPoint:f.p,now,click,hideFromCapture);
                 if(rgb>=0 || age>=100)m.picked=rgb;
             }
             else
@@ -182,11 +194,10 @@ namespace Hypr
         }
         internal void Frame(Input f,Settings s,double now,double dt,double scale,IntPtr panel=default(IntPtr))
         {
+            Capture(s,now,f.screenshot);
             if (f.kind==null || !s.enabled) { Hide(); return; }
             if (s!=last)
             {
-                if(last!=null && last.hideCapture!=s.hideCapture)sampler.Reset();
-                pointer.Capture(s.hideCapture);
                 // Reserve room for the outermost Adobe modifier during a spring overshoot.
                 double reach=s.trailSize+s.size*Math.Max(1,s.hoverSize/100)*.5;
                 pointerSize=Math.Max(144,(int)Math.Ceiling(Math.Max(2.5*reach+6,9.5*s.size)));
@@ -226,7 +237,7 @@ namespace Hypr
             {
                 if (w==null || w.color==null) continue;
                 Layer l=w.layer;
-                l.Capture(s.hideCapture);
+                l.Capture(hideFromCapture);
                 l.Begin(w.scale,76);
                 if (!s.reduced && (w.penBorder!=null ?
                     s.context && s.aeOn && s.penOn && Wave.Pen(l.bits,l.width,l.stride,w.scale,now-w.start,w.diameter,w.color,w.penBorder,s.edge) :
@@ -350,7 +361,7 @@ namespace Hypr
                             double now=watch.Elapsed.TotalMilliseconds, dt=(now-last)/1000;
                             last=now;
                             if (now>=checkGuard) { visibility.CheckGuard(); checkGuard=now+1000; }
-                            Input f=new Input();
+                            Input f=new Input {screenshot=mouse.ScreenshotPressed(s)};
                             int menuRole=0;
                             bool video=false;
                             IntPtr target=IntPtr.Zero, root=IntPtr.Zero;
@@ -370,19 +381,23 @@ namespace Hypr
                                 var panel=info.flags==1 && info.cursor!=IntPtr.Zero ?
                                     shell.NativePanel(root,focus,f.p) : ShellCursors.Panel.Desktop;
                                 bool paused=policy.Pause(s,root,focus,now);
+                                if(!paused && (panel==ShellCursors.Panel.Shell || panel==ShellCursors.Panel.Overlay))
+                                    menuRole=shapes.MenuRole(info.cursor);
+                                if(!paused && panel==ShellCursors.Panel.Overlay && kind==null && !f.left)
+                                    kind=shapes.ShellCopy(info.cursor);
                                 if (paused)
                                 {
                                     shell.Reset();
                                     mouse.browser.Clear();
                                 }
-                                else if (panel!=ShellCursors.Panel.Desktop)
+                                else if (panel==ShellCursors.Panel.Shell || panel==ShellCursors.Panel.Other)
                                 {
                                     shell.Reset();
-                                    if(panel==ShellCursors.Panel.Shell)menuRole=shapes.MenuRole(info.cursor);
                                 }
                                 else if (shell.Allow(s,info,target,root,f.left,ref kind,now,
                                     f.left && kind==null && s.context && s.prOn && mouse.AdobeApp(root)=="pr") &&
-                                    (shell.MissingPointer || root!=blocked || now>=retry) && !InsideStudio(window,root,f.p))
+                                    (shell.MissingPointer || root!=blocked || now>=retry) &&
+                                    (EyeSampler.Supported && (s.hideScreenshots || s.hideVideo) || !InsideStudio(window,root,f.p)))
                                 {
                                     if (kind==null && info.flags==1 && info.cursor!=IntPtr.Zero && s.context)
                                         kind=CustomCursor(adobe,mouse.AdobeApp(root),info.cursor,s,ref f);
@@ -423,6 +438,7 @@ namespace Hypr
                             }
                             if (f.kind==null)
                             {
+                                scene.Capture(s,now,f.screenshot);
                                 visibility.Menu(menuRole,s,display.scale);
                                 visibility.Cover(false);
                                 if(!video || !scene.ShrinkVideo(f.p,now) || !scene.pointer.EnsureAbove(root,f.p,now))
@@ -438,17 +454,19 @@ namespace Hypr
                                 {
                                     blocked=IntPtr.Zero;
                                     visibility.Cover(!shell.MissingPointer);
+                                    visibility.Menu(0,s,display.scale);
                                 }
                                 else
                                 {
+                                    // Keep the native dot until the overlay is confirmed above the panel again.
+                                    visibility.Menu(menuRole,s,display.scale);
                                     visibility.Cover(false);
                                     if (!shell.MissingPointer)
                                     {
-                                        blocked=root; retry=now+(scene.pointer.IsShell(root)?8:50);
+                                        blocked=root; retry=now+(menuRole!=0?100:scene.pointer.IsShell(root)?8:50);
                                         scene.Hide(); history.Clear();
                                     }
                                 }
-                                visibility.Menu(0,s,display.scale);
                             }
                             bool quiet=s.enabled && now>=fastUntil && !scene.Animating && !f.left && !f.middle;
                             int rate=quiet?display.quiet:now<fastUntil?display.active:display.steady;

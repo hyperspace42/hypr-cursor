@@ -42,6 +42,25 @@ namespace Hypr
             int id;
             return ids.TryGetValue(cursor,out id) && MenuPointer.Supported(id) ? id : 0;
         }
+        IntPtr shellCopy;
+        string shellKind;
+        internal string ShellCopy(IntPtr cursor)
+        {
+            if(cursor==IntPtr.Zero)return null;
+            if(cursor==shellCopy)return shellKind;
+            shellCopy=cursor;
+            shellKind=null;
+            // Some Explorer controls copy a stock cursor. Only accept an exact shape and hotspot match.
+            string hash=AdobeCatalog.ExactCursor(cursor);
+            if(hash.Length!=0)
+                foreach(var entry in ids)
+                    if(MenuPointer.Supported(entry.Value) && AdobeCatalog.ExactCursor(entry.Key)==hash)
+                    {
+                        shellKind=entry.Value==32512?"dot":entry.Value==32513?"text":"link";
+                        break;
+                    }
+            return shellKind;
+        }
         internal string Identify(Info info, out double angle)
         {
             angle=0;
@@ -71,7 +90,7 @@ namespace Hypr
         internal string kind, shortcut, zoom;
         internal WebAction web;
         internal EditGesture gesture;
-        internal bool browser, prSelect;
+        internal bool browser, prSelect, screenshot;
         internal int taps, wheel;
         internal bool left, middle, horizontal, escape, activity, editing, panCursor, cancelTyping, undo;
         internal int chars;
@@ -176,7 +195,7 @@ namespace Hypr
         }
     }
 
-    // Only the mouse is registered for raw input. Nothing is intercepted or replayed.
+    // Raw input wakes the renderer. Nothing is intercepted or replayed.
     internal sealed class InputWindow : NativeWindow, IDisposable
     {
         [StructLayout(LayoutKind.Sequential)] struct Device
@@ -413,6 +432,28 @@ namespace Hypr
         XY lastPoint;
         double checkKeysUntil;
         bool horizontal, copy, paste, undo, redo, cut, left, right, middle;
+        bool watchShots, shotPulse, shotHeld;
+        internal static bool ScreenshotChord(Func<int,bool> down)
+        {
+            return down(44) || (down(91) || down(92)) && down(16) && down(83);
+        }
+        internal bool ScreenshotPressed(Settings s)
+        {
+            bool watch=EyeSampler.Supported && s.enabled && s.hideScreenshots!=s.hideVideo;
+            if (watch!=watchShots)
+            {
+                // Wake the idle renderer on short Print Screen presses. Never intercept Windows shortcuts.
+                var keyboard=new Device {page=1,usage=6,flags=watch?0x100:1,target=watch?Handle:IntPtr.Zero};
+                RegisterRawInputDevices(ref keyboard,1,Marshal.SizeOf(keyboard));
+                watchShots=watch;
+                shotPulse=shotHeld=false;
+            }
+            if (!watch) return false;
+            bool down=ScreenshotChord(Down), pressedNow=(down || shotPulse) && !shotHeld;
+            shotHeld=down;
+            shotPulse=false;
+            return pressedNow;
+        }
         ulong pressed;
         internal InputWindow()
         {
@@ -426,7 +467,13 @@ namespace Hypr
             {
                 int bytes=64;
                 byte* data=stackalloc byte[64];
-                if (GetRawInputData(m.LParam,0x10000003,(IntPtr)data,ref bytes,24)>=48 && *(int*)data==0)
+                int received=GetRawInputData(m.LParam,0x10000003,(IntPtr)data,ref bytes,24);
+                if (received>=40 && *(int*)data==1 && watchShots && (*(ushort*)(data+26)&1)==0)
+                {
+                    int key=*(ushort*)(data+30);
+                    if (key==44 || key==83 && (Down(91) || Down(92)) && Down(16)) shotPulse=true;
+                }
+                else if (received>=48 && *(int*)data==0)
                 {
                     int flags=*(ushort*)(data+28);
                     if ((flags&1)!=0) taps|=swapped?2:1;
@@ -527,6 +574,7 @@ namespace Hypr
             browser.Clear();
             var device=new Device {page=1,usage=2,flags=1};
             RegisterRawInputDevices(ref device,1,Marshal.SizeOf(device));
+            if (watchShots) { device.usage=6; RegisterRawInputDevices(ref device,1,Marshal.SizeOf(device)); }
             DestroyHandle();
         }
     }
