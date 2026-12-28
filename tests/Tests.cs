@@ -513,8 +513,21 @@ namespace Hypr
                     Check(input.Composition(list.Handle,host.Handle),"explicit composition");
                     list.Text="Таймлайн: Test";
                     Check(input.Timeline(list.Handle,host.Handle) && !input.Timeline(pane.Handle,host.Handle),"Premiere timeline only");
+                    Check(input.Timeline(list.Handle,host.Handle,ae:true),"localized AE timeline");
+                    list.Text="";
+                    Check(!input.RememberTimeline("aeHandPointSlider",list.Handle,host.Handle) &&
+                        !input.Timeline(list.Handle,host.Handle,ae:true) &&
+                        input.RememberTimeline("aeSlip",list.Handle,host.Handle) &&
+                        input.Timeline(list.Handle,host.Handle,ae:true) && !input.Timeline(list.Handle,host.Handle),
+                        "recognize an unnamed AE timeline independently of Premiere");
+                    list.Text="Таймлайн: Test";
                     foreach (int d in new[]{1,2})
                     {
+                        var tab=new InputWindow.Bounds {right=2179*d,bottom=551*d};
+                        var search=new InputWindow.Bounds {left=140*d,top=10*d,right=363*d,bottom=26*d};
+                        Check(InputWindow.AeTimelineLayout(tab,search,d),"AE search beside the time display");
+                        search.left=10*d;
+                        Check(!InputWindow.AeTimelineLayout(tab,search,d),"left-aligned search in another AE panel");
                         var tools=new InputWindow.Bounds {left=439*d,top=79*d,right=508*d,bottom=1372*d};
                         var frame=new InputWindow.Bounds {left=508*d,top=79*d,right=2485*d,bottom=1372*d};
                         Check(InputWindow.TimelineLayout(frame,tools,d),"Premiere timeline before first tool hover");
@@ -680,6 +693,20 @@ namespace Hypr
             var renderer=new Renderer();
             var motion=new Motion();
             var s=new Settings { reduced=true,diskOn=false };
+            foreach(bool pressed in new[]{true,false})
+            {
+                motion.Reset(0,0);
+                s.reduced=true;
+                motion.Tick(s,pressed?"aeHandPointSlider":"text",0,0,pressed,0,0,0,0,.01);
+                s.reduced=false;
+                for(int ms=5;ms<=75;ms+=5)motion.Tick(s,"aeHandPointSlider",0,0,pressed,0,0,0,ms,.005);
+                var start=Raster(renderer,motion,s);
+                motion.b.nextEffect=pressed?"aeResizeHorizontal":"aePen";
+                motion.b.Retarget();
+                var end=Raster(renderer,motion,s);
+                for(int i=0;i<start.Length;i++)
+                    Check(Math.Abs(start[i]-end[i])<=1,"jump when leaving a numeric value");
+            }
             foreach(string tool in new[]{"aeHandPointSlider","aeResizeHorizontal"})
             {
                 motion.Reset(0,0);
@@ -732,7 +759,8 @@ namespace Hypr
                         Check(stroke,"AE eyedropper visible by 150 ms");
                     }
                     if(ms==160)Check(motion.b.mix>.35 && motion.b.mix<1,"tool visible mid-transition "+pair[1]);
-                    if(ms==260)Check((motion.b.toolFrom==null)==Renderer.Related(pair[0],pair[1]),
+                    if(ms==(pair[1].StartsWith("ae",StringComparison.Ordinal)?220:260))
+                        Check((motion.b.toolFrom==null)==Renderer.Related(pair[0],pair[1]),
                         "faster transition within a tool family "+pair[1]);
                 }
                 Check(motion.b.toolFrom==null && motion.b.effect==pair[1],"tool settled by 370 ms "+pair[1]);

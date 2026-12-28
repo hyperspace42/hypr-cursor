@@ -4,23 +4,11 @@ namespace Hypr
 {
     internal static class Wave
     {
-        static double Curve(double t, double a, double b)
+        // Keep 40% of the average radial speed at the end of the fade.
+        static double Remaining(double t)
         {
-            double u = 1 - t;
-            return 3 * t * u * (u * a + t * b) + t * t * t;
-        }
-
-        // CSS cubic-bezier uses elapsed time on the x axis, not the curve parameter.
-        static double Ease(double elapsed, double x1, double y1, double x2, double y2)
-        {
-            double lo = 0, hi = 1;
-            for (int i = 0; i < 18; i++)
-            {
-                double t = (lo + hi) * .5;
-                if (Curve(t, x1, x2) < elapsed) lo = t;
-                else hi = t;
-            }
-            return Curve((lo + hi) * .5, y1, y2);
+            double u=1-Clamp(t);
+            return u*(.4+.6*u*u);
         }
 
         static double Clamp(double x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
@@ -92,11 +80,10 @@ namespace Hypr
             {
                 r = Math.Min(50, Math.Max(20, diameter * 3.5)) * .5;
                 stroke = 2;
-                bool start = t < .65;
-                double k = Ease(start ? t / .65 : (t - .65) / .35, .12, .6, .25, 1);
-                xScale = start ? .24 + .79 * k : 1.03 + .29 * k;
-                yScale = start ? .18 + .85 * k : xScale;
-                alpha = start ? .62 - .42 * k : .2 * (1 - k);
+                double left=Remaining(t);
+                xScale=1.32-1.08*left;
+                yScale=1.32-1.14*left;
+                alpha=.62*left;
             }
             else
             {
@@ -132,6 +119,13 @@ namespace Hypr
 
         public static unsafe void SelfTest()
         {
+            double speed=3;
+            for(int ms=1;ms<=470;ms++)
+            {
+                double next=470*(Remaining((ms-1)/470.0)-Remaining(ms/470.0));
+                if(next<.39 || next>speed)throw new InvalidOperationException("Left ripple paused or accelerated");
+                speed=next;
+            }
             double radius,stroke,alpha;
             Inward(.29,8,out radius,out stroke,out alpha);
             if(stroke<1.6 || stroke>2)throw new InvalidOperationException("Right-click ring weight");

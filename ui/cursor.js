@@ -71,7 +71,7 @@ const tools={
     ['aeOrbit','Орбита','Вращение камеры вокруг объекта'],
     ['aePick','Пипетка','Выбор цвета в композиции'],
     ['aeHand','Рука','Перемещение вида композиции'],
-    ['aeZoomIn','Зум','Наведи лупу на композицию, чтобы узнать её окно для зума колесом']
+    ['aeZoomIn','Зум','Alt + колесо на таймлайне. В композиции наведи лупу, затем крути колесо']
   ],
   pr:[
     ['prRazor','Лезвие','Разрез клипа на таймлайне'],
@@ -92,15 +92,21 @@ let pressAtSwitch=0,releaseStart=0;
 let pulseAt=-1e9,pulse=0,pulseSpeed=0,zoomResume=1;
 const isZoomTool=kind=>kind==='prZoomIn'||kind==='prZoomOut'||kind==='aeZoomIn'||kind==='aeZoomOut';
 const zoomHold=320,zoomRise=160,zoomCycle=zoomHold+2*zoomRise+200;
-const revealTime=kind=>isZoomTool(kind)?zoomRise:clamp(+duration.value*.79,280,740)/(kind&&kind!=='aeHand'?1.22:1);
+function revealTime(kind){
+  if(isZoomTool(kind))return zoomRise;
+  const speed=!kind||kind==='aeHand'?1:kind==='aeHandPointSlider'?1.55:kind.startsWith('ae')?1.44:1.22;
+  return clamp(+duration.value*.79,280,740)/speed;
+}
 function toolTime(a,b){
   const forward=adobeMarks[b]?.bridge,reverse=adobeMarks[a]?.bridge;
   if(forward&&forward.from===a)return forward.ms;
   if(reverse&&reverse.from===b)return reverse.travel+.2*(reverse.ms-reverse.travel);
   if(isZoomTool(b))return isZoomTool(a)?130:175;
   if(isZoomTool(a))return 175;
-  if(relatedTool(a,b)&&!conflicting(adobeMarks[a],adobeMarks[b]))return clamp(+duration.value*.43,190,405);
-  return b.startsWith('ae')?clamp(+duration.value*.48,225,450):clamp(+duration.value*.64,315,585);
+  const ae=b.startsWith('ae');
+  if(relatedTool(a,b)&&!conflicting(adobeMarks[a],adobeMarks[b]))
+    return ae?clamp(+duration.value*.37,165,350):clamp(+duration.value*.43,190,405);
+  return ae?clamp(+duration.value*.41,190,385):clamp(+duration.value*.64,315,585);
 }
 const relatedTool=(a,b)=>a&&a!==b&&adobeMarks[a].family===adobeMarks[b].family;
 let boundTools=new Set();

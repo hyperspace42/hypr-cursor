@@ -92,7 +92,7 @@ namespace Hypr
         internal EditGesture gesture;
         internal bool browser, prSelect, screenshot;
         internal int taps, wheel;
-        internal bool left, middle, horizontal, escape, activity, editing, panCursor, cancelTyping, undo;
+        internal bool left, middle, horizontal, escape, activity, editing, enter, panCursor, cancelTyping, undo;
         internal int chars;
         internal double angle;
     }
@@ -109,13 +109,15 @@ namespace Hypr
         string aeTool;
         IntPtr aePanel;
         XY aePoint;
-        double aeSeen, leaving, numberUntil, numberEditUntil, cameraUntil, playbackUntil;
+        double aeSeen, cameraUntil, playbackUntil, numberBorderUntil;
         IntPtr numberPanel;
-        internal bool HasTool { get { return aeTool!=null; } }
+        bool numberPressed;
+        internal bool HasTool { get { return aeTool!=null || numberPanel!=IntPtr.Zero; } }
 
         internal static bool Pen(string kind) { return kind=="aePen" || kind=="aePenAdd"; }
         internal void PlaybackKey(double now) { playbackUntil=now+95; }
-        internal string ResolveTool(string kind,bool arrow,IntPtr panel,XY p,double now,bool down=false,bool centering=false)
+        internal string ResolveTool(string kind,bool arrow,IntPtr panel,XY p,double now,bool down=false,bool centering=false,
+            IntPtr window=default(IntPtr))
         {
             // Space briefly reports Hand even when the user only starts or stops playback.
             if(kind=="aeHand" && !down && now<playbackUntil)
@@ -125,37 +127,51 @@ namespace Hypr
             if(now<cameraUntil && (kind=="aeCamera" || kind=="aeOrbit"))
             {
                 aeTool=null;
+                numberPanel=IntPtr.Zero;
+                numberPressed=false;
                 return "dot";
             }
-            // AE uses the text tool handle for an editable number in the same control.
-            if(kind=="aeHandPointSlider")
+            if(aeTool=="aeHandPointSlider" || numberPanel!=IntPtr.Zero)
             {
-                numberPanel=panel;
-                numberEditUntil=now+180;
-            }
-            else if(numberPanel!=IntPtr.Zero && panel==numberPanel && now<numberEditUntil && kind=="aeTextEdit")
-            {
-                numberEditUntil=now+180;
-                kind="text";
-            }
-            else if(panel!=numberPanel || kind!="dot" && kind!="working" && kind!="aeResizeHorizontal" && kind!="text")
+                int dx=Math.Abs(p.x-aePoint.x), dy=Math.Abs(p.y-aePoint.y);
+                bool near=dx<=4 && dy<=4;
+                bool caret=(kind=="aeTextEdit" || kind=="text") && dy<=8;
+                bool numeric=Motion.NumberTool(kind) || caret || kind=="working" || arrow && kind=="dot";
+                // The in-place editor sometimes gets a new child window just after release.
+                bool open=numberPanel==aePanel && numberPanel!=IntPtr.Zero && now-aeSeen<240;
+                bool child=panel!=aePanel && window!=IntPtr.Zero && root==window && near &&
+                    (numberPressed || open) && (kind=="aeTextEdit" || arrow || kind==null);
+                if(child && !down)numberPanel=panel;
+                // AE switches to horizontal resize on mouse-down, even for a stationary click.
+                if(aeTool=="aeHandPointSlider" && panel==aePanel && near && numeric)
+                {
+                    if(down) { numberPressed=true; return aeTool; }
+                    if(numberPressed) { numberPanel=panel; aeSeen=now; }
+                    else if(kind!=aeTool && dx==0 && dy==0 && now-aeSeen<120)return aeTool;
+                }
+                if(numberPressed || kind!="aeHandPointSlider")numberBorderUntil=now+300;
+                numberPressed=false;
+                // The editor can report the arrow until the next movement, then the slider on its padding.
+                if(numberPanel==panel && panel!=IntPtr.Zero)
+                {
+                    bool padding=kind=="aeHandPointSlider" ? dx<=12 && dy<=4 && now<numberBorderUntil : near;
+                    if(kind==null && near)return null;
+                    if(caret || numeric && !down && padding)
+                    {
+                        if(caret)aePoint=p;
+                        aeTool=null;
+                        return "text";
+                    }
+                }
                 numberPanel=IntPtr.Zero;
-            if(aeTool=="aeHandPointSlider" && panel==aePanel &&
-                Math.Abs(p.x-aePoint.x)<=4 && Math.Abs(p.y-aePoint.y)<=4)
-            {
-                // A click briefly reports horizontal resize before the edit field opens.
-                if(down)numberUntil=now+90;
-                if(now<numberUntil && (kind=="aeResizeHorizontal" || kind=="dot" || kind=="working"))
-                    return aeTool;
             }
-            else numberUntil=0;
             if(picked && aeTool=="aePick" && panel==aePanel && down && (kind==null || kind=="dot"))
                 return aeTool;
             // AE substitutes a selection, move or empty pointer while a new tangent is being pulled.
             if (Pen(aeTool) && panel==aePanel && (kind=="dot" || kind=="move" || kind==null) &&
                 (down || penDrag && now-aeSeen<65))
             {
-                if(down) { penDrag=true; aePoint=p; aeSeen=now; leaving=double.PositiveInfinity; }
+                if(down) { penDrag=true; aePoint=p; aeSeen=now; }
                 return aeTool;
             }
             penDrag=false;
@@ -164,23 +180,15 @@ namespace Hypr
             {
                 if(kind!="aePick" || aeTool!=kind || panel!=aePanel)picked=false;
                 aeTool=kind; aePanel=panel; aePoint=p; aeSeen=now;
-                leaving=double.PositiveInfinity;
             }
             else if (aeTool!=null)
             {
                 if (arrow && kind=="dot" && panel==aePanel)
                 {
-                    // Pan Behind reports spurious arrows at rest. Other tools must expire without another move.
-                    bool panBehind=aeTool=="aeSlip" || aeTool=="aeAnchor";
-                    if (panBehind && now-aeSeen<=40) aePoint=p;
+                    // Pan Behind reports arrows at rest. Never move its last confirmed position with the arrow.
                     double x=p.x-aePoint.x, y=p.y-aePoint.y;
-                    if (panBehind)
-                    {
-                        if (x*x+y*y<=64) leaving=double.PositiveInfinity;
-                        else if (double.IsInfinity(leaving)) leaving=now+120;
-                        if (now<leaving) return aeTool;
-                    }
-                    else if(x*x+y*y<=64 && now-aeSeen<(picked?110:45))return aeTool;
+                    if(x==0 && y==0 && (aeTool=="aeSlip" || aeTool=="aeAnchor"))return aeTool;
+                    if(x*x+y*y<=64 && now-aeSeen<(picked?110:45))return aeTool;
                 }
                 aeTool=null;
             }
@@ -190,7 +198,8 @@ namespace Hypr
         internal void Clear()
         {
             visible=aeTool=null; graceEnd=0;
-            numberUntil=cameraUntil=playbackUntil=0;
+            cameraUntil=playbackUntil=0;
+            numberPressed=false;
             numberPanel=IntPtr.Zero;
             penDrag=false;
             EndTyping();
@@ -213,7 +222,8 @@ namespace Hypr
             {
                 // A stale task indicator would outlive the operation.
                 visible=kind=="busy" || kind=="working" ? null : kind;
-                graceEnd=now+90;
+                // AE can hide the pointer for ~155 ms while swapping a numeric editor.
+                graceEnd=now+(kind=="text" && numberPanel!=IntPtr.Zero ? 220 : 90);
                 return kind;
             }
             // Shell menus sometimes report no cursor between two valid samples.
@@ -225,6 +235,12 @@ namespace Hypr
 
         internal bool Accept(Input input, bool hidden, IntPtr window, IntPtr focus, double now,bool typing=false)
         {
+            if(input.cancelTyping || input.enter || input.wheel!=0 || (input.taps&6)!=0)
+            {
+                numberPanel=IntPtr.Zero;
+                numberPressed=false;
+            }
+            else if(input.kind=="aeHandPointSlider" && (input.taps&1)!=0)numberPressed=true;
             if(input.escape && Pen(aeTool)) { aeTool=null;penDrag=false; }
             if(input.kind=="aePick" && (input.taps&1)!=0)picked=true;
             bool button=input.taps!=0 || (input.wheel!=0 && !input.editing && now-lastKey>=180) || input.left || input.middle;
@@ -285,7 +301,7 @@ namespace Hypr
         bool slider,editField;
         int lastPid;
         string program;
-        IntPtr viewer, viewerRoot, timeline, timelineRoot;
+        IntPtr viewer, viewerRoot, timeline, timelineRoot, aeTimeline, aeTimelineRoot;
         bool wheelCtrl, wheelAlt;
 
         internal static string ProgramAt(IntPtr window)
@@ -350,6 +366,14 @@ namespace Hypr
             "Schnittfenster","Montage","Línea de tiempo","Linha de tempo","タイムライン","타임라인","时间轴"};
         internal bool RememberTimeline(string kind,IntPtr hwnd,IntPtr root)
         {
+            if(kind=="aeSlip" || kind=="aeScissors")
+            {
+                if((hwnd!=aeTimeline || root!=aeTimelineRoot) && SeparatePane(hwnd,root))
+                {
+                    aeTimeline=hwnd; aeTimelineRoot=root;
+                }
+                return true;
+            }
             string[] row;
             if (kind==null || !kind.StartsWith("pr",StringComparison.Ordinal) || !AdobeTools.tools.TryGetValue(kind,out row) ||
                 (row[2]!="Монтаж" && row[2]!="Выделение" && row[2]!="Переходы")) return false;
@@ -385,13 +409,38 @@ namespace Hypr
             }
             return false;
         }
-        internal bool Timeline(IntPtr hwnd,IntPtr root,bool select=false,bool tool=false)
+        // AE's unnamed timeline has an inset search box next to the timecode.
+        internal static bool AeTimelineLayout(Bounds panel,Bounds search,double scale)
+        {
+            return panel.width>=360*scale && panel.height>=100*scale &&
+                search.left-panel.left>=60*scale && search.left-panel.left<panel.width*.6 &&
+                search.top>=panel.top && search.top-panel.top<=56*scale &&
+                search.height>=10*scale && search.height<=32*scale && search.width>=48*scale;
+        }
+        static bool AeSearchBar(IntPtr panel)
+        {
+            Bounds box,field;
+            if(!GetWindowRect(panel,out box))return false;
+            IntPtr row=IntPtr.Zero;
+            for(int i=0;i<8;i++)
+            {
+                row=FindWindowEx(panel,row,"DroverLord - Window Class",null);
+                if(row==IntPtr.Zero)break;
+                IntPtr wrapper=FindWindowEx(row,IntPtr.Zero,"DroverLord - Window Class",null);
+                if(wrapper==IntPtr.Zero)continue;
+                IntPtr edit=FindWindowEx(wrapper,IntPtr.Zero,"Edit",null);
+                if(edit!=IntPtr.Zero && IsWindowVisible(edit) && GetWindowRect(edit,out field) &&
+                    AeTimelineLayout(box,field,Display.Scale(Display.At(new XY(box.left,box.top)),1)))return true;
+            }
+            return false;
+        }
+        internal bool Timeline(IntPtr hwnd,IntPtr root,bool select=false,bool tool=false,bool ae=false)
         {
             int pid,owner;
             if (GetWindowThreadProcessId(hwnd,out pid)==0 || GetWindowThreadProcessId(root,out owner)==0 || pid!=owner)
                 return false;
             // A native Premiere selection cursor is only a hint for this frame, never a learned panel.
-            bool known=tool, unnamed=select && SeparatePane(hwnd,root);
+            bool known=tool, unnamed=!ae && select && SeparatePane(hwnd,root);
             IntPtr panel=hwnd,frame=IntPtr.Zero;
             for (int i=0;i<12 && hwnd!=IntPtr.Zero;i++,hwnd=GetAncestor(hwnd,1))
             {
@@ -401,6 +450,7 @@ namespace Hypr
                     if (title.StartsWith("Export",StringComparison.OrdinalIgnoreCase) || title.StartsWith("Экспорт",StringComparison.OrdinalIgnoreCase))
                         return false;
                     if (hwnd!=root) unnamed=false;
+                    if(ae && hwnd==panel && title=="DroverLord - TabPanel Window" && AeSearchBar(hwnd))known=true;
                     foreach (string name in timelineNames)
                         if (title.Equals(name,StringComparison.OrdinalIgnoreCase) || title.StartsWith(name+":",StringComparison.OrdinalIgnoreCase))
                             known=true;
@@ -412,14 +462,14 @@ namespace Hypr
                     if (hwnd!=root && type=="DroverLord - Window Class") frame=hwnd;
                 }
                 if (hwnd==root) break;
-                if (hwnd==timeline && root==timelineRoot && SeparatePane(hwnd,root)) known=true;
+                if (hwnd==(ae?aeTimeline:timeline) && root==(ae?aeTimelineRoot:timelineRoot) && SeparatePane(hwnd,root)) known=true;
             }
-            return known || unnamed || BesideTools(panel,frame,root);
+            return known || unnamed || !ae && BesideTools(panel,frame,root);
         }
         internal static void WheelAxis(ref Input input,string app,bool ctrl,bool alt,bool composition,bool timeline=false)
         {
-            bool zoom=app=="pr" && alt || app=="ae" && !ctrl && !alt && !input.horizontal &&
-                (composition || input.kind=="aeZoomIn" || input.kind=="aeZoomOut");
+            bool zoom=app=="pr" && alt || app=="ae" && !ctrl && !input.horizontal &&
+                (alt ? timeline && !composition : composition || input.kind=="aeZoomIn" || input.kind=="aeZoomOut");
             if (zoom) input.zoom=app+(input.wheel<0?"ZoomIn":"ZoomOut");
             else if (app=="pr") input.horizontal=!ctrl && (input.horizontal || timeline);
             else if (ctrl) input.wheel=0;
@@ -551,14 +601,15 @@ namespace Hypr
             if (!settings.context) { pressed=0; browser.Clear(); return; }
             if (settings.aeOn && (input.kind=="aeZoomIn" || input.kind=="aeZoomOut"))
                 RememberViewer(targetWindow,root);
-            bool timelineTool=settings.prOn && !input.left && RememberTimeline(input.kind,targetWindow,root);
+            bool timelineTool=!input.left && (settings.prOn || settings.aeOn) && RememberTimeline(input.kind,targetWindow,root);
             int zoomWheel=wheelCtrl && !wheelAlt && !input.horizontal ? input.wheel : 0;
             if (input.wheel!=0)
             {
                 string app=AdobeApp(root);
                 if (app=="ae" && !settings.aeOn || app=="pr" && !settings.prOn) app=null;
+                bool timelineWheel=!wheelCtrl && !input.horizontal && (app=="ae" && wheelAlt || app=="pr" && !wheelAlt);
                 WheelAxis(ref input,app,wheelCtrl,wheelAlt,app=="ae" && Composition(targetWindow,root),
-                    app=="pr" && !wheelCtrl && !wheelAlt && !input.horizontal && Timeline(targetWindow,root,input.prSelect,timelineTool));
+                    timelineWheel && Timeline(targetWindow,root,input.prSelect,timelineTool,app=="ae"));
             }
             ReadKeys(ref input,now,Down,typing,focus);
             browser.Read(ref input,settings,root,focus,now,Down,zoomWheel);
@@ -584,7 +635,8 @@ namespace Hypr
             bool suppress=ctrl || system || input.cancelTyping;
             if (!system)
             {
-                input.editing=!suppress && (down(8) || down(46) || down(13));
+                input.enter=down(13);
+                input.editing=!suppress && (down(8) || down(46) || input.enter);
                 if (c&&!copy) input.shortcut="copy";
                 if (v&&!paste) input.shortcut="paste";
                 if (x&&!cut&&!shift) input.shortcut="cut";

@@ -149,18 +149,9 @@ function browserAccent(c,kind,elapsed,r,edge){
   tabStroke(size);
 }
 function previewLeftRing(c,t,diameter){
-  // Match the two segments of the CSS pulse on the preview's adjustable clock.
-  const first=t<.65,elapsed=first?t/.65:(t-.65)/.35;
-  const curve=(u,a,b)=>3*u*(1-u)*((1-u)*a+u*b)+u*u*u;
-  let lo=0,hi=1;
-  for(let i=0;i<16;i++){
-    const u=(lo+hi)*.5;
-    if(curve(u,.12,.25)<elapsed)lo=u;else hi=u;
-  }
-  const k=curve((lo+hi)*.5,.6,1);
-  const sx=first?.24+.79*k:1.03+.29*k;
-  c.scale(sx,first?.18+.85*k:sx);
-  c.globalAlpha=first?.62-.42*k:.2*(1-k);
+  const u=1-clamp(t),left=u*(.4+.6*u*u);
+  c.scale(1.32-1.08*left,1.32-1.14*left);
+  c.globalAlpha=.62*left;
   c.strokeStyle=accent;c.lineWidth=2;
   c.beginPath();c.arc(0,0,diameter*.5-1,0,Math.PI*2);c.stroke();
 }

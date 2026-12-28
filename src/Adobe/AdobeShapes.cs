@@ -57,9 +57,10 @@ namespace Hypr
             if(path!=null && path.from==b)return (path.travel+.2*(path.ms-path.travel))*.001;
             if(Motion.Zoom(b))return Motion.Zoom(a) ? .13 : .175;
             if(Motion.Zoom(a))return .175;
-            if(Related(a,b) && !Conflicting(drawings[a],drawings[b]))return Clamp(duration*.00043,.19,.405);
-            return b.StartsWith("ae",StringComparison.Ordinal) ? Clamp(duration*.00048,.225,.45)
-                : Clamp(duration*.00064,.315,.585);
+            bool ae=b.StartsWith("ae",StringComparison.Ordinal);
+            if(Related(a,b) && !Conflicting(drawings[a],drawings[b]))
+                return ae ? Clamp(duration*.00037,.165,.35) : Clamp(duration*.00043,.19,.405);
+            return ae ? Clamp(duration*.00041,.19,.385) : Clamp(duration*.00064,.315,.585);
         }
         internal static double AdvanceTool(Body b,double duration,double dt)
         {
@@ -237,12 +238,16 @@ namespace Hypr
             }
             offsets[last]=delta;
             sources[last]=drawings[kind]; shares[last]=body.mix;
-            double pick=0;
+            double pick=0, slider=0, number=0;
             for(int i=0;i<=last;i++)
             {
                 string tool=i==last?kind:body.sources[i];
                 if(tool=="aePick" && motion.picked>=0)pick+=shares[i];
+                if(tool=="aeHandPointSlider")slider+=shares[i];
+                if(Motion.NumberTool(tool))number+=shares[i];
             }
+            // Preserve the visible parts of a numeric cursor when a drag interrupts the press.
+            double edit=number>0 && p.bar>0 ? number*Clamp(p.bar/(6.8*Math.Sqrt(settings.size/6))) : 0;
             double age=now-motion.pickAt;
             double taken=settings.reduced?0:Smooth(age/175)*(1-Smooth((age-195)/245));
             double fillSample=pick*Math.Max(Smooth(t),taken);
@@ -316,6 +321,14 @@ namespace Hypr
                         stroke.Add(part,phase,press,weight,badge?0:angle,settings.spring,pressTint,false,
                             offsets[j]-weight*shift);
                     }
+                    if(number>0 && shape.family=="resize" && !badge)
+                    {
+                        double gather=(1-.19*slider*pressure)*(1-.68*Smooth(edit));
+                        stroke.x*=gather;
+                        stroke.a*=gather;
+                        stroke.y*=1-number;
+                        stroke.b*=1-number;
+                    }
                     if(!badge && shape.family=="orbit" && k==1)
                     {
                         if(count<2)continue;
@@ -332,21 +345,11 @@ namespace Hypr
                 TypeFromTool(r,typing,t);
                 for(int i=3;i<count;i++)strokes[i].w*=1-Smooth(typing/.46);
             }
-            // Pull both rails into the same stem that becomes the native text caret.
-            double edit=Motion.NumberTool(kind) && p.bar>0 ? Clamp(p.bar/(6.8*Math.Sqrt(settings.size/6))) : 0;
-            bool number=kind=="aeHandPointSlider" && last==0;
-            if(edit>0 || number)
+            if(edit>0)
             {
-                double stem=p.bar/r;
+                double stem=number*p.bar/r;
                 strokes[0].y=strokes[0].y*(1-edit)-stem;
                 strokes[0].b=strokes[0].b*(1-edit)+stem;
-                double gather=(1-.62*edit)*(number?1-.19*pressure:1);
-                for(int i=1;i<count;i++)
-                {
-                    strokes[i].x*=gather;
-                    strokes[i].a*=gather;
-                    strokes[i].y=strokes[i].b=0;
-                }
             }
             strokes[0].w+=.18*fillSample*taken;
             Transform original=tr;

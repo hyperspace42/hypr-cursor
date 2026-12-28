@@ -6,6 +6,10 @@ namespace Hypr
     {
         internal static void CheckToolBridges()
         {
+            if(Math.Abs(ToolSeconds("aePen","aePick",560)-.2296)>.0001 ||
+                Math.Abs(ToolSeconds("aeHandPointSlider","aeResizeHorizontal",560)-.2072)>.0001 ||
+                Math.Abs(ToolSeconds("prHandPointSlider","prResizeHorizontal",560)-.2408)>.0001)
+                throw new InvalidOperationException("Adobe tool timing");
             var renderer=new Renderer{p=new Pose()};
             foreach(string tool in new[]{"aeZoomIn","prZoomIn","prSlide"})
             {

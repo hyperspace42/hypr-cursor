@@ -354,7 +354,7 @@
   "Выбор цвета в композиции": "Sample a color from the composition",
   "Перемещение вида композиции": "Pan the composition view",
   "Зум": "Zoom",
-  "Наведи лупу на композицию, чтобы узнать её окно для зума колесом": "Hover over the composition with the Zoom tool to enable wheel zoom detection",
+  "Alt + колесо на таймлайне. В композиции наведи лупу, затем крути колесо": "Alt + wheel on the timeline. In Composition, hover with the Zoom tool first",
   "Разрез клипа на таймлайне": "Cut a clip on the timeline",
   "Начало": "Trim in",
   "Подрезка начала клипа": "Trim the start of a clip",

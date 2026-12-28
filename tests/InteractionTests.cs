@@ -193,6 +193,22 @@ namespace Hypr
             Check(!f.horizontal && f.wheel==-120,"ordinary wheel");
             InputWindow.WheelAxis(ref f,null,true,false,false);
             Check(f.wheel==0,"Ctrl+wheel zoom outside Premiere");
+            foreach(int delta in new[]{-120,120})
+            {
+                var ae=new Input {kind="dot",wheel=delta};
+                InputWindow.WheelAxis(ref ae,"ae",false,true,false,true);
+                Check(ae.zoom==(delta<0?"aeZoomIn":"aeZoomOut") && ae.wheel==delta,"AE Alt+wheel timeline zoom");
+                ae.zoom=null;
+                InputWindow.WheelAxis(ref ae,"ae",false,true,false,false);
+                Check(ae.zoom==null && !ae.horizontal,"AE Alt+wheel outside timeline");
+                InputWindow.WheelAxis(ref ae,"ae",false,false,false,true);
+                Check(ae.zoom==null && !ae.horizontal,"regular AE timeline wheel");
+                InputWindow.WheelAxis(ref ae,"ae",false,true,true,true);
+                Check(ae.zoom==null,"AE composition wins over a stale timeline hint");
+                ae.horizontal=true;
+                InputWindow.WheelAxis(ref ae,"ae",false,true,false,true);
+                Check(ae.zoom==null && ae.horizontal,"preserve horizontal AE scroll");
+            }
             foreach (string app in new[]{"ae","pr"})
             foreach (int wheel in new[]{-120,120})
             {
@@ -228,15 +244,58 @@ namespace Hypr
                 read("aeCamera",156)=="dot" && read("aeCamera",250)=="aeCamera" &&
                 read("aeOrbit",252)=="aeOrbit","suppress temporary Ctrl+Alt cameras only");
             history.Clear();
-            read("aeHandPointSlider",300);
-            Check(history.ResolveTool("aeResizeHorizontal",false,panel,p,315,true)=="aeHandPointSlider" &&
-                read("dot",337)=="aeHandPointSlider" && read("aeTextEdit",354)=="text" &&
-                read("aeTextEdit",390)=="text","numeric click reaches caret directly");
-            Check(history.ResolveTool("aeTextEdit",false,(IntPtr)2,p,391)=="aeTextEdit","keep separate text creation tool");
-            read("aeHandPointSlider",401);
+            const string number="aeHandPointSlider";
+            read(number,300);
+            Check(read("working",375)==number && read("aeTextEdit",386)==number &&
+                read("dot",405)==number && read(number,415)==number,"uninterrupted number hover");
+            Check(read("aeTextEdit",600)=="aeTextEdit","hover alone cannot arm a numeric editor");
+            read(number,700);
+            Check(history.ResolveTool("aeResizeHorizontal",false,panel,p,715,true)==number &&
+                history.ResolveTool("aeResizeHorizontal",false,panel,p,1620,true)==number &&
+                read("dot",1637)=="text" && read("dot",2470)=="text","numeric click goes straight to the caret");
+            p.x+=3;
+            Check(read(number,2480)=="text","ignore the field's slider border");
             p.x+=10;
-            Check(history.ResolveTool("aeResizeHorizontal",false,panel,p,414,true)=="aeResizeHorizontal",
-                "moving a numeric value still shows horizontal movement");
+            Check(read("aeTextEdit",2640)=="text" && read("aeTextEdit",3170)=="text","numeric editor after a pause");
+            p.x+=3;
+            Check(read(number,3180)=="text","no slider flash on the way out");
+            p.y+=20;
+            Check(read("dot",3196)=="dot","leave the numeric editor on the first frame");
+            read(number,3300);
+            history.ResolveTool(number,false,panel,p,3305,true);
+            Check(read("aeTextEdit",3344)=="text" &&
+                history.ResolveTool("aeTextEdit",false,(IntPtr)2,p,3350)=="aeTextEdit","keep separate text creation tool");
+            IntPtr host=(IntPtr)30, editor=(IntPtr)31;
+            read(number,3400);
+            history.Accept(new Input{kind=number,p=p,taps=1,left=true},false,host,host,3404);
+            Check(read("aeResizeHorizontal",3450)=="text","numeric release before editor creation");
+            Func<string,double,string> edit=(k,t)=>history.ResolveTool(k,k=="dot",editor,p,t,false,false,host);
+            Check(edit("aeTextEdit",3511)=="text" && edit("dot",3667)=="text" &&
+                edit("aeTextEdit",3824)=="text" && edit(null,3920)==null &&
+                edit("aeTextEdit",3950)=="text","AE editor survives arrow and hidden samples");
+            var sample=new Pointers.Info{point=p};
+            history.Candidate("text",sample,host,host,3950);
+            string retained=history.Candidate(edit(null,4105),sample,host,host,4105);
+            Check(retained=="text" && history.Accept(new Input{kind=retained,p=p},true,host,host,4105),
+                "keep the numeric caret through a 155 ms hidden signal");
+            Check(read(number,4110)==number,"return from editor to the parent panel");
+            history.ResolveTool(number,false,panel,p,4120,true);
+            Check(read("dot",4140)=="text","reopen a numeric editor");
+            history.Accept(new Input{kind="text",p=p,enter=true},false,host,host,4150);
+            Check(read("dot",4160)=="dot" && !history.HasTool,"Enter clears the numeric editor at rest");
+            read(number,4200);
+            history.ResolveTool(number,false,panel,p,4204,true);
+            Check(read(number,4260)=="text" && read(number,4565)==number,"unconfirmed editor on a slider expires");
+            history.ResolveTool(number,false,panel,p,4600,true);
+            Check(read("aeTextEdit",4650)=="text","numeric text on the original row");
+            p.y+=20;
+            Check(read("aeTextEdit",4660)=="aeTextEdit","separate text tool in the same window");
+            history.Clear();
+            read("aeHandPointSlider",401);
+            history.ResolveTool("aeResizeHorizontal",false,panel,p,405,true);
+            p.x+=10;
+            Check(history.ResolveTool("aeResizeHorizontal",false,panel,p,414,true)=="aeResizeHorizontal" &&
+                read(number,415)==number && read("dot",610)=="dot","a real scrub cannot open an editor");
             foreach(var k in new[]{"aeHandPointSlider","aeResizeHorizontal","aePen","aeHand"})
             {
                 read(k,520);
@@ -248,16 +307,18 @@ namespace Hypr
             }
             history.Clear();
             Check(read("aeSlip",0)=="aeSlip","AE slip on first frame");
-            p.x+=15;
             Check(read("dot",15)=="aeSlip" && read("dot",5297)=="aeSlip","AE stationary arrow");
-            p.x+=60;
-            Check(read("dot",5300)=="aeSlip" && read("dot",5419)=="aeSlip","AE moving arrow");
+            p.x+=2;
+            Check(read("dot",5300)=="dot","release Pan Behind on movement after a stationary arrow");
+            read("aeSlip",5400);
+            p.y+=15;
+            Check(read("dot",5415)=="dot","fast row exit cannot reset the tool origin");
             Check(read("aeSlip",5420)=="aeSlip" && read("dot",5435)=="aeSlip","AE slip refresh");
             Check(read("aeAnchor",5440)=="aeAnchor" && read("dot",7013)=="aeAnchor","AE tool change");
             Check(history.ResolveTool("dot",false,panel,p,7020)=="dot" && read("dot",7030)=="dot","AE explicit selection");
             read("aeSlip",7100);
             p.y+=10;
-            Check(read("dot",7160)=="aeSlip" && read("dot",7280)=="dot","AE leave tool");
+            Check(read("dot",7160)=="dot" && read("dot",7280)=="dot","AE leave tool");
             read("aeSlip",7300); panel=(IntPtr)2;
             Check(read("dot",7310)=="dot","AE different panel");
             read("aeSlip",7400);

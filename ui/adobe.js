@@ -78,6 +78,8 @@ function penBead(c,r,t,edge){
 function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,action=null){
   const bounce=(+spring.value-45)*.013;
   const parts=toolBlend(previous,kind,clamp(mix)).map(({kind,weight,angle,offset})=>({shape:adobeMarks[kind],weight,angle,offset}));
+  const slider=parts.find(p=>p.shape===adobeMarks.aeHandPointSlider)?.weight||0;
+  const numeric=slider+(parts.find(p=>p.shape===adobeMarks.aeResizeHorizontal)?.weight||0);
   const tip={values:[0,0,0,0,0],ink:0,turn:0},lines=new Map();
   function add(line,m,phase,share,angle,lead){
     const size=line.values.length,track=m.track,down=track.length-size;
@@ -133,6 +135,11 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
       if(shape.family==='text')lines.set('core',tip);
       const line={values:Array(m.orbit?6:5).fill(0),ink:0,turn:0,squash:0};
       for(const p of matches)add(line,p.mark,phase,p.weight/total,badge?0:angle,p.offset-p.weight/total*shift);
+      if(numeric&&shape.family==='resize'&&!badge){
+        const gather=1-.19*slider*clamp(press);
+        line.values[0]*=gather;line.values[2]*=gather;
+        line.values[1]*=1-numeric;line.values[3]*=1-numeric;
+      }
       if(!badge&&shape.family==='orbit'&&k===1){
         const arc=lines.get('orbit/0');
         if(!arc)return;

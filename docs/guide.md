@@ -129,6 +129,8 @@ In **Effects → General & Ae**, enable the reactions for the tools you use. Bot
 - **Pen** stays visible while you drag a tangent in the same panel. When you add an anchor point, a round marker appears at the click position and fades away.
 - **Eyedropper** samples the on-screen RGB value of a single pixel and keeps it only in memory. Hold the left mouse button to keep the pipette filled. The fill recedes when you release it. HDR, linear color, and averaged sampling can produce different values in After Effects. Windows excludes the cursor layer from screen capture during sampling, so the eyedropper may be missing from recordings. If exclusion is unavailable, including on Windows 10 before version 2004, the tool retains its normal color.
 
+Use **Alt+wheel** on the timeline for the zoom ring. In an unnamed timeline, hypr Cursor looks for the search box beside the timecode. If that box is hidden, hover over a layer bar with Pan Behind (Y) so the app can recognize the panel. Other panels keep their usual scroll animation.
+
 Both zoom directions are recognized. A ring grows from the dot and starts shrinking back 320 ms after the last wheel step. To help detect wheel zoom in an unnamed Composition panel, move the Zoom tool over it. hypr Cursor remembers a separate panel until you switch windows. If several panels share a window, the wheel may still show scrolling.
 
 On panel dividers, the cursor shape helps identify the resize direction. If After Effects briefly returns to the Windows arrow at the same spot, the tool stays visible. As you move away, the app holds the last tool for up to 120 ms. Switching panels, recognizing another tool, or pressing **V** to select ends that hold. For 400 ms after **Ctrl+Z**, After Effects transitions run 20% faster.

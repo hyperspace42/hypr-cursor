@@ -441,9 +441,9 @@ namespace Hypr
                 from == "wheel" && (targetPair || (to == "text" && p.axis == 0));
             bool writing = (from == "text" || from == "typing") && (to == "text" || to == "typing") &&
                 (from != to || (p.typing != 0 && p.bar != 0)) && p.scrollX == 0 && p.scrollY == 0 && !switched;
-            bool numberEdit=!soft && b.count==0 && p.typing==0 &&
+            bool numberEdit=!soft && p.typing==0 &&
                 (to=="text" && from=="reaction" && NumberTool(b.effect) ||
-                 NumberTool(b.nextEffect) && p.bar>0 && (from=="text" || b.effect==b.nextEffect));
+                 b.count==0 && NumberTool(b.nextEffect) && p.bar>0 && (from=="text" || b.effect==b.nextEffect));
             if(numberEdit)
             {
                 if(from=="text")b.effect=b.nextEffect;
@@ -482,7 +482,7 @@ namespace Hypr
             double rate = 6800 / s.duration;
             bool typing = g.typing>0 || p.typing>0 && (writing || to=="");
             Spring pen = !soft && b.effect=="busy" ? new Spring(dt,Clamp(10500/s.duration,14,26),1) :
-                numberEdit ? new Spring(dt,Clamp(10500/s.duration,15,26),.8) :
+                numberEdit ? new Spring(dt,Clamp(10000/s.duration,15,24),.83) :
                 lettering ? new Spring(dt,Clamp(7900/s.duration,12.5,17),.82) :
                 !soft && typing ? new Spring(dt,5100/s.duration,.86) : step;
             if(from!="wheel" || g.tail==0)wheelCatch=false;
@@ -540,7 +540,8 @@ namespace Hypr
                 double travel=Zoom(b.effect) ? dt*1000/ZoomRise
                     : toolDt/(g.reaction==0?Clamp(s.duration*.00063,.26,.59):Clamp(s.duration*.00079,.28,.74));
                 // The Windows grab cursor also uses aeHand.
-                if(!Zoom(b.effect) && b.effect!="aeHand")travel*=1.22;
+                if(!Zoom(b.effect) && b.effect!="aeHand")
+                    travel*=b.effect=="aeHandPointSlider" ? 1.55 : b.effect.StartsWith("ae",StringComparison.Ordinal) ? 1.44 : 1.22;
                 p.reaction=Clamp(p.reaction+Clamp(g.reaction-p.reaction,-travel,travel));
                 u.reaction=0; active|=p.reaction!=g.reaction;
             }

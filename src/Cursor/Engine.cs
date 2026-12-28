@@ -408,7 +408,7 @@ namespace Hypr
                                     {
                                         bool active=s.context && s.aeOn && !(root==focus && (arrow || f.left) && mouse.Selecting);
                                         bool centering=active && root==focus && (kind=="aeCamera" || kind=="aeOrbit") && mouse.Centering;
-                                        kind=history.ResolveTool(kind,arrow && active,target,f.p,now,active && f.left && focus==root,centering);
+                                        kind=history.ResolveTool(kind,arrow && active,target,f.p,now,active && f.left && focus==root,centering,root);
                                     }
                                     f.cancelTyping=history.ChangedFocus(focus);
                                     bool typing=!f.cancelTyping && scene.IsTyping(s,now);
