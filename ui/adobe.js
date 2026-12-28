@@ -83,8 +83,9 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
   const slider=parts.find(p=>p.shape===adobeMarks.aeHandPointSlider)?.weight||0;
   const drag=parts.find(p=>p.shape===adobeMarks.aeResizeHorizontal)?.weight||0;
   const numeric=slider+drag,pressure=clamp(press),elasticity=Math.sqrt(+spring.value/100);
-  const tension=4*slider*drag*smooth(clamp(t))*(.82+.18*pressure);
-  const recoil=.48*tension*elasticity*pressure*smooth(clamp((drag-.57)/.33));
+  const pinch=4*slider*drag*smooth(clamp(t)),tension=pinch*pressure;
+  const pull=tension*pressure,neck=.28*pinch*(1-pressure),leadScale=1-numeric*(1-pressure);
+  const recoil=.48*pull*elasticity*smooth(clamp((drag-.57)/.33));
   const tip={values:[0,0,0,0,0],ink:0,turn:0},lines=new Map();
   function add(line,m,phase,share,angle,lead){
     const size=line.values.length,track=m.track,down=track.length-size;
@@ -119,7 +120,7 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
     shape.marks.forEach((m,k)=>{
       const progress=t*clamp((group-.35)/.65)*(shape.family==='zoom'?(action?.zoom??1):1);
       if(m.core){
-        add(tip,m,progress,weight,angle,group*offset-weight*drift);
+        add(tip,m,progress,weight,angle,(group*offset-weight*drift)*(shape.family==='resize'?leadScale:1));
         tip.values[4]+=.16*t*weight*(1-group);
         return;
       }
@@ -139,15 +140,16 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
       if(!total||!phase)return;
       if(shape.family==='text')lines.set('core',tip);
       const line={values:Array(m.orbit?6:5).fill(0),ink:0,turn:0,squash:0};
-      for(const p of matches)add(line,p.mark,phase,p.weight/total,badge?0:angle,p.offset-p.weight/total*shift);
+      for(const p of matches)add(line,p.mark,phase,p.weight/total,badge?0:angle,
+        (p.offset-p.weight/total*shift)*(shape.family==='resize'&&!badge?leadScale:1));
       if(numeric&&shape.family==='resize'&&!badge){
         const gather=1-.19*slider*pressure,side=Math.sign(line.values[2]);
         line.values[0]*=gather;line.values[2]*=gather;
         line.values[1]*=1-numeric;line.values[3]*=1-numeric;
-        line.values[2]+=side*(tension*(.21+.62*elasticity)*(.31+slider)-recoil);
-        line.values[0]-=side*(tension*slider*.94+recoil);
-        line.values[4]*=1+.29*tension;
-        line.taper=Math.min(.14*(line.values[2]-line.values[0])**2,line.values[4]*.54*tension);
+        line.values[2]+=side*(pull*(.21+.62*elasticity)*(.31+slider)-recoil);
+        line.values[0]-=side*(tension*slider*.94+neck+recoil);
+        line.values[4]*=1+.29*pull;
+        line.taper=Math.min(.14*(line.values[2]-line.values[0])**2,line.values[4]*(neck+.54*tension));
       }
       if(!badge&&shape.family==='orbit'&&k===1){
         const arc=lines.get('orbit/0');

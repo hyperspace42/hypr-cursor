@@ -646,7 +646,9 @@ namespace Hypr
             double damping = 1 - .69 * Math.Pow(bounce, .55);
             double elapsed = soft ? 0 : dt;
             Spring step = new Spring(elapsed, 6800 / s.duration, damping);
-            Spring impact = new Spring(elapsed, 34/tempo, Math.Max(.54, damping));
+            // A negative pressure is clipped by the brush and looks like a pause followed by a second release.
+            Spring impact = !down && NumberTool(kind) ? new Spring(elapsed,40/tempo,1) :
+                new Spring(elapsed,34/tempo,Math.Max(.54,damping));
             Spring elastic = new Spring(elapsed, 39/tempo, 1 - (tempo==1?.42:.23)*Math.Sqrt(bounce));
             Spring wheel = new Spring(elapsed, Clamp(8500 / s.duration, 11, 24), Math.Max(.48, damping));
             Springs v = springValues;

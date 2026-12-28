@@ -167,6 +167,7 @@ module.exports=function strokes([kind,,,names,style,variant]){
     }
     default:throw Error('Undefined shape '+kind);
   }
+  if(kind==='aeHandPointSlider'||kind==='aeResizeHorizontal')marks.find(m=>m.core).solid=true;
   const split=marks.length;
   // Keep the modifier in clear space, including at the smallest dot setting.
   let x=2.48,y=kind==='prCursorID-5'?2.48:-2.48;

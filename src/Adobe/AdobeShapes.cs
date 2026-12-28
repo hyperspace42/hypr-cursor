@@ -251,10 +251,13 @@ namespace Hypr
             }
             // Use the visible shares, including interrupted drags, rather than restarting a clip.
             double edit=number>0 && p.bar>0 ? number*Clamp(p.bar/(6.8*Math.Sqrt(settings.size/6))) : 0;
-            double drag=number-slider, pinch=4*slider*drag*Smooth(t+edit);
+            double drag=number-slider, pinch=4*slider*drag*Smooth(t+edit)*(1-edit);
             double flow=4*edit*(1-edit), spring=Math.Sqrt(body.elasticity);
-            double tension=pinch*(1-edit)*(.82+.18*pressure);
-            double recoil=.48*tension*spring*pressure*Smooth((drag-.57)/.33);
+            // As the button lifts, let the beads feed the rails without a second outward pull.
+            double tension=pinch*pressure, pull=tension*pressure;
+            double neck=.28*pinch*(1-pressure);
+            double leadScale=1-number*(1-pressure);
+            double recoil=.48*pull*spring*Smooth((drag-.57)/.33);
             double age=now-motion.pickAt;
             double taken=settings.reduced?0:Smooth(age/175)*(1-Smooth((age-195)/245));
             double fillSample=pick*Math.Max(Smooth(t),taken);
@@ -287,7 +290,7 @@ namespace Hypr
                     {
                         double force=mark.zoom!=0 ? contact+.7*Clamp(motion.springValues.pressure) : contact;
                         strokes[0].Add(mark,phase,force,shares[i],angle,settings.spring,pressTint,last>0,
-                            group*offsets[i]-shares[i]*drift);
+                            (group*offsets[i]-shares[i]*drift)*(shape.family=="resize"?leadScale:1));
                         strokes[0].w+=.16*t*shares[i]*(1-group);
                         continue;
                     }
@@ -325,7 +328,7 @@ namespace Hypr
                         Mark part=d.marks[index];
                         double weight=shares[j]/total;
                         stroke.Add(part,phase,contact,weight,badge?0:angle,settings.spring,pressTint,false,
-                            offsets[j]-weight*shift);
+                            (offsets[j]-weight*shift)*(shape.family=="resize" && !badge?leadScale:1));
                     }
                     if(number>0 && shape.family=="resize" && !badge)
                     {
@@ -336,11 +339,11 @@ namespace Hypr
                         stroke.y*=1-number;
                         stroke.b*=1-number;
                         // Pool the rails at their tips before the two beads pull free.
-                        stroke.a+=side*(tension*(.21+.62*spring)*(.31+slider)-recoil);
-                        stroke.x-=side*(tension*slider*.94+recoil+flow*drag*.98*(1-edit));
-                        stroke.w*=(1+.29*tension+.12*slider*flow)*(1-Smooth((edit-.27)/.73));
+                        stroke.a+=side*(pull*(.21+.62*spring)*(.31+slider)-recoil);
+                        stroke.x-=side*(tension*slider*.94+neck+recoil+flow*drag*.98*(1-edit));
+                        stroke.w*=(1+.29*pull+.12*slider*flow)*(1-Smooth((edit-.27)/.73));
                         double length=Math.Abs(stroke.a-stroke.x);
-                        stroke.taper=Math.Min(.14*length*length,stroke.w*(.54*tension+.35*flow));
+                        stroke.taper=Math.Min(.14*length*length,stroke.w*(neck+.54*tension+.35*flow));
                     }
                     if(!badge && shape.family=="orbit" && k==1)
                     {

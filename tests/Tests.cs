@@ -691,16 +691,19 @@ namespace Hypr
         static void HeldNumberTest(Renderer renderer)
         {
             var motion=new Motion();
-            var s=new Settings {size=8,spring=100,reduced=true,diskOn=false};
+            var s=new Settings {size=8,spring=100,reduced=true,diskOn=false,color="#182130"};
+            const int mid=40*80*4+3, center=mid+4*40;
             motion.Reset(0,0);
             motion.Tick(s,"aeHandPointSlider",0,0,true,0,0,0,0,.005);
+            var held=Raster(renderer,motion,s,0);
+            Check(held[center-1]==0x18 && held[center-2]==0x21 && held[center-3]==0x30,"numeric press keeps the base colour");
             s.reduced=false;
             bool split=false;
             for(int ms=5;ms<=240;ms+=5)
             {
                 motion.Tick(s,"aeResizeHorizontal",ms*.5,0,true,0,0,0,ms,.005);
                 var frame=Raster(renderer,motion,s,ms);
-                int mid=40*80*4+3, parts=0;
+                int parts=0;
                 bool inside=false;
                 for(int x=0;x<80;x++)
                 {
@@ -709,11 +712,22 @@ namespace Hypr
                     if(alpha>=128 && !inside)parts++;
                     inside=alpha>=128;
                 }
-                Check(frame[mid+4*40]==255 && (parts==3 || !split && parts==1),"numeric beads stay separate");
+                Check(frame[center]==255 && (parts==3 || !split && parts==1),"numeric beads stay separate");
+                Check(frame[center-1]==held[center-1],"numeric drag keeps the base colour");
                 if(ms==80)Check(frame[mid+4*(40+28)]>128,"numeric rail ends stretch before release");
                 split=parts==3;
             }
             Check(split,"numeric drag resolves into three beads");
+            int edge=80;
+            for(int ms=245;ms<=540;ms+=5)
+            {
+                motion.Tick(s,"aeHandPointSlider",120,0,false,0,0,0,ms,.005);
+                var frame=Raster(renderer,motion,s,ms);
+                int right=79;
+                while(right>40 && frame[mid+4*right]<128)right--;
+                Check(right<=edge+1 && frame[center-1]==held[center-1],"numeric release never kicks back out or flashes");
+                edge=Math.Min(edge,right);
+            }
         }
 
         static void RetargetTest()
