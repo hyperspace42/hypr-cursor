@@ -18,8 +18,10 @@ namespace Hypr
         readonly MenuPointer menu;
         int menuRole;
         bool active;
-        internal Visibility()
+        readonly Func<string,string,string> T;
+        internal Visibility(Func<string,string,string> translate=null)
         {
+            T=translate??((en,ru)=>en);
             string token=Guid.NewGuid().ToString("N");
             hidden=new EventWaitHandle(false,EventResetMode.ManualReset,token);
             menu=new MenuPointer(token);
@@ -28,7 +30,7 @@ namespace Hypr
                 guard=Process.Start(new ProcessStartInfo(Application.ExecutablePath,
                     "--guard "+Process.GetCurrentProcess().Id+" "+token) { UseShellExecute=false, CreateNoWindow=true });
                 if (!ready.WaitOne(5000) || guard.HasExited || !MagInitialize())
-                    throw new InvalidOperationException("Не удалось запустить безопасное управление курсором.");
+                    throw new InvalidOperationException(T("Could not start cursor protection.","Не удалось запустить безопасное управление курсором."));
             }
         }
         internal static void Guard(string parent,string token)
@@ -56,13 +58,13 @@ namespace Hypr
                 hidden.Set();
             }
             if (!MagShowSystemCursor(!value))
-                throw new InvalidOperationException("Windows не разрешила изменить видимость указателя.");
+                throw new InvalidOperationException(T("Windows blocked the pointer visibility change.","Windows не разрешила изменить видимость указателя."));
             if (!value) hidden.Reset();
             active=value;
         }
         internal void CheckGuard()
         {
-            if (guard.HasExited) throw new InvalidOperationException("Завершился процесс восстановления курсора.");
+            if (guard.HasExited) throw new InvalidOperationException(T("The cursor recovery process stopped.","Завершился процесс восстановления курсора."));
         }
         internal void Menu(int role,Settings s,double scale)
         {
@@ -316,7 +318,7 @@ namespace Hypr
             {
                 using (var scene=new Scene())
                 using (var mouse=new InputWindow())
-                using (var visibility=new Visibility())
+                using (var visibility=new Visibility((en,ru)=>settings.T(en,ru)))
                 using (var clock=new FrameClock())
                 {
                     var shapes=new Pointers();

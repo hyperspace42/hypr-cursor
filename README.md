@@ -1,50 +1,56 @@
 # hypr Cursor
 
-**Анимированный курсор для Windows 10 и 11 x64.** В покое это точка. При движении она вытягивается в каплю, при прокрутке показывает направление, а во время печати превращается в три прыгающие точки. Место клика остаётся под указателем.
+An animated dot for Windows 10 and 11 x64. It stretches as you move, leans into a scroll, and turns into three bouncing dots as you type. The center of the dot stays on the click target.
 
-[**Скачать для Windows**](https://github.com/hyperspace42/hypr-cursor/releases/latest) · [Руководство](docs/guide.md) · [Сборка из исходников](#сборка-и-тест)
+[**Download for Windows**](https://github.com/hyperspace42/hypr-cursor/releases/latest) · [User guide](docs/guide.md) · [Build and test](#build-and-test)
 
-[![Демонстрация hypr Cursor. Движение, прокрутка, печать, инструменты After Effects и Premiere Pro, сон](docs/hypr-cursor.gif)](docs/hypr-cursor.mp4)
+[![The dot in motion, scrolling, typing, sampling a color in After Effects, editing in Premiere Pro and falling asleep](docs/hypr-cursor.gif)](docs/hypr-cursor.mp4)
 
-[Демонстрация · 21 с · 60 кадров/с](docs/hypr-cursor.mp4) · [Сравнение трёх профилей движения](docs/hypr-motion-profiles.mp4)
+[Watch the demo at 60 fps](docs/hypr-cursor.mp4) · [Compare the three motion profiles](docs/hypr-motion-profiles.mp4)
 
-## Как запустить
+## Get started
 
-1. В разделе [Releases](https://github.com/hyperspace42/hypr-cursor/releases) скачайте архив с окончанием `Windows-x64.zip` и распакуйте его в постоянную папку.
-2. Запустите `hypr Cursor.exe`. Если уже работает старая версия, сначала выберите «Выйти» в её меню в трее.
-3. Нажмите на значок в трее, чтобы открыть настройки. Закрытие окна оставляет курсор включённым.
+1. Download the archive ending in `Windows-x64.zip` from [Releases](https://github.com/hyperspace42/hypr-cursor/releases) and extract it to a permanent folder.
+2. If an older copy is running, choose **Quit** from its tray menu. Then run `hypr Cursor.exe`.
+3. Click the tray icon to open settings. Closing the window keeps the cursor running.
 
-**Ctrl + Alt + Shift + F** переключает живой и обычный курсор. Чтобы изменить сочетание, нажмите на него в настройках. Рядом можно отключить хоткей.
+**Ctrl+Alt+Shift+F** switches between hypr Cursor and your regular pointer. Change or disable the shortcut in **System**.
 
-Для запуска нужен .NET Framework 4.8. Полное окно с предпросмотром использует [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Без него доступны базовые настройки.
+Choose **English** or **Русский** next to the theme button in the top bar. New installations start in English. Upgrades keep Russian if your existing settings have no language preference.
 
-## Что попробовать
+The app requires .NET Framework 4.8. Install [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) for the full settings window. Basic controls remain available without it.
 
-| Где | Что делает курсор |
+## Preview a transition
+
+![The Windows preview with a dark backdrop, cursor states below and shape and halo controls on the right](docs/interface.png)
+
+Choose a state below the preview, or open **Two states** to loop a pair at 1×, ½× or ¼× speed. Try **Text → Paste** to see a bead slide down the caret. **Copy → Paste** keeps both dots in motion between actions.
+
+- **Shape** and **Color** — Tune the dot, trail, halo and outline. Test contrast against dark, white and checkerboard backgrounds.
+- **Motion** — Compare Soft, Elastic and Precise. Adjust how far the dot and other shapes stretch independently.
+- **Typing & sleep** — Set the keystroke threshold, start delay and timeout after the last key. Preview the full sleep and wake cycle.
+- **Presets** — Share a style as a JSON file. Your startup preference, global shortcut and app exclusions stay on your machine.
+
+## Where it works
+
+| Context | Examples |
 | --- | --- |
-| Windows | Меняет цвет на ссылках, реагирует на нажатия и поворачивается при изменении размера окна. Через заданное время без движения сворачивается в покачивающуюся дугу. |
-| Браузеры | Показывает открытие, закрытие и переключение вкладок по горячим клавишам, масштаб и загрузку страницы. Работает без расширения. |
-| After Effects | У пера отмечает новую вершину, пока вы тянете касательную. Пипетка показывает цвет под указателем. В каталоге 48 форм. |
-| Premiere Pro | Различает лезвие, подрезку начала и конца клипа, сдвиг и скольжение. На таймлайне колесо показывает горизонтальную прокрутку, в окне экспорта — вертикальную. Alt с колесом меняет размер кольца зума. В каталоге 75 форм. |
+| Windows | Link hover, text editing, resizing, scroll direction, long press and idle motion |
+| Browsers | Tab shortcuts, zoom, page loading and full-screen video, using Windows signals without an extension |
+| After Effects | 48 previews, including the eyedropper with a live color sample |
+| Premiere Pro | 75 previews, including razor, trim, slip, slide and timeline zoom |
 
-## Настройка под себя
+Adobe tool detection varies by version. You can [map an unrecognized pointer](docs/guide.md#if-the-wrong-tool-appears) in the app. In the Start menu and taskbar menus, hypr Cursor uses a static dot and leaves your saved Windows pointer scheme intact.
 
-- **Форма и цвет.** Настройте размер точки, длину капли, ореол и однотонный контур. При желании контур подстраивается под яркость фона.
-- **Движение.** [Сравните три профиля в движении](docs/hypr-motion-profiles.mp4). В режиме «Мягкий» капля медленнее возвращается в точку, в «Упругом» заметнее отскакивает при остановке, а в «Собранном» быстрее реагирует на смену направления.
-- **Предпросмотр.** Выберите два состояния и зациклите переход. Его можно замедлить в два или четыре раза, сравнить правку с предыдущим вариантом и отменить через Ctrl + Z.
-- **Пресеты.** Кнопка со слоями рядом с переключателем темы открывает сохранённые стили. Поделитесь JSON-файлом с другом, сохранив у каждого свои хоткеи, автозапуск и исключения.
+## Privacy and capture
 
-## Что важно знать
+The typing animation counts keystrokes. It can also react to repeated letter shortcuts. The app does not save typed text or read clipboard contents.
 
-- В «Пуске» и меню панели задач используется статичная точка. Сохранённая схема указателей Windows остаётся прежней.
-- Распознавание инструментов зависит от версии Adobe. Неизвестный курсор можно [привязать вручную](docs/guide.md#after-effects-и-premiere-pro).
-- Программа считает нажатия для анимации набора. Текст и содержимое буфера обмена не сохраняются. Серия буквенных горячих клавиш тоже может запустить анимацию.
-- В разделе «Система» можно исключить приложения, настроить паузу в полноэкранных играх и экономию заряда.
-- Если включить «Скрывать на скриншотах и видео», курсор и волны кликов останутся на экране. Совместимые программы захвата исключат их из записи.
+In **System**, exclude apps, pause in full-screen games or enable battery saving. You can also hide the pointer and click ripples from compatible capture tools while keeping them visible on your display.
 
-## Сборка и тест
+## Build and test
 
-Приложение написано на C# и использует Win32. Окно настроек собрано на HTML, CSS и JavaScript. Для сборки нужны Windows x64, .NET Framework 4.8 и Node.js. Выполните команды из корня репозитория в PowerShell. Первая сборка загружает Microsoft.Web.WebView2 из NuGet и проверяет SHA-256. Лицензия и уведомления WebView2 встроены в EXE, рядом с распакованным загрузчиком сохраняются их копии.
+The Windows app uses C# and Win32. The settings window uses HTML, CSS and JavaScript. On Windows x64 with .NET Framework 4.8 and Node.js, run these commands from the repository root in PowerShell.
 
 ```powershell
 .\build.ps1
@@ -53,4 +59,6 @@ Get-Content .\build\qa\result.txt
 $test.ExitCode
 ```
 
-Самопроверка работает со скрытыми окнами, отдельным профилем и временным ключом реестра. Для проверки требуется интерактивный сеанс Windows. Видимость рабочего указателя и реальный автозапуск самопроверка не меняет.
+The first build downloads Microsoft.Web.WebView2 from NuGet and verifies its SHA-256 checksum. The executable embeds the WebView2 license and notices, and extracts copies alongside the loader.
+
+The self-test needs an interactive Windows session. It uses hidden windows, a separate profile and a temporary registry key. It leaves the desktop pointer and your startup entry unchanged.

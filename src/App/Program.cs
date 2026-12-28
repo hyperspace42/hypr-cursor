@@ -8,9 +8,9 @@ using System.Runtime.CompilerServices;
 using System.Security.Principal;
 
 [assembly: AssemblyTitle("hypr Cursor")]
-[assembly: AssemblyDescription("Анимированный курсор для Windows")]
+[assembly: AssemblyDescription("Animated cursor for Windows")]
 [assembly: AssemblyProduct("hypr Cursor")]
-[assembly: AssemblyVersion("2.2.10.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
 
 namespace Hypr
 {

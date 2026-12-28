@@ -1,97 +1,164 @@
-# Руководство по hypr Cursor
+# hypr Cursor 2.3 user guide
 
-[Вернуться к описанию проекта](../README.md)
+[Project on GitHub](https://github.com/hyperspace42/hypr-cursor) · [Download for Windows](https://github.com/hyperspace42/hypr-cursor/releases/latest)
 
-## Первый запуск
+hypr Cursor turns the Windows pointer into a dot that changes shape as you work. Its center marks the click position, even when the animation stretches away from it.
 
-Приложение для Windows 10/11 x64 с .NET Framework 4.8. Распакуйте архив в постоянную папку, например в «Документах», и запустите `hypr Cursor.exe`. При обновлении сначала выберите «Выйти» в трее старой версии. Щелчок по значку открывает настройки, правый клик даёт доступ к паузе, автозапуску и выходу. Закрытие окна оставляет приложение в трее.
+## Get started
 
-Для полного интерфейса с превью нужен [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Если он недоступен или перестал отвечать при запуске, откроется встроенная панель с переключателями курсора, морфинга, хоткея, автозапуска и диаметром точки. После установки или обновления WebView2 заново откройте настройки. Adobe и Node.js для работы приложения не нужны.
+1. On Windows 10 or 11 x64 with .NET Framework 4.8, extract the archive ending in `Windows-x64.zip` to a permanent folder. If you’re upgrading, first right-click the old version’s tray icon and choose **Quit**.
+2. Run `hypr Cursor.exe`. Click the tray icon to open settings or right-click it to pause the cursor, change startup behavior, or quit. Closing the settings window leaves the cursor running.
+3. Use **Ctrl+Alt+Shift+F** or the switch in the top bar to toggle between hypr Cursor and the Windows pointer.
 
-По умолчанию Ctrl+Alt+Shift+F переключает живой курсор в любой программе. Нажмите на сочетание над строкой «Запускать с Windows» и введите новое. Esc отменяет запись, Backspace возвращает исходное сочетание. Соседний переключатель отключает хоткей. В автономном HTML сочетание работает только внутри страницы.
+Choose **English** or **Русский** next to the theme button in the top bar. New installations start in English. If your existing settings have no language preference, the interface stays in Russian after the upgrade.
 
-## Внешний вид и движение
+To change the shortcut, open **System**, click the current combination, then press the new keys. Use Ctrl, Alt, or Shift with a letter or digit, or a function key from F1 to F24 except F12. While recording, **Esc** cancels and **Backspace** restores the default. The adjacent switch disables the shortcut. In the standalone HTML preview, the shortcut only works while the page has focus.
 
-В [видеосравнении](hypr-motion-profiles.mp4) все три курсора проходят одну траекторию сначала с обычной скоростью, затем вчетверо медленнее. Справа показано расстояние от центра точки до конца капли в пикселях. Удобнее всего сравнивать профили на остановках и резких поворотах.
+The full settings window uses [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). If it’s missing or unresponsive, a basic panel lets you adjust the dot size and toggle the cursor, morphing, the shortcut, and startup. Install or update WebView2, then reopen settings. You can run hypr Cursor without installing Adobe software or Node.js.
 
-Во вкладке «Движение» выберите мягкое, упругое или собранное движение и настройте деформацию точки и остальных форм отдельно. Во время перетаскивания точка остаётся круглой. При засыпании точка превращается в плавно покачивающуюся дугу. Если включён «Адаптивный покой», в глубоком сне дуга сворачивается в дышащую точку.
+## Preview and test changes
 
-Под большим превью можно замедлить воспроизведение, зациклить переход между двумя состояниями, сравнить оформление с предыдущим и отменить правку через Ctrl+Z. Кнопка со слоями рядом с темой открывает пресеты и системные настройки. Пресеты можно сохранять и передавать в JSON. В них не входят автозапуск, горячие клавиши, привязки инструментов и исключения.
+The **Windows**, **After Effects**, and **Premiere Pro** tabs control the preview. On the desktop, hypr Cursor detects the active program automatically.
 
-В «Системе» можно оставить исходный курсор над окнами указанных EXE. Автопауза для распознанных полноэкранных игр включена по умолчанию. На батарее экономия ограничивает частоту до 90 обновлений в секунду и до 30 в покое.
+- In **Windows → States**, select a card to preview a shape. Try **Hand** and hold the left mouse button over the large preview to see the grip.
+- Click **Transitions** to play a sequence. To loop a particular transition, open **Two states**, choose the start and end shapes, then click **Play**.
+- Slow the preview to **½×** or **¼×** to inspect a transition. Switch the default dark background to white or a checkerboard to check the outline.
+- After an edit, click **Compare** to see the previous settings. Press **Ctrl+Z** to undo the change.
+- Open **Test** to type or select text, drag the artwork, resize it by the handles, and scroll in both directions. With the artwork focused, the arrow keys move it and **+** and **−** resize it.
 
-Включите «Скрывать на скриншотах и видео» в разделе «Система». Вы по-прежнему увидите курсор и волны кликов на экране. Совместимые приложения исключат их из скриншотов и записи. Для этого нужна Windows 10 версии 2004 или новее. Если программа записи отдельно добавляет системный указатель, отключите его в самой программе.
+## Shape, color, and motion
 
-Во вкладке «Цвет» настройка «Контур» задаёт один цвет обводки для всех состояний и переходов. В режиме «Авто» тёмные заливки получают белый контур, светлые — чёрный. Для сочетания очень светлого и очень тёмного цветов используется серый контур. При переходе между ними цвет проходит через заливку волной, чтобы точка оставалась видна и на сером фоне. Контур остаётся однотонным. Чтобы закрепить цвет, выберите чёрный, белый или свой оттенок. Толщина 0 отключает обводку.
+**Shape** controls dot diameter, trail length, dot spacing, and size on links. The dot takes on the accent color over links. Set **Size on links** to **100%** to keep its diameter unchanged. Turn on **Halo** to adjust its diameter and opacity.
 
-«Контраст по фону» плавно меняет однотонную обводку в зависимости от яркости вокруг точки. В превью цвет зависит от фона выбранной темы. Ручной выбор цвета контура отключает эту настройку.
+**Color** lets you choose the cursor color, accent, and outline. **Halo color** becomes available when the halo is on.
 
-Во вкладке «Эффекты» наведите указатель на строку или перейдите к ней клавишей Tab, чтобы увидеть анимацию. Отдельно включаются реакции на отпускание после перетаскивания, отмену и повтор (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z) и движение ползунков Windows TrackBar. Знак «Недоступное действие» появляется автоматически при системном запрете. Нажмите на эту строку, чтобы повторить анимацию.
+Under **Outline**, **Auto** uses white for dark fills, black for light fills, and gray for a mix of very light and very dark colors. During a transition, the outline stays a single color as the fill changes. Choose black, white, or a custom shade to lock the color. Set **Outline width** to zero to remove it.
 
-Для двух эффектов After Effects включите замену курсоров этой программы. При создании или добавлении вершины пером круглая отметка остаётся в центре нажатия, пока вы тянете касательную, и плавно исчезает. Эффекты зависят от распознанного инструмента. Пипетка показывает экранный RGB одного пикселя, который может отличаться от цвета в HDR, линейном пространстве или усреднённой пробе AE. Значение хранится только в памяти. На время замера Windows исключает слой курсора из захвата экрана, поэтому в записи экрана пипетка может быть не видна. Если исключение недоступно, в том числе в Windows 10 до версии 2004, остаётся обычный цвет инструмента.
+**Adaptive contrast** adjusts the outline to the brightness around the dot. In the preview, it uses the selected backdrop. Picking a manual outline color turns this option off.
 
-## Частота обновления и окна Windows
+**Motion** controls morphing, transition time, bounce, trail inertia, and scroll length. Choose **Soft**, **Elastic**, or **Precise**, then adjust **Stretch** separately for the dot and other shapes. The dot stays round while dragging.
 
-В режиме «Живой» частота рассчитывается по монитору под указателем. При движении от 60 до 250 Гц приложение запрашивает по два обновления за кадр, выше 250 Гц — по одному. На медленных дисплеях выбирается целое число обновлений за кадр с частотой от 120 в секунду. Когда мышь неподвижна и переходы закончились, частота проверок снижается. На мониторе 240 Гц это 60 проверок в секунду, на 170 Гц — 85. Движение мыши, клик и прокрутка прерывают ожидание. Во сне сохраняется плавное дыхание точки. При дублировании экрана программа ориентируется на наибольшую доступную частоту пары. Реальный темп зависит от нагрузки и таймера Windows. Приложение не меняет режим монитора.
+[Compare all three profiles](https://github.com/hyperspace42/hypr-cursor/blob/main/docs/hypr-motion-profiles.mp4) along the same path at normal and quarter speed. Watch the stops and sharp turns. The numbers on the right show trail length in pixels, measured from the dot’s center.
 
-После подключения дисплея, смены масштаба или выхода из сна параметры экрана обновляются автоматически. Собственные курсоры программ сохраняются, кроме автопрокрутки браузера и включённых профилей Adobe. В «Пуске», поиске и всплывающих меню панели задач Windows показывает статичную точку с вашим цветом, контуром и ореолом. На время наведения приложение подменяет в памяти сеанса только текущий стандартный указатель (стрелку, ссылку или текст). При выходе из меню или паузе возвращается оригинал. При аварийном выходе его восстанавливает отдельный процесс. Сохранённая схема Windows не меняется. Если создать резервную копию не удалось, остаётся указатель Windows. На защищённом рабочем столе и в эксклюзивном полноэкранном режиме отображение слоя не гарантируется.
+## Typing and sleep
 
-## Реакции и набор текста
+Select **Windows → Typing** and press **1–3** to choose an animation. Set its timing in **Typing & sleep**.
 
-«Копировать», «Вставить» и «Вырезать» находятся рядом в разделе Windows → «Реакции». В поле ввода вертикальная полоска с градиентом при Ctrl+C разделяется на две точки по горизонтали, при Ctrl+X — по диагонали. При Ctrl+V акцентная точка поднимается над основной и возвращается в неё. Переключатель на карточке «Вырезать» отключает реакцию на Ctrl+X. Содержимое буфера обмена не запрашивается. По умолчанию курсор реагирует на третий символ и возвращается к прежней форме после паузы в 900 мс. Во вкладке «Движение» можно настроить порог от 1 до 10 символов и паузу от 200 до 3000 мс с шагом 50 мс. Текст не записывается. При неподвижной точке реакция работает и в программах без системной каретки, поэтому может сработать и на серии буквенных горячих клавиш без модификаторов. Во время набора можно двигать мышь и наводить её на другие стандартные элементы. Движение сохраняет счётчик символов и анимацию до окончания паузы.
+| Setting | What it controls | Default |
+| --- | --- | --- |
+| Typing threshold | Number of characters needed to start the timer, from 1 to 10 | 3 |
+| Start delay | Delay after reaching the threshold, from 0 to 2,000 ms. More characters don’t restart this timer. | 0 ms |
+| After the last key | Pause after the last key, from 200 to 3,000 ms in 50 ms steps | 900 ms |
 
-Над ссылками точка плавно принимает акцентный цвет. При размере ссылок 100 % диаметр остаётся прежним. Для перетаскивания в браузерах и приложениях на основе Chromium есть отдельная «Рука». Выберите её во вкладке Windows и зажмите левую кнопку мыши над превью, чтобы увидеть захват.
+If the pause ends before the entry delay, the indicator never appears. To change the speed of the transition itself, use **Motion → Transition time**.
 
-После прокрутки движение поперёк оси колеса на 6 логических пикселей или вдоль неё на 12 плавно возвращает текущую форму курсора. Без движения капля остаётся на 350 мс. Набор, стирание и отправка текста прерывают анимацию колеса. При неподвижной мыши остаточные импульсы прокрутки игнорируются ещё 180 мс.
+Moving the mouse across standard controls preserves the count and animation. If you resume typing within 650 ms of the indicator starting to disappear, it returns immediately. Clicking, changing windows, or pressing Tab or Esc resets the count. Shortcuts with Ctrl, Alt, or the Windows key don’t count, even if you release the modifier first.
 
-Клик СКМ даёт короткую вспышку двух дуг. В центре автопрокрутки видно четыре неподвижные дуги. При движении от центра их сменяет направленная капля. В «Проверке» нажмите и отпустите СКМ над полосой прокрутки, сдвиньте мышь и верните её обратно. Для выхода нажмите Esc или СКМ ещё раз. Если сразу потянуть с зажатой СКМ, прокрутка закончится при отпускании. В других программах управление остаётся за самой программой.
+hypr Cursor counts keystrokes without recording text. With the pointer still, unmodified letter shortcuts can trigger the indicator in apps that don’t expose a system caret. In After Effects and Premiere Pro, typing requires a text pointer or a system caret so single-key tool shortcuts don’t trigger it.
 
-Во вкладке Windows → «Реакции» нажмите на карточку, чтобы посмотреть анимацию. Удержание точки или ссылки на месте в течение 420 мс запускает дугу. При отпускании кольцо расширяется и затухает за 440 мс. Прокрутка с ускорением включена по умолчанию и отдельного переключателя у неё нет. При частых шагах колеса капля плавно удлиняется. При смене направления акцент перетекает к другому концу.
+### Sleep
 
-«Ожидание» и «Работа в фоне» реагируют на системные курсоры Windows. Во время ожидания две капли вращаются непрерывно. При фоновой загрузке одна остаётся на месте. Повторный клик по карточке останавливает показ.
+Preview an accelerated cycle in **Windows → Reactions → Sleep**. In **Typing & sleep**, turn **Sleep** on or off, set **Sleep after** to 1–60 seconds, and toggle **Adaptive idle** and **Wake response** independently.
 
-При перетаскивании точка с плюсом означает, что Windows предлагает скопировать объект. Она появляется и при переносе файлов из OneCommander в браузер. Для перемещения и создания ярлыка сохраняются системные указатели. Если Проводник или OneCommander скрывает указатель, на его месте остаётся обычная точка.
+With the defaults, the halo dims slightly after 1.6 seconds. The dot keeps its shape and size until it becomes a gently swaying arc at 5 seconds. The halo disappears by 12 seconds. By 20 seconds, only a small, breathing dot remains. The first movement wakes the cursor.
 
-В «Движении» ползунок «Вход» задаёт задержку от 0 до 2000 мс после достижения порога символов. Новые символы не перезапускают этот отсчёт. «Возврат» задаёт паузу после последней клавиши. Если пауза закончилась до появления анимации, курсор останется в исходном состоянии. Скорость обоих переходов регулирует общая «Длительность».
+## Windows interactions
 
-Если индикатор уже появился, в течение 650 мс после начала возврата к обычному курсору следующий символ сразу возобновляет набор. Клик, переключение окна, Tab и Escape сбрасывают счётчик. Клавиши в сочетаниях с Ctrl, Alt и Win не засчитываются, даже если отпустить модификатор первым. В After Effects и Premiere Pro для начала набора нужен текстовый курсор или системная каретка, чтобы одиночные клавиши инструментов не запускали индикатор.
+Open **Windows → Reactions** and click a card to preview it. Cards with switches let you turn that reaction on or off.
 
-Нажмите на карточку «Сон» в «Реакциях», чтобы увидеть ускоренный цикл покоя, сна и пробуждения. Тумблер на карточке включает весь цикл. В «Движении» можно задать время до сна от 1 до 60 секунд и отдельно отключить адаптивный покой или отклик на первое движение. До сна точка сохраняет форму и размер. По умолчанию через 1,6 секунды ореол слегка тускнеет, через 5 секунд точка засыпает, к 12 секундам исчезает ореол, а к 20 остаётся маленькая дышащая точка.
+- **Copy, cut, and paste.** In a text field, **Ctrl+C** splits the caret into two dots horizontally. **Ctrl+X** splits them diagonally. With **Ctrl+V**, the accent bead slides down the caret and flows back into the gradient. Pasting immediately after copying keeps both dots in motion. The **Cut** switch controls the Ctrl+X reaction. hypr Cursor never reads clipboard contents.
+- **Long press.** Hold the left button still over a dot or link for 420 ms to draw an arc. On release, the ring expands and fades over 440 ms.
+- **Busy** and **Background** follow the Windows busy indicators. Both drops rotate when Windows is busy. One stays still during background work. Click the card again to stop the preview.
+- **Dragging.** A plus beside the dot means Windows is offering to copy the item, including when dragging from OneCommander to a browser. Move and create-shortcut actions keep their system pointers. If File Explorer or OneCommander hides the pointer during a drag, a plain dot remains visible.
 
-## Хранение настроек и автозапуск
+Open **Effects → General & Ae** to customize the left-click ripple, bounce after dragging, undo and redo (**Ctrl+Z**, **Ctrl+Y**, **Ctrl+Shift+Z**), and reactions to native Windows sliders. Hover over a row or focus it with **Tab** to preview it. **Unavailable action** always appears when Windows signals that an action is blocked. Click the row to replay it.
 
-Пресеты хранятся в `%LOCALAPPDATA%\hypr Cursor\presets.json`. Настройки хранятся в `%LOCALAPPDATA%\hypr Cursor\settings.json`. «Запускать с Windows» регистрирует путь к текущему EXE с аргументом `--startup` в HKCU Run. Перед удалением или перемещением файла отключите автозапуск и выберите «Выйти». Второй процесс с аргументом `--guard` служит для восстановления видимости при сбое.
+### Scrolling and middle-click
 
-## Браузеры
+Quick wheel steps lengthen the drop automatically. Reverse direction and the accent flows to the opposite end. The drop stays for 350 ms if the mouse is still. Move 6 logical pixels across the scroll axis or 12 along it to start returning to the shape under the pointer. Typing, deleting, or submitting text interrupts the scroll animation. With the mouse still, the app ignores residual wheel input for another 180 ms.
 
-В режиме «Живой» откройте «Эффекты → Браузеры». У каждой реакции есть переключатель и превью при наведении. Расширение не требуется.
+A middle-click briefly flashes two arcs. Autoscroll shows four stationary arcs at the origin and a directional drop as you move away. To try it in **Test**, middle-click either scrolling area, move away, then return to the starting point. Press **Esc** or middle-click again to exit. If you hold the middle button and immediately drag, releasing it ends autoscroll. Other apps control their own autoscroll behavior.
 
-- В активном браузере Ctrl+T и Ctrl+Shift+T отделяют от точки каплю, которая раскрывается в плюс. Ctrl+W сводит две точки к центру.
-- Ctrl+Tab и Ctrl+Shift+Tab показывают направление переключения вкладок.
-- Ctrl с колесом, плюсом, минусом или нулём показывает изменение масштаба или возврат к исходному.
-- При переходе по ссылке, F5, Ctrl+R или сигнале загрузки вокруг точки проходит волна. Если браузер не сообщает длительность, она короткая. Процент загрузки не измеряется.
-- В полноэкранном окне точка и ореол сжимаются к центру, когда браузер скрывает неподвижный указатель. Активность видеоплеера отдельно не проверяется.
+## Browsers
 
-Для переходов по ссылкам приложение запрашивает у Windows только роли элементов. Адреса и содержимое страниц не читаются. Автопрокрутка имеет приоритет.
+In **Effects → Browsers**, preview or toggle each reaction. These reactions work when a supported browser is active. No extension is required.
 
-## After Effects и Premiere Pro
+| Action | What you’ll see |
+| --- | --- |
+| Open or restore a tab with Ctrl+T or Ctrl+Shift+T | A drop separates from the dot and unfolds into a plus. |
+| Close a tab with Ctrl+W | Two dots meet in the center. |
+| Switch tabs with Ctrl+Tab or Ctrl+Shift+Tab | The animation follows the direction of the switch. |
+| Hold Ctrl and use the wheel, +, −, or 0 | The cursor shows zooming in, zooming out, or resetting the zoom. |
+| Follow a link, press F5 or Ctrl+R, or trigger a browser loading signal | A wave travels around the dot. It’s brief if the browser provides no timing information. The animation doesn’t measure progress. |
+| Leave the pointer still in full screen | When the browser hides the pointer, the dot and halo shrink into the center. This can happen outside video playback, too. |
 
-При смене инструмента курсор сохраняет точку нажатия. Родственные инструменты используют общие штрихи. Например, при переходе от лезвия к недоступному лезвию добавляется только знак запрета. При быстрой смене нескольких инструментов следующий переход начинается с текущей формы. Наведите мышь на карточку, чтобы посмотреть появление и нажатие.
+For link detection, hypr Cursor queries Windows for the role of the element under the pointer. It doesn’t read URLs or page contents. Autoscroll takes priority over browser reactions.
 
-Если Windows или редактор изменил масштаб значка, программа учитывает его исходные цвета и положение мелких деталей. Для похожих инструментов дополнительная проверка сравнивает изображение целиком, включая поля. Это помогает отличить увеличение от уменьшения, а обычную подрезку от подрезки со сдвигом.
+## After Effects and Premiere Pro
 
-В горизонтальном и вертикальном текстовых инструментах индикатор набора появляется с теми же задержками, что и в Windows. При прокрутке сразу после набора, смене направления колеса и движении мыши сразу после зума переход продолжается из видимой формы.
+Turn on hypr Cursor and **Motion → Morphing**. Select the editor in the top bar and enable **Replace cursors in After Effects** or **Replace cursors in Premiere Pro**.
 
-Выберите программу в верхней строке. Семь частых инструментов доступны по клавишам 1–7. Кнопка «Все курсоры» открывает группы и поиск по русскому или исходному имени. В каталоге 48 форм After Effects и 75 форм Premiere Pro. В обычных полях ввода обе программы используют ту же вертикальную линию с градиентом, что и в Windows. Для вертикального текста предусмотрен отдельный повёрнутый курсор. Выбор, прямой выбор и обычное перемещение сохраняют точку. При переносе клипа в Premiere Pro точка остаётся на месте указателя. Если программа показывает добавление, справа снизу появляется плюс. Варианты поворота за разные углы объединены. Подрезка начала и конца клипа, копирование и недоступные действия сохранили свои обозначения.
+Press **1–7** to preview common tools. **All cursors** opens the catalog of 48 After Effects shapes or 75 Premiere Pro shapes. Browse by group or search by tool name or file. Hover over a card to preview the tool and its click animation. For **Zoom**, use the wheel over the preview or choose **+** or **−**.
 
-В карточке «Зум» попробуйте колесо над превью или кнопки «+» и «−». Выбранная вкладка меняет только предпросмотр. Для работы в редакторах включите «Живой», «Морфинг» и замену в нужной программе.
+The click position stays fixed when you switch tools. Related tools share strokes, so switching from Razor to an unavailable Razor adds only the prohibition mark. If you switch again mid-transition, the next animation starts from the current shape.
 
-В Premiere Pro обычное колесо растягивает точку по горизонтали на таймлайне, по вертикали — в окне экспорта и на других панелях. Ctrl с колесом показывает вертикальную прокрутку, Alt с колесом — увеличение или уменьшение. Если Premiere скрывает название панели, hypr Cursor ищет узкую панель инструментов, пристыкованную слева от таймлайна. При другой раскладке наведите указатель на край клипа или выберите лезвие. hypr Cursor запомнит отдельную панель таймлайна. Если определить её не удалось, прокрутка останется вертикальной.
+- Selection, direct selection, and ordinary movement use a plain dot. Rotation handles share a design across corners. Trim start, trim end, copy, and unavailable actions have distinct indicators.
+- Ordinary input fields use the same gradient caret as Windows. Horizontal and vertical type tools have matching shapes rotated by 90 degrees. Their text-frame variants have four corner dots. Typing uses the same delays as in Windows.
+- Scrolling after typing, reversing the wheel, or moving immediately after zooming starts the next transition from the visible shape.
 
-Для обоих направлений текста есть отдельные значки создания текстовой рамки с четырьмя точками по углам. В After Effects перо сохраняет форму при вытягивании направляющей в той же панели. При зуме из центра точки вырастает кольцо. Через 320 мс после последнего шага колеса оно плавно сжимается обратно к центру. На разделителях панелей AE дополнительно распознаётся направление изменения размера по форме курсора.
+### Premiere Pro
 
-В After Effects указатель сохраняет форму инструмента, когда редактор временно возвращает стрелку Windows в той же точке панели. При перемещении за пределы этой области старый инструмент удерживается до 120 мс. Смена панели, другой распознанный курсор или возврат к выделению через V снимают удержание. В течение 400 мс после Ctrl+Z переходы курсоров After Effects идут на 20 % быстрее.
+The wheel shows horizontal scrolling on a recognized timeline and vertical scrolling in Export and other panels. **Ctrl+wheel** shows vertical scrolling. **Alt+wheel** shows zoom. Premiere Pro controls what the wheel actually does.
 
-В After Effects распознаются обе лупы. Для зума обычным колесом программа ищет отдельную панель композиции. Если она без названия, наведите на неё инструмент «Лупа». До смены окна hypr Cursor запомнит отдельную панель. Если несколько панелей используют одно общее окно, колесо может сохранить обычную анимацию прокрутки.
+If Premiere Pro hides the panel name, hypr Cursor looks for the narrow toolbar docked to the left of the timeline. In a different layout, hover over a clip edge or move the Razor tool over the timeline. The app can remember a timeline that has its own panel window. If detection fails, the animation defaults to vertical scrolling.
 
-Распознавание сверяет курсор с локальными изображениями из папок Adobe в Program Files, учитывая разные способы отрисовки прозрачности и масштаб. Если видимый курсор в редакторе не удалось распознать, появляется обычная точка. Скрытые и прозрачные указатели остаются скрытыми. Если нужен другой вариант, выберите его, нажмите «Привязать», наведите курсор в редакторе и нажмите F8 в течение 30 секунд. Для зума сначала выберите направление. Привязка хранит только отпечаток изображения для выбранной программы. Кнопка «Отвязать» возвращает автоматическое распознавание. При смене масштаба экрана может понадобиться повторная привязка.
+Dragging a clip keeps the dot under the pointer. When Premiere Pro signals that you’re adding a clip, a plus appears at the lower right.
+
+### After Effects
+
+In **Effects → General & Ae**, enable the reactions for the tools you use. Both depend on recognizing the active tool.
+
+- **Pen** stays visible while you drag a tangent in the same panel. When you add an anchor point, a round marker appears at the click position and fades away.
+- **Eyedropper** samples the on-screen RGB value of a single pixel and keeps it only in memory. HDR, linear color, and averaged sampling can produce different values in After Effects. Windows excludes the cursor layer from screen capture during sampling, so the eyedropper may be missing from recordings. If exclusion is unavailable, including on Windows 10 before version 2004, the tool retains its normal color.
+
+Both zoom directions are recognized. A ring grows from the dot and starts shrinking back 320 ms after the last wheel step. To help detect wheel zoom in an unnamed Composition panel, move the Zoom tool over it. hypr Cursor remembers a separate panel until you switch windows. If several panels share a window, the wheel may still show scrolling.
+
+On panel dividers, the cursor shape helps identify the resize direction. If After Effects briefly returns to the Windows arrow at the same spot, the tool stays visible. As you move away, the app holds the last tool for up to 120 ms. Switching panels, recognizing another tool, or pressing **V** to select ends that hold. For 400 ms after **Ctrl+Z**, After Effects transitions run 20% faster.
+
+### If the wrong tool appears
+
+hypr Cursor matches visible pointers against images from your local Adobe installation in Program Files. It accounts for differences in scale, color, and transparency. For similar tools, it also compares the full image and margins to distinguish zoom directions or regular and ripple trims. Unrecognized visible pointers fall back to a dot. Hidden or transparent pointers stay hidden.
+
+To override a match, select the desired shape in the catalog, choose the zoom direction if applicable, and click **Bind**. Move over the corresponding tool in the editor and press **F8** within 30 seconds. The app saves only an image fingerprint for that application. Click **Unbind** to restore automatic detection. You may need to repeat the binding after changing display scaling.
+
+## System settings
+
+Open **System** to adjust how the cursor behaves across apps.
+
+- **Exclusions** keep each listed app’s own cursor. Click **Choose EXE** or type an executable name and click **Add**.
+- **Pause in games** is on by default for recognized full-screen games and games that restrict mouse movement.
+- **Battery saver** caps updates on battery power at 90 per second during motion and 30 while idle.
+- **Hide in screenshots and video** keeps the cursor and click ripples visible on your screen while excluding them from compatible captures. This requires Windows 10 version 2004 or later. If your recorder adds the system pointer separately, turn that option off in the recorder.
+
+### Displays and Windows menus
+
+hypr Cursor follows the monitor under the pointer. While moving, it requests two updates per frame at 60–250 Hz and one per frame above 250 Hz. On slower displays, it requests a whole number of updates per frame to reach at least 120 per second. These are internal updates. The app leaves the monitor’s refresh rate unchanged.
+
+Once motion and transitions stop, checks drop to 60 per second on a 240 Hz display or 85 on a 170 Hz display. Moving, clicking, or scrolling wakes the app immediately. The sleep animation continues at rest. Actual timing depends on Windows timers and system load.
+
+Display information refreshes automatically after connecting a monitor, changing scaling, or waking the PC. For mirrored displays, the app uses the higher available refresh rate. Most app-specific pointers keep their original appearance, with exceptions for browser autoscroll and enabled Adobe profiles.
+
+In Start, Search, and taskbar menus, Windows displays a static dot with your color, outline, and halo. hypr Cursor temporarily replaces the active standard pointer (arrow, link, or text) in the current Windows session. Leaving the menu or pausing restores it. A separate recovery process restores the pointer after a crash. Your saved Windows cursor scheme stays intact. If the app can’t back up the pointer, Windows keeps the original. The overlay may be unavailable on the secure desktop or in exclusive full-screen mode.
+
+## Presets, startup, and removal
+
+Open **Presets** to save a style or import and export JSON files. A preset includes shape, colors, motion, and effects. Language, startup, shortcuts, tool bindings, and exclusions stay on your computer.
+
+| File | Location |
+| --- | --- |
+| Settings | `%LOCALAPPDATA%\hypr Cursor\settings.json` |
+| Presets | `%LOCALAPPDATA%\hypr Cursor\presets.json` |
+
+**System → Start with Windows** registers the executable in your Windows Run key with the `--startup` argument. A second process with `--guard` restores pointer visibility after a crash.
+
+Before moving or deleting the app, turn off startup and choose **Quit** from the tray menu. If you move the app, launch it from its new folder before enabling startup again.

@@ -22,24 +22,26 @@ namespace Hypr
         readonly JavaScriptSerializer json;
         readonly string file;
         internal readonly List<Item> items;
-        internal Presets(Preferences prefs)
+        readonly Settings ui;
+        internal Presets(Preferences prefs,Settings current=null)
         {
+            ui=current??new Settings();
             json=prefs.json;
             file=Path.Combine(prefs.folder,"presets.json");
             items=File.Exists(file)?json.Deserialize<List<Item>>(Read(file,524288)):new List<Item>();
-            if(items==null || items.Count>100)throw new InvalidDataException("Проверь файл пресетов");
+            if(items==null || items.Count>100)throw new InvalidDataException(ui.T("Check the presets file","Проверь файл пресетов"));
             foreach(var item in items)Validate(item);
         }
-        static string Read(string path,int limit)
+        string Read(string path,int limit)
         {
-            if(new FileInfo(path).Length>limit)throw new InvalidDataException("Файл пресета слишком большой");
+            if(new FileInfo(path).Length>limit)throw new InvalidDataException(ui.T("The preset file is too large","Файл пресета слишком большой"));
             return File.ReadAllText(path);
         }
         Item Create(string name,Settings value)
         {
             name=(name??"").Trim();
             if(name.Length==0 || name.Length>48 || name.IndexOfAny(Path.GetInvalidFileNameChars())>=0)
-                throw new FormatException("Введи название до 48 знаков без специальных символов");
+                throw new FormatException(ui.T("Enter a name of up to 48 characters without special symbols","Введи название до 48 знаков без специальных символов"));
             var style=new Dictionary<string,object>();
             foreach(var key in Fields)style[key]=typeof(Settings).GetField(key).GetValue(value);
             return new Item {name=name,style=style,format=Format};
@@ -55,14 +57,16 @@ namespace Hypr
                 item.style.Remove("textChoice");
             }
             if(item==null || item.format!=Format || item.style==null || item.style.Count!=Fields.Length)
-                throw new InvalidDataException("Нужен пресет hypr Cursor 2.2");
+                throw new InvalidDataException(ui.T("Choose a compatible hypr Cursor preset","Нужен совместимый пресет hypr Cursor"));
             foreach(var field in Fields)
             {
                 object v;
                 if(!item.style.TryGetValue(field,out v) || !(v is bool || v is string || v is int || v is decimal || v is double))
-                    throw new InvalidDataException("Повреждён пресет");
+                    throw new InvalidDataException(ui.T("The preset is damaged","Повреждён пресет"));
             }
-            var clean=Create(item.name,json.ConvertToType<Settings>(item.style).Validate());
+            var value=json.ConvertToType<Settings>(item.style);
+            value.language=ui.language;
+            var clean=Create(item.name,value.Validate());
             item.style=clean.style;
             item.name=clean.name;
         }
@@ -75,7 +79,7 @@ namespace Hypr
         }
         void Add(Item item)
         {
-            if(items.Count>=100)throw new InvalidOperationException("Сохранено 100 пресетов. Удали ненужный перед добавлением.");
+            if(items.Count>=100)throw new InvalidOperationException(ui.T("You have 100 presets. Delete one before adding another.","Сохранено 100 пресетов. Удали ненужный перед добавлением."));
             var title=item.name;
             int n=2;
             while(items.Exists(p=>string.Equals(p.name,item.name,StringComparison.OrdinalIgnoreCase)))
@@ -90,7 +94,7 @@ namespace Hypr
         internal string Export(string name)
         {
             var item=items.Find(p=>p.name==name);
-            if(item==null)throw new InvalidDataException("Пресет не найден");
+            if(item==null)throw new InvalidDataException(ui.T("Preset not found","Пресет не найден"));
             return json.Serialize(item);
         }
     }

@@ -17,7 +17,7 @@ namespace Hypr
     internal sealed class Pose
     {
         public double diameter, bar, ink, angle, axis, cross, grip, scrollX, scrollY, reverse;
-        public double flow, typing, tail, gap, blend, reaction, heading, pickup;
+        public double flow, typing, tail, gap, blend, reaction, heading, pickup, caretPaste;
         public double background,wheelTurn,wheelSide;
         public Pose Clone() { return (Pose)MemberwiseClone(); }
     }
@@ -399,7 +399,12 @@ namespace Hypr
             // Choose the split axis before the beads appear. Only an interrupted gesture has a visible axis to retarget.
             bool clip = Clipboard(b.nextEffect);
             if (soft || p.reaction<=0) b.clipboard=false;
-            if (!soft && clip && from=="text" && p.typing==0 && p.scrollX==0 && p.scrollY==0) b.clipboard=true;
+            if (!b.clipboard && p.caretPaste>0) p.caretPaste=p.pickup=u.pickup=0;
+            if (!soft && clip && from=="text" && p.typing==0 && p.scrollX==0 && p.scrollY==0)
+            {
+                b.clipboard=true;
+                if (b.nextEffect=="paste") p.caretPaste=1;
+            }
             bool lettering=b.clipboard && (clip || to=="text" || to=="wheel");
             if (b.clipboard && !clip && to!="pair") g.angle=p.angle;
             if (lettering && clip)
@@ -453,15 +458,23 @@ namespace Hypr
             if(from!="wheel" || g.tail==0)wheelCatch=false;
             Spring settle = !soft && from == "wheel" && g.tail != 0 ?
                 new Spring(dt, wheelCatch?29:Clamp(rate * 1.35, 13, 21) + 8*gain, wheelCatch?.85:.84) : wheel;
+            // A direct paste travels along the caret. A preceding copy keeps its two-bead handoff.
+            bool direct=p.caretPaste==1 && b.effect=="paste" && (clip || to=="text");
+            if (direct)
+            {
+                double scale=Math.Sqrt(s.size/6);
+                g.bar=6.8*scale; g.diameter=5*scale;
+            }
+            else if (p.caretPaste>0) p.caretPaste=Math.Max(0,p.caretPaste-dt/.14);
             bool active = pen.Step(ref p.diameter, ref u.diameter, g.diameter);
             active |= wheel.Step(ref p.background, ref u.background, g.background);
             active |= pen.Step(ref p.bar, ref u.bar, g.bar);
-            // Let the stem gather before the accent lifts, then land before the caret reopens.
             if (b.clipboard || p.pickup!=0)
             {
                 double age=now-b.started;
                 bool lift=clip && b.effect=="paste" && age>=55 && age<285;
-                active |= pen.Step(ref p.pickup,ref u.pickup,lift?1:0);
+                if (direct) active |= new Spring(dt,17,.75).Step(ref p.pickup,ref u.pickup,age>=155?1:0);
+                else active |= pen.Step(ref p.pickup,ref u.pickup,lift?1:0);
             }
             active |= p.ink != g.ink;
             active |= pen.Step(ref p.angle, ref u.angle, g.angle, false);
@@ -496,6 +509,12 @@ namespace Hypr
                 if(!Zoom(b.effect) && b.effect!="aeHand")travel*=1.22;
                 p.reaction=Clamp(p.reaction+Clamp(g.reaction-p.reaction,-travel,travel));
                 u.reaction=0; active|=p.reaction!=g.reaction;
+            }
+            else if (direct && !clip)
+            {
+                // Let the renderer ease the return once, over the whole landing.
+                p.reaction=Math.Max(0,Clamp(p.reaction)-dt/Clamp(s.duration*.0007,.34,.44));
+                u.reaction=0; active|=p.reaction>0;
             }
             else active |= pen.Step(ref p.reaction, ref u.reaction, g.reaction);
             active |= pen.Step(ref p.heading, ref u.heading, g.heading);
@@ -720,14 +739,22 @@ namespace Hypr
             if (Math.Abs(model.b.value.angle-Math.PI/2)>.001 || model.b.fold!=0)
                 throw new InvalidOperationException("Copy spun back into caret");
             run("text",120,0);
-            run("paste",6,0);
-            if (model.b.value.pickup!=0) throw new InvalidOperationException("Paste rose before the stem gathered");
-            run("paste",26,0);
-            if (model.b.value.pickup<.8) throw new InvalidOperationException("Paste bead did not lift");
-            run("paste",14,0);
-            if (model.b.value.pickup>.75) throw new InvalidOperationException("Paste bead did not return");
-            run("text",60,0);
-            if (model.b.value.pickup!=0) throw new InvalidOperationException("Paste bead lingered");
+            double stem=model.b.value.bar;
+            run("paste",18,0);
+            if (model.b.value.caretPaste!=1 || model.b.value.pickup!=0 || model.b.value.bar<stem*.99)
+                throw new InvalidOperationException("Paste lost the caret during lift");
+            run("paste",12,0);
+            if (model.b.value.pickup<=.3 || model.b.value.pickup>=.9 || model.b.value.bar<stem*.99)
+                throw new InvalidOperationException("Paste skipped the stem");
+            run("paste",16,0);
+            if (model.b.value.pickup<.95) throw new InvalidOperationException("Paste missed the landing");
+            run("text",24,0);
+            if (model.b.value.reaction<.42 || model.b.value.reaction>.55 || model.b.value.bar<stem*.99)
+                throw new InvalidOperationException("Paste return skipped the middle of the caret");
+            run("text",36,0);
+            if (model.b.value.pickup!=0 || model.b.value.caretPaste!=0) throw new InvalidOperationException("Paste bead lingered");
+            run("copy",36,0); run("paste",24,0);
+            if (model.b.value.caretPaste!=0 || model.b.value.pickup<.5) throw new InvalidOperationException("Copy handoff lost");
             run("middle",18,0); run("pan",54,0);
             if (model.b.effect!="pan" || model.b.value.reaction<.99)
                 throw new InvalidOperationException("Autoscroll marker missing");

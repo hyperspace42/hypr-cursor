@@ -1,6 +1,12 @@
 // Preview controls only affect the large canvas, never the active desktop cursor.
 ;(()=>{
   const monitor=$('monitor');
+  const grounds=[...$('grounds').children];
+  grounds.forEach((button,index)=>button.onclick=()=>{
+    mark(grounds,index);
+    monitor.dataset.ground=button.dataset.ground;
+    if($('adaptiveOn').checked)setOutline(outline);
+  });
   monitor.insertAdjacentHTML('beforeend',`
     <div id="previewBar">
       <div id="rates" role="group" aria-label="Скорость предпросмотра">
@@ -30,6 +36,9 @@
       <button id="playPair">Запустить</button>
     </div>`);
 
+  $('editsDock').append($('edits'));
+  $('previewBar').insertBefore($('demo'),$('pair'));
+  $('previewBar').insertBefore($('toolPlay'),$('pair'));
   const rates=[...$('rates').children];
   rates.forEach((button,i)=>button.onclick=()=>{
     mark(rates,i);
@@ -42,7 +51,7 @@
   }
   function validate(){
     run.disabled=from.value===to.value;
-    run.textContent=run.disabled?'Выбери другое состояние':'Запустить';
+    run.textContent=run.disabled?tr('Выбери другое состояние'):tr('Запустить');
   }
   pair.onclick=()=>{
     if(!menu.hidden){hidePair();return}
@@ -53,7 +62,7 @@
     const initial=current===fallback?(app?app+'Hand':'typing'):fallback;
     const selected=pairs[app]||[current,initial];
     for(const [index,el] of [from,to].entries()){
-      el.replaceChildren(...options.map(([kind,name])=>new Option(name,kind)));
+      el.replaceChildren(...options.map(([kind,name])=>new Option(toolName(kind,name),kind)));
       if([...el.options].some(o=>o.value===selected[index]))el.value=selected[index];
     }
     validate();menu.hidden=false;pair.setAttribute('aria-expanded',true);from.focus();
@@ -70,25 +79,63 @@
     if(e.key==='Escape'&&!menu.hidden){hidePair();pair.focus();e.preventDefault()}
   });
 
-  const tabsToAnimate='.tabs button,.switch button,#families button,#effectGroups button,#library [aria-controls]';
-  document.addEventListener('click',e=>{
-    const button=e.target.closest(tabsToAnimate);
-    if(!button||reduce.matches)return;
-    const next=button.getAttribute('aria-controls');
-    const target=next?$(next):button.closest('#families')?families[family][0].parentNode:
-      $('bench').hidden?$('playground'):$('bench');
-    if(!target||target.hidden)return;
-    target.animate([{opacity:.55,transform:'translateY(4px)'},{opacity:1,transform:'none'}],
-      {duration:255,easing:'cubic-bezier(.18,.78,.28,1)'});
-  });
+  // Move one marker from its current onscreen position, even on a rapid reversal.
+  for(const group of document.querySelectorAll('.tabs,.switch,#families,#effectGroups')){
+    const selected=()=>group.querySelector('button[aria-pressed=true]');
+    const marker=document.createElement('i');
+    marker.className='tabMark';marker.setAttribute('aria-hidden','true');
+    selected().append(marker);
+    const observer=new MutationObserver(()=>{
+      const button=selected();
+      if(!button||button===marker.parentElement)return;
+      const from=marker.getBoundingClientRect();
+      marker.getAnimations().forEach(a=>a.cancel());
+      button.append(marker);
+      const to=marker.getBoundingClientRect();
+      if(reduce.matches||!from.width||!to.width)return;
+      const dx=from.x-to.x,dy=from.y-to.y;
+      const vertical=Math.abs(dy)>Math.abs(dx);
+      const direction=Math.sign(vertical?dy:dx);
+      const travel=Math.hypot(dx,dy);
+      marker.animate([
+        {transform:'translate('+dx+'px,'+dy+'px) scale('+from.width/to.width+','+from.height/to.height+')'},
+        {transform:'none'}
+      ],{duration:270+Math.min(travel*.21,105),easing:'cubic-bezier(.23,.82,.22,1.04)'});
+
+      function enter(el,delay=0){
+        if(!el||el.hidden)return;
+        for(const a of el.getAnimations())if(a.id==='tabEnter')a.cancel();
+        const offset=-direction*9;
+        el.animate([{opacity:.34,translate:vertical?'0 '+offset+'px':offset+'px 0'},
+          {opacity:1,translate:'0 0'}],{id:'tabEnter',duration:310,delay,fill:'backwards',easing:'cubic-bezier(.21,.8,.24,1)'});
+      }
+      if(group.matches('.switch')){
+        if($('bench').hidden)enter($('playground'));
+        else {enter($('state'));enter($(app?'appShelf':'windowsShelf'),35)}
+      }else if(group.id==='families'){
+        enter(family==='reaction'?$('reactionRows'):families[family][0].parentNode);
+      }else{
+        if(group.matches('.tabs'))enter($('panelTitle'));
+        enter($(button.getAttribute('aria-controls')),25);
+      }
+    });
+    observer.observe(group,{subtree:true,attributes:true,attributeFilter:['aria-pressed']});
+  }
 
   const checks=[...new Set([morph,$('diskOn'),$('ripple'),$('aeOn'),$('prOn'),$('hotkeyOn'),
     ...reactionChecks,...document.querySelectorAll('input[type=checkbox][data-setting]')])];
   const undo=$('undo'),compare=$('compare'),edits=[];
-  const keep=new Set(['hotkeyOn','hotkeyKey','hotkeyMods','excluded','batterySaver','gamePause','hideCapture','enabled']);
-  let last=host?null:snapshot(),queued=0,gesture=null,comparing=false;
+  const setLanguage=installLanguages();
+  const keep=new Set(['language','hotkeyOn','hotkeyKey','hotkeyMods','excluded','batterySaver','gamePause','hideCapture','enabled']);
+  let last=null,queued=0,gesture=null,comparing=false;
+  if(!host){setLanguage('en');last=snapshot()}
+  $('language').onchange=e=>{
+    hidePair();
+    setLanguage(e.target.value);
+    save(false);
+  };
   function snapshot(){
-    const data={typingChoice,color,accent,diskColor,outline,enabled:custom,
+    const data={language:root.lang,typingChoice,color,accent,diskColor,outline,enabled:custom,
       light:root.classList.contains('light'),feel:$('feel').value,hotkeyMods,hotkeyKey,excluded:excluded.slice()};
     for(const input of sliders)data[input.id]=input.valueAsNumber;
     for(const input of checks)data[input.id]=input.checked;
@@ -122,12 +169,13 @@
   function refresh(){
     compare.disabled=undo.disabled=!edits.length;
     compare.setAttribute('aria-pressed',comparing);
-    compare.title=comparing?'Вернуть текущие настройки':'Показать предыдущие настройки';
-    compare.querySelector('span').textContent=comparing?'Было':'Сравнить';
+    compare.title=comparing?tr('Вернуть текущие настройки'):tr('Показать предыдущие настройки');
+    compare.querySelector('span').textContent=comparing?tr('Было'):tr('Сравнить');
     document.dispatchEvent(new CustomEvent('hypr-settings',{detail:snapshot()}));
   }
   function restore(data){
     gesture=null;comparing=false;
+    setLanguage(data.language||'en');
     boundTools=new Set(Object.keys(data.bindings||{}));
     if(app&&!binding)showBinding();
     applyControls(data);last=snapshot();refresh();

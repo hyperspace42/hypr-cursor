@@ -36,7 +36,7 @@ namespace Hypr
         readonly Control dispatcher;
         readonly Timer save=new Timer { Interval=250 };
         readonly ContextMenuStrip menu=new ContextMenuStrip();
-        readonly ToolStripMenuItem live,autostart;
+        readonly ToolStripMenuItem open,live,autostart,quit;
         readonly NotifyIcon tray;
         Engine engine;
         bool dirty, disposed, registered;
@@ -47,15 +47,15 @@ namespace Hypr
             dispatcher=new Dispatcher(this);
             dispatcher.CreateControl();
             try { settings=prefs.Load(); }
-            catch (Exception ex) { settings=new Settings(); error="Не удалось загрузить настройки. "+ex.Message; }
+            catch (Exception ex) { settings=new Settings(); error=settings.T("Could not load settings. ","Не удалось загрузить настройки. ")+ex.Message; }
             settings.reduced=Reduced();
             using (var stream=new MemoryStream(Program.Resource("icon"))) icon=new Icon(stream,32,32);
-            menu.Items.Add("Открыть настройки",null,(a,b)=>Open());
-            live=new ToolStripMenuItem("Живой курсор",null,(a,b)=>Toggle());
-            autostart=new ToolStripMenuItem("Запускать с Windows",null,(a,b)=>SetStartup(!autostart.Checked));
-            menu.Items.Add(live); menu.Items.Add(autostart);
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Выйти",null,(a,b)=>ExitThread());
+            open=new ToolStripMenuItem("",null,(a,b)=>Open());
+            live=new ToolStripMenuItem("",null,(a,b)=>Toggle());
+            autostart=new ToolStripMenuItem("",null,(a,b)=>SetStartup(!autostart.Checked));
+            quit=new ToolStripMenuItem("",null,(a,b)=>ExitThread());
+            menu.Items.AddRange(new ToolStripItem[]{open,live,autostart,new ToolStripSeparator(),quit});
+            TranslateMenu();
             menu.Opening+=(a,b)=>RefreshMenu();
             RefreshMenu();
             save.Tick+=(a,b)=>Flush();
@@ -98,8 +98,9 @@ namespace Hypr
             bool enable=settings.hotkeyOn;
             settings.hotkeyOn=registered;
             if(registered){ settings.hotkeyMods=registeredMods; settings.hotkeyKey=registeredKey; }
-            Fail(!enable?"Не удалось освободить сочетание клавиш.":registered?
-                "Сочетание занято. Оставил прежнее.":"Windows не разрешила назначить это сочетание. Попробуй другое.");
+            Fail(!enable?settings.T("Could not release the shortcut.","Не удалось освободить сочетание клавиш."):registered?
+                settings.T("That shortcut is in use. Your previous shortcut is still active.","Сочетание занято. Оставил прежнее."):
+                settings.T("Windows could not assign that shortcut. Try another one.","Windows не разрешила назначить это сочетание. Попробуй другое."));
         }
         bool Reduced()
         {
@@ -111,7 +112,7 @@ namespace Hypr
             engine=new Engine(settings,message=>Post(()=>{
                 engine.Dispose(); engine=null;
                 if (settings.enabled) settings=settings.Toggle();
-                Fail("Живой курсор отключён. "+message);
+                Fail(settings.T("Custom cursor disabled. ","Живой курсор отключён. ")+message);
             }));
             if (window!=null) SetWindow(window.Handle);
         }
@@ -121,8 +122,10 @@ namespace Hypr
         }
         internal void Apply(Settings value)
         {
+            string language=settings.language;
             value.reduced=Reduced();
             settings=value.Validate();
+            if (settings.language!=language) TranslateMenu();
             SyncHotkey();
             if (!test && engine==null && settings.enabled) StartEngine();
             if (engine!=null) engine.settings=settings;
@@ -135,18 +138,25 @@ namespace Hypr
             save.Stop();
             if (!dirty) return;
             try { prefs.Save(settings); dirty=false; }
-            catch (Exception ex) { Fail("Не удалось сохранить настройки. "+ex.Message); }
+            catch (Exception ex) { Fail(settings.T("Could not save settings. ","Не удалось сохранить настройки. ")+ex.Message); }
         }
         internal void SetStartup(bool on)
         {
             try { startup.Active=on; Send(); }
-            catch (Exception ex) { Fail("Не удалось изменить автозапуск. "+ex.Message); }
+            catch (Exception ex) { Fail(settings.T("Could not change startup settings. ","Не удалось изменить автозапуск. ")+ex.Message); }
+        }
+        void TranslateMenu()
+        {
+            open.Text=settings.T("Open settings","Открыть настройки");
+            live.Text=settings.T("Custom cursor","Живой курсор");
+            autostart.Text=settings.T("Start with Windows","Запускать с Windows");
+            quit.Text=settings.T("Quit","Выйти");
         }
         void RefreshMenu()
         {
             live.Checked=settings.enabled;
             try { autostart.Checked=startup.Active; }
-            catch (Exception ex) { error=ex.Message; }
+            catch (Exception ex) { error=settings.T("Could not read startup settings. ","Не удалось прочитать настройки автозапуска. ")+ex.Message; }
         }
         internal void Send()
         {

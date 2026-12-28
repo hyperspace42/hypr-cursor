@@ -307,6 +307,20 @@ namespace Hypr
             // Shift the pair by half its span so the dark bead stays exactly on the hotspot.
             double shift=separate*axial, beadTint=Lerp(1,Smooth(pickup*2),axial);
             double waist=Math.Min(beadY,ink.glue*8*(1-axial*pickup)+r*axial*4*pickup*(1-pickup));
+            double direct=ink.clip>0 ? Smooth(p.caretPaste) : 0;
+            double slide=p.pickup*(.56+.44*p.pickup);
+            double landed=direct>0 ? Smooth((slide-.84)/.16) : 0;
+            double charge=direct>0 ? Smooth(ink.clip/(.8+.2*landed)) : 0;
+            double unwind=landed*(1-charge);
+            double cushion=1.6*r*unwind*charge*charge;
+            double relief=charge*(1-.5*unwind);
+            double lift=charge*(1-Smooth(slide/.83));
+            double landing=-stem-1.6*r*lift+1.87*stem*slide+cushion;
+            // Expand the moving band into the exact resting gradient of the caret.
+            double bandY=Lerp(landing,-1.11*(stem+r),unwind);
+            double dropY=Lerp(landing,bandY,.78);
+            double bandWidth=Lerp(1.46*r,stem+r,unwind*(1+.5*charge));
+            double top=-stem+1.24*r*lift, bottom=stem*(1-.09*lift)+cushion;
             double stemCos=cos,stemSin=sin;
             if(ink.clip>0 && writing)
             {
@@ -346,6 +360,7 @@ namespace Hypr
             double ey = Math.Max(Math.Max(r + xSpan + Math.Max(bar,beadY+shift), inkRadius + Math.Abs(uy) * spanWheel), ink.boundY) + 1;
             var trail=ink.trail;
             if(ink.clip>0)ex=Math.Max(ex,r+Math.Abs(sin)*stem+1);
+            if(direct>0)ey=Math.Max(ey,Math.Max(stem,Math.Abs(dropY))+1.6*r+1);
             if(writing)ex=Math.Max(ex,inkRadius+Math.Abs(turnSin)*(Math.Max(bar,beadY+shift)+wheel*.02)+1);
             double junction=Math.Min(r,Math.Min(wheel,1.35*Math.Abs((ux*turnCos-uy*turnSin)*trail.endY-(uy*turnCos+ux*turnSin)*trail.endX)));
             Tile tile=Bounds(Math.Min(-ex,trail.minX-r),Math.Min(-ey-ink.lift,trail.minY-r),
@@ -411,6 +426,14 @@ namespace Hypr
                                 offset-=beadY;
                                 d = Lerp(d,Norm(x,offset),ink.rhythm)-ink.glue;
                                 tint=Lerp(tint,beadTint*Smooth(.5-(y+shift)/r*.63),ink.rhythm);
+                                if (direct>0)
+                                {
+                                    double shaft=Norm(stemX,stemY-Clamp(stemY,top,bottom))+.09*r*relief;
+                                    double bead=Norm(stemX,stemY-dropY)-.24*r*relief;
+                                    double pigment=Smooth(1.45-Math.Abs(stemY-bandY)/bandWidth);
+                                    d=Lerp(d,Join(shaft,bead,.84*r*relief),direct);
+                                    tint=Lerp(tint,Lerp(Smooth(.34-stemY/(stem+r)),pigment,charge+unwind*(1-unwind)),direct);
+                                }
                             }
                             if (ink.dots)
                             {

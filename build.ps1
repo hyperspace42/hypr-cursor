@@ -11,7 +11,7 @@ if ((Get-FileHash $package -Algorithm SHA256).Hash -ne 'EF128016DD1E51C59178C827
 }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip=[IO.Compression.ZipFile]::OpenRead((Resolve-Path $package))
-$resources=@('/resource:ui/index.html,studio','/resource:app.ico,icon','/resource:ui/tools.txt,tools','/resource:ui/marks.json,marks')
+$resources=@('/resource:ui/index.html,studio','/resource:src/App/app.ico,icon','/resource:ui/tools.txt,tools','/resource:ui/marks.json,marks')
 $refs=@('/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Web.Extensions.dll','/r:Accessibility.dll')
 $refs+="/lib:$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\WPF"
 $refs+=@('/r:WindowsBase.dll','/r:UIAutomationClient.dll','/r:UIAutomationTypes.dll')
@@ -28,6 +28,6 @@ try {
 node.exe ui/build.cjs
 if ($LASTEXITCODE) {throw 'Failed to build settings UI'}
 $compiler=Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $compiler /nologo /target:winexe /platform:x64 /unsafe /optimize+ /codepage:65001 /win32manifest:app.manifest /win32icon:app.ico '/out:build/hypr Cursor.exe' @refs @resources *.cs
+& $compiler /nologo /target:winexe /platform:x64 /unsafe /optimize+ /codepage:65001 /win32manifest:src/App/app.manifest /win32icon:src/App/app.ico '/out:build/hypr Cursor.exe' @refs @resources '/recurse:src\*.cs' '/recurse:tests\*.cs'
 if ($LASTEXITCODE) {throw 'Compilation failed'}
 Get-Item -LiteralPath 'build/hypr Cursor.exe' | Select-Object Name,Length

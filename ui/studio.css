@@ -1,50 +1,122 @@
-#monitor #toolHint{bottom:clamp(50px,7.8svh,64px)}
-#previewBar,#pairMenu{
-  position:absolute;display:flex;align-items:center;
-  font-size:clamp(12px,1vw,14px);font-weight:550
+#bench{grid-area:stage;display:grid;grid-template-rows:minmax(0,1fr);margin:var(--gutter) var(--gutter) 0}
+#monitor{
+  --paper:#131315;--paper-fg:#f9f8fb;--paper-sub:#c2c1ca;--chrome:#1f1f22;--border:#ffffff21;--float:#353539;
+  position:relative;container:monitor / size;border-radius:20px;overflow:hidden;isolation:isolate;color:var(--paper-fg);
+  background:var(--paper);box-shadow:inset 0 0 0 1px var(--border)
 }
-#previewBar{
-  inset:auto clamp(9px,1.3vw,20px) clamp(9px,1.65svh,18px);
-  justify-content:space-between;gap:6px;pointer-events:none
+#monitor[data-ground=light]{--paper:#fff;--paper-fg:#272428;--paper-sub:#68636e;--chrome:#fff;--border:#39282a25;--float:#eeeae8}
+#monitor[data-ground=grid]{background:repeating-conic-gradient(#8881 0% 25%,#87878d37 0% 50%) 0 0/24px 24px var(--paper)}
+#zoom{display:block;position:absolute;inset:0;width:100%;height:100%}
+.caption,#grounds,#previewBar,#rates,#zoomDirection{display:flex;align-items:center}
+.caption,#grounds,#previewBar,#pairMenu,#toolHint{position:absolute}
+.caption{inset:21px auto auto 24px;min-height:32px;gap:10px}
+#state{font-size:17px;font-weight:595;letter-spacing:-.03em}
+#factor{font-size:12px;color:var(--paper-sub);font-weight:490}
+#grounds{right:22px;top:21px;gap:11px;padding:5px 2px}
+#grounds button{width:21px;height:21px;border-radius:50%;box-shadow:inset 0 0 0 1px #9995}
+#grounds [aria-pressed=true]{outline:1.5px solid var(--paper-fg);outline-offset:3px}
+#grounds button:hover{transform:scale(1.09)}
+[data-ground=dark]:is(button){background:#131317}
+[data-ground=light]:is(button){background:#fff}
+[data-ground=grid]:is(button){background:repeating-conic-gradient(#bbbcc2 0 25%,#f8f8f8 0 50%) 0 0 / 10px 10px}
+#previewBar{inset:auto 21px 20px;justify-content:space-between;pointer-events:none;font-size:13px;font-weight:540}
+#previewBar>*,#zoomDirection{pointer-events:auto;background:var(--chrome);border:1px solid var(--border);border-radius:11px;height:38px;gap:3px}
+#rates,#zoomDirection{padding:3px}
+#rates button,#zoomDirection button{height:100%;min-width:34px;border-radius:7px;color:var(--paper-sub)}
+#rates button:hover,#zoomDirection button:hover,#rates [aria-pressed=true],#zoomDirection [aria-pressed=true]{color:var(--paper-fg);background:var(--float)}
+#zoomDirection{height:30px}
+#zoomDirection button{min-width:25px;font-size:15px}
+#previewBar #pair{gap:7px;padding:0 12px}
+#previewBar #pair:is(:hover,[aria-expanded=true]){background:var(--float)}
+.demoButton{position:absolute;left:50%;translate:-50%;background:#ff816e!important;border:0!important;
+  color:#2b1516;font-weight:620;padding:0 18px;font-size:13px;gap:7px!important}
+.demoButton:hover{background:#ff9684!important}
+#demo svg{width:16px;height:16px;fill:currentColor;stroke-width:0}
+#demo[aria-pressed=false] .pause,#demo[aria-pressed=true] .play{display:none}
+#toolHint{inset:auto 12px 72px;text-align:center;font-size:13px;color:var(--paper-sub);pointer-events:none}
+#pairMenu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;bottom:67px;right:20px;
+  padding:18px;width:min(375px,calc(100% - 40px));border-radius:15px;background:var(--surface);color:var(--fg);box-shadow:0 8px 36px #100f142b}
+#pairMenu>span{font-size:16px;font-weight:600;grid-column:1/-1}
+#closePair{position:absolute;top:12px;right:12px;padding:7px}
+#pairMenu label{color:var(--muted);font-size:13px}
+#pairMenu select{display:block;width:100%;margin-top:5px;color:var(--fg)}
+#playPair{grid-column:1/-1;padding:10px;background:var(--accent);color:var(--on-accent);font-weight:590}
+#shelf{grid-area:gallery;margin:0 var(--gutter) var(--gutter);container:shelf / size}
+#windowsShelf,#appShelf{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
+#reactionRows{display:grid;grid-template-rows:repeat(2,minmax(0,1fr));gap:8px}
+#appShelf{grid-template-rows:auto minmax(0,1fr) auto}
+#shelf .line{height:clamp(46px,27cqh,65px);gap:10px}
+#families{display:flex;gap:19px;height:100%}
+#families button{color:var(--muted);font-size:14px;font-weight:560;letter-spacing:-.02em;position:relative}
+#families button:hover,#families [aria-pressed=true]{color:var(--fg)}
+#families .tabMark{top:auto;height:2px;background:var(--accent);border-radius:3px;position:absolute;bottom:17%;left:0;right:0}
+.keys,#stateHint,#autoHint{font-size:12px;gap:6px;color:var(--muted)}
+#poses,.choices,#reactions,#reactionControls{display:grid;gap:8px;grid-template-columns:repeat(5,minmax(0,1fr))}
+#poses{grid-template-rows:repeat(2,minmax(0,1fr))}
+#typing{grid-template-columns:repeat(3,minmax(0,1fr))}
+#toolCards{grid-template-columns:repeat(7,minmax(0,1fr))}
+#reactions{grid-template-columns:repeat(6,minmax(0,1fr))}
+#shelf :is(#poses,.choices,#reactions,#reactionControls) button{
+  position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;background:var(--surface);
+  color:var(--muted);border-radius:12px;gap:3px;font-size:13px;font-weight:520;line-height:1.25;padding:3px 4px;box-shadow:inset 0 0 0 1px var(--line)}
+#shelf :is(#poses,.choices,#reactions,#reactionControls) button:hover{background:var(--raised);color:var(--fg)}
+#shelf :is(#poses,.choices) button[aria-pressed=true]{color:var(--fg);background:var(--tint);box-shadow:inset 0 0 0 1.5px var(--accent)}
+#shelf canvas{width:auto;height:min(19cqh,48px);max-width:90%;object-fit:contain}
+.choices small{position:absolute;top:6px;left:10px;font-size:11px;color:var(--muted)}
+#shelf #typing canvas{height:min(32cqh,88px)}
+#shelf #typing button{font-size:14px}
+#shelf #typing [aria-pressed=true]:after{content:"";background:var(--accent);width:7px;height:7px;border-radius:50%;position:absolute;top:12px;right:12px}
+#shelf #toolCards canvas{height:min(25cqh,62px)}
+#shelf #toolCards button{gap:6px}
+#cutCard,#reactionControls>div{position:relative;display:grid}
+#shelf :is(#reactions,#reactionControls) button{font-size:12px;gap:0}
+#shelf :is(#reactions,#reactionControls) canvas{height:min(16cqh,39px)}
+#shelf :is(#reactions,#reactionControls) small{font-size:10.8px;font-weight:420;line-height:1.25;margin-top:1px}
+#shelf .toggle:has(input){cursor:pointer}
+#cutCard .toggle,#reactionControls .toggle{position:absolute;right:0;top:0;padding:7px;min-height:0}
+#cutCard input,#reactionControls input{width:25px;height:15px}
+#cutCard input:after,#reactionControls input:after{width:11px;height:11px;top:2px;left:2px}
+#cutCard input:checked:after,#reactionControls input:checked:after{transform:translateX(10px)}
+#toolTitle{font-size:16px;flex:auto}
+#allCursors,#bindAdobe{font-size:13px;border-radius:9px;padding:8px 10px;background:var(--raised)}
+#allCursors:hover,#bindAdobe:hover{background:var(--tint);color:var(--active)}
+#allCursors span{color:var(--muted)}
+#appOptions{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:12px}
+#appOptions label{flex-direction:row-reverse;gap:10px}
+#bindAdobe[aria-pressed=true]{color:var(--active)}
+@container shelf (max-height:193px){
+  #shelf .line{height:43px}#shelf :is(#reactions,#reactionControls) small{display:none}
+  #shelf :is(#reactions,#reactionControls) button{gap:3px}
 }
-#previewBar>*,#previewBar button,#pairMenu button{border-radius:24px}
-#previewBar>*{
-  display:flex;align-items:center;pointer-events:auto;
-  color:var(--ink);background:var(--button);height:34px;padding:3px;gap:2px
+@container shelf (max-width:675px){
+  #shelf .line>:is(.keys,#stateHint,#autoHint){display:none}
+  #shelf :is(.choices,#poses,#reactions,#reactionControls) button{font-size:11.5px}
+  #poses,.choices,#reactions,#reactionControls{gap:5px}
+  #toolCards{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:1fr 1fr}
+  #toolCards button:last-child{grid-column:span 2}
+  #shelf #toolCards button{gap:1px}
+  #shelf #toolCards canvas{height:min(14cqh,32px)}
+  #appOptions{padding-top:6px}#appOptions label,#bindAdobe{font-size:12px}
+  #reactionRows{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:none;grid-auto-rows:minmax(62px,1fr);gap:5px;overflow-y:auto;scrollbar-width:thin}
+  #reactionRows #reactions,#reactionRows #reactionControls{display:contents}
+  #reactionControls>div:last-child{grid-column:span 2}
+  #shelf #reactionRows small{display:none}
 }
-#previewBar button,#pairMenu button{min-width:32px;height:28px;gap:6px}
-#previewBar #pair{height:34px;gap:6px;padding-inline:12px}
-#previewBar svg,#pairMenu svg{width:17px;height:17px}
-#compare{padding-inline:9px}
-#compare span{min-width:4.7em}
-#pair span{min-width:7.3em}
-#rates button{min-width:35px;font-variant-numeric:tabular-nums}
-#previewBar button:disabled,#pairMenu button:disabled{opacity:.52;cursor:default}
-#previewBar button:hover:not(:disabled),#closePair:hover{background:var(--rim)}
-#previewBar button[aria-pressed=true]:enabled,#previewBar #pair[aria-expanded=true],
-#monitor.paired #previewBar #pair,#playPair{background:var(--pick);color:var(--opposite)}
-#pairMenu{
-  display:grid;bottom:clamp(51px,8svh,64px);left:50%;transform:translateX(-50%);
-  grid-template-columns:1fr auto;gap:8px;
-  padding:10px 12px 12px;width:min(305px,100% - 24px);
-  border-radius:17px;border:1px solid var(--rim);background:var(--card);box-shadow:0 6px 26px #1112
+@container monitor (max-width:570px){
+  .caption{left:14px;top:12px}#state{font-size:15px}#factor{display:none}
+  #grounds{right:14px;top:12px;gap:9px}#grounds button{width:17px;height:17px}
+  #previewBar{inset:auto 12px 12px;font-size:12px}
+  #previewBar>*,#zoomDirection{height:32px}
+  #rates button{min-width:26px}
+  #previewBar #pair{padding:0 8px}
+  .demoButton{padding:0 10px}
+  #toolHint{font-size:11px;bottom:50px}
 }
-#pairMenu>span{padding-left:4px;font-size:14px}
-#pairMenu label,#playPair{grid-column:1/-1}
-#pairMenu label{display:grid;align-items:center;grid-template-columns:32px 1fr;padding-left:4px;color:var(--muted)}
-#pairMenu select{
-  width:100%;min-width:0;height:32px;border:1px solid var(--rim);border-radius:9px;
-  padding-inline:8px;color:var(--ink);background:var(--field);font:inherit
-}
-#pairMenu select:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
-#pairMenu #playPair{height:32px}
-#panels .panel,#shelf .choices,#shelf #reactions{animation:none}
-@container(max-width:455px){
-  #compare span{display:none}
-  #compare{padding:0}
-  #previewBar #pair{padding-inline:9px}
-}
-@container(max-width:370px){
+@container monitor (max-width:461px){
   #pair span{display:none}
-  #rates button{min-width:31px}
+  #previewBar #pair{width:34px}
+  #previewBar .demoButton{left:auto;right:43px;translate:none}
+  #toolHint{max-height:32px;overflow:auto;pointer-events:auto}
+  #grounds{gap:7px}#grounds button{width:15px;height:15px}
+  #state{max-width:46cqw;line-height:1.1}
 }

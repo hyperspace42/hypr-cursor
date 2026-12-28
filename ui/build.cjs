@@ -10,10 +10,10 @@ for(const line of read('tools.txt').trim().split(/\r?\n/)){
 const strokes=require('./marks.cjs');
 const marks=JSON.stringify(Object.fromEntries([...tools.ae,...tools.pr].map(row=>[row[0],strokes(row)])));
 fs.writeFileSync(path.join(__dirname,'marks.json'),marks);
-const parts=['adobe.js','extras.js','physics.js','cursor.js','action-preview.js','reactions.js','studio.js'];
-const script="'use strict';\nconst adobeTools="+JSON.stringify(tools)+",adobeMarks="+marks+";\n"+parts.map(file=>read(file)).join('\n;\n');
+const parts=['language.js','adobe.js','extras.js','physics.js','cursor.js','action-preview.js','reactions.js','studio.js'];
+const script="'use strict';\nconst english="+JSON.stringify(JSON.parse(read('en.json')))+",adobeTools="+JSON.stringify(tools)+",adobeMarks="+marks+";\n"+parts.map(file=>read(file)).join('\n;\n');
 let html=read('cursor.html').replace('/*__FONTS__*/',()=>fonts).replace('/*__SCRIPT__*/',()=>script)
-  .replace('</style>',()=>read('extras.css')+'\n'+read('studio.css')+'\n</style>');
+  .replace('</style>',()=>['base','studio','extras','catalog','playground','layout'].map(name=>read(name+'.css')).join('\n')+'\n</style>');
 for(let i=0;i<3;i++)html=html.replace('__SHAPE'+i+'__','data:image/png;base64,'+read('shape'+i+'.png','base64'));
 if(/__[A-Z]+[0-9]?__/.test(html))throw Error('Missing resource');
 fs.writeFileSync(path.join(__dirname,'index.html'),html);

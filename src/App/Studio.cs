@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -25,8 +26,13 @@ namespace Hypr
             public string type {get;set;}
             public string kind {get;set;}
             public string data {get;set;}
-            public Settings settings {get;set;}
+            public Dictionary<string,object> settings {get;set;}
             public bool? enabled {get;set;}
+            internal Settings ReadSettings(Desktop app)
+            {
+                if (!settings.ContainsKey("language")) settings["language"]=app.settings.language;
+                return app.prefs.json.ConvertToType<Settings>(settings);
+            }
         }
 
         internal Studio(Desktop owner)
@@ -46,7 +52,7 @@ namespace Hypr
             Location=new Point(bounds.X+(bounds.Width-Width)/2,bounds.Y+(bounds.Height-Height)/2);
             if (owner.test) { ShowInTaskbar=false; Location=new Point(-27000,-27000); Opacity=0; }
             Controls.Add(web);
-            loading.Tick+=(a,b)=>Basic(new TimeoutException("WebView2 не ответил за 15 секунд."));
+            loading.Tick+=(a,b)=>Basic(new TimeoutException(app.settings.T("WebView2 did not respond within 15 seconds.","WebView2 не ответил за 15 секунд.")));
             Shown+=Initialize;
         }
         static Size Minimum(Rectangle work,double dpi)
@@ -94,7 +100,7 @@ namespace Hypr
                 core.ProcessFailed+=(s,e)=>{
                     if (!IsDisposed && (e.ProcessFailedKind==CoreWebView2ProcessFailedKind.BrowserProcessExited ||
                         e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited))
-                        BeginInvoke(new Action(()=>Basic(new InvalidOperationException("WebView2 остановлен."))));
+                        BeginInvoke(new Action(()=>Basic(new InvalidOperationException(app.settings.T("WebView2 stopped.","WebView2 остановлен.")))));
                 };
                 core.Settings.AreDevToolsEnabled=false;
                 core.Settings.AreHostObjectsAllowed=false;
@@ -126,48 +132,68 @@ namespace Hypr
             app.SetWindow(IntPtr.Zero);
             var panel=new FlowLayoutPanel { Dock=DockStyle.Fill, FlowDirection=FlowDirection.TopDown, WrapContents=false,
                 Padding=new Padding(24), AutoScroll=true, Font=new Font("Segoe UI",11), BackColor=SystemColors.Window, ForeColor=SystemColors.WindowText };
-            panel.Controls.Add(new Label {AutoSize=true,Text="hypr Cursor  ·  Базовые настройки",Font=new Font(panel.Font,FontStyle.Bold)});
-            var hint=new Label {AutoSize=true,Text="Окно с превью недоступно. Для полного интерфейса установите или обновите Microsoft Edge WebView2 Runtime и заново откройте настройки."};
+            var title=new Label {AutoSize=true,Font=new Font(panel.Font,FontStyle.Bold)};
+            var language=new ComboBox {Name="language",DropDownStyle=ComboBoxStyle.DropDownList,Width=164};
+            language.Items.AddRange(new[]{"English","Русский"});
+            var hint=new Label {AutoSize=true};
             panel.ClientSizeChanged+=(a,b)=>hint.MaximumSize=new Size(Math.Max(180,panel.ClientSize.Width-84),0);
-            panel.Controls.Add(hint);
-            var link=new LinkLabel {AutoSize=true,Text="WebView2 на сайте Microsoft",Margin=new Padding(3,4,3,18)};
+            var link=new LinkLabel {AutoSize=true,Margin=new Padding(3,4,3,18)};
             link.LinkClicked+=(a,b)=>{
                 try { System.Diagnostics.Process.Start("https://developer.microsoft.com/microsoft-edge/webview2/"); }
-                catch (Exception ex) { app.Fail(ex.Message); }
+                catch (Exception ex) { app.Fail(app.settings.T("Could not open the WebView2 download page. ","Не удалось открыть страницу загрузки WebView2. ")+ex.Message); }
             };
-            panel.Controls.Add(link);
-            var live=new CheckBox {AutoSize=true,Text="Живой курсор"};
-            var context=new CheckBox {AutoSize=true,Text="Морфинг и реакции"};
-            var hotkey=new CheckBox {AutoSize=true,Text="Переключать по горячей клавише"};
-            var startup=new CheckBox {AutoSize=true,Text="Запускать с Windows"};
-            var size=new NumericUpDown {Minimum=5,Maximum=20,Name="size",AccessibleName="Диаметр точки"};
-            panel.Controls.AddRange(new Control[]{live,context,hotkey,startup,new Label {AutoSize=true,Text="Диаметр точки, пикс."},size});
-            var release=new CheckBox {AutoSize=true,Name="releaseOn",Text="Отскок после перетаскивания"};
-            var pick=new CheckBox {AutoSize=true,Name="pickOn",Text="AE · Пипетка"};
-            var pen=new CheckBox {AutoSize=true,Name="penOn",Text="AE · Перо"};
+            var live=new CheckBox {AutoSize=true};
+            var context=new CheckBox {AutoSize=true};
+            var hotkey=new CheckBox {AutoSize=true};
+            var startup=new CheckBox {AutoSize=true};
+            var sizeLabel=new Label {AutoSize=true};
+            var size=new NumericUpDown {Minimum=5,Maximum=20,Name="size"};
+            panel.Controls.AddRange(new Control[]{title,language,hint,link,live,context,hotkey,startup,sizeLabel,size});
+            var release=new CheckBox {AutoSize=true,Name="releaseOn"};
+            var pick=new CheckBox {AutoSize=true,Name="pickOn"};
+            var pen=new CheckBox {AutoSize=true,Name="penOn"};
             var effects=new[] {release,pick,pen};
-            panel.Controls.Add(new Label {AutoSize=true,Text="Эффекты",Font=new Font(panel.Font,FontStyle.Bold),Margin=new Padding(3,14,3,4)});
+            var effectsTitle=new Label {AutoSize=true,Font=new Font(panel.Font,FontStyle.Bold),Margin=new Padding(3,14,3,4)};
+            panel.Controls.Add(effectsTitle);
             panel.Controls.AddRange(effects);
             bool updating=false;
             refreshBasic=()=>{
                 updating=true;
-                live.Checked=app.settings.enabled; context.Checked=app.settings.context; hotkey.Checked=app.settings.hotkeyOn;
-                release.Checked=app.settings.releaseOn; pick.Checked=app.settings.pickOn;
-                pen.Checked=app.settings.penOn;
-                size.Value=(decimal)app.settings.size;
+                var s=app.settings;
+                title.Text=s.T("hypr Cursor  ·  Basic settings","hypr Cursor  ·  Базовые настройки");
+                language.AccessibleName=s.T("Language","Язык");
+                language.SelectedIndex=s.language=="ru"?1:0;
+                hint.Text=s.T("Preview unavailable. Install or update Microsoft Edge WebView2 Runtime and reopen settings to use the full interface.",
+                    "Окно с превью недоступно. Для полного интерфейса установите или обновите Microsoft Edge WebView2 Runtime и заново откройте настройки.");
+                link.Text=s.T("Get WebView2 from Microsoft","WebView2 на сайте Microsoft");
+                live.Text=s.T("Custom cursor","Живой курсор");
+                context.Text=s.T("Morphing and reactions","Морфинг и реакции");
+                hotkey.Text=s.T("Toggle with a keyboard shortcut","Переключать по горячей клавише");
+                startup.Text=s.T("Start with Windows","Запускать с Windows");
+                size.AccessibleName=sizeLabel.Text=s.T("Dot diameter, px","Диаметр точки, пикс.");
+                effectsTitle.Text=s.T("Effects","Эффекты");
+                release.Text=s.T("Bounce after dragging","Отскок после перетаскивания");
+                pick.Text=s.T("AE · Eyedropper","AE · Пипетка");
+                pen.Text=s.T("AE · Pen","AE · Перо");
+                live.Checked=s.enabled; context.Checked=s.context; hotkey.Checked=s.hotkeyOn;
+                release.Checked=s.releaseOn; pick.Checked=s.pickOn;
+                pen.Checked=s.penOn;
+                size.Value=(decimal)s.size;
                 try { startup.Checked=app.startup.Active; }
-                catch (Exception ex) { startup.Enabled=false; app.Fail(ex.Message); }
+                catch (Exception ex) { startup.Enabled=false; app.Fail(s.T("Could not read startup settings. ","Не удалось прочитать настройки автозапуска. ")+ex.Message); }
                 updating=false;
             };
             EventHandler change=(a,b)=>{
                 if (updating) return;
                 var s=app.settings.Copy();
+                s.language=language.SelectedIndex==1?"ru":"en";
                 s.enabled=live.Checked; s.context=context.Checked; s.hotkeyOn=hotkey.Checked; s.size=(double)size.Value;
                 s.releaseOn=release.Checked; s.pickOn=pick.Checked;
                 s.penOn=pen.Checked;
                 app.Apply(s); app.Send();
             };
             live.Click+=change; context.Click+=change; hotkey.Click+=change; size.ValueChanged+=change;
+            language.SelectedIndexChanged+=change;
             foreach (var effect in effects) effect.Click+=change;
             startup.Click+=(a,b)=>app.SetStartup(startup.Checked);
             refreshBasic();
@@ -190,8 +216,9 @@ namespace Hypr
                     case "settings":
                         if (ready && message.settings!=null)
                         {
-                            message.settings.bindings=app.settings.bindings;
-                            app.Apply(message.settings);
+                            var update=message.ReadSettings(app);
+                            update.bindings=app.settings.bindings;
+                            app.Apply(update);
                         }
                         break;
                     case "bindAdobe": if (ready) Bind(message.kind); break;
@@ -216,43 +243,46 @@ namespace Hypr
         void Library(Request m)
         {
             if(IsDisposed || !ready)return;
+            var s=app.settings;
             try
             {
                 var json=app.prefs.json;
                 if(m.type=="pickExe")
                 {
                     if(app.test)return;
-                    using(var open=new OpenFileDialog {Filter="Приложение Windows|*.exe",Title="Добавить исключение",RestoreDirectory=true})
+                    using(var open=new OpenFileDialog {Filter=s.T("Windows app","Приложение Windows")+"|*.exe",
+                        Title=s.T("Add an exclusion","Добавить исключение"),RestoreDirectory=true})
                         if(open.ShowDialog(this)==DialogResult.OK)
                             Send(json.Serialize(new {type="exe",name=Path.GetFileName(open.FileName)}));
                     return;
                 }
-                var store=new Presets(app.prefs);
+                var store=new Presets(app.prefs,s);
+                string filter=s.T("hypr Cursor preset","Пресет hypr Cursor")+"|*.json";
                 string note=null;
-                if(m.type=="presetSave" && m.settings!=null){store.Save(m.data,m.settings);note="Пресет сохранён";}
-                if(m.type=="presetRemove"){store.Remove(m.data);note="Пресет удалён";}
+                if(m.type=="presetSave" && m.settings!=null){store.Save(m.data,m.ReadSettings(app));note=s.T("Preset saved","Пресет сохранён");}
+                if(m.type=="presetRemove"){store.Remove(m.data);note=s.T("Preset deleted","Пресет удалён");}
                 if(m.type=="presetImport" && !app.test)
                 {
-                    using(var open=new OpenFileDialog {Filter="Пресет hypr Cursor|*.json",RestoreDirectory=true})
+                    using(var open=new OpenFileDialog {Filter=filter,Title=s.T("Import a preset","Импортировать пресет"),RestoreDirectory=true})
                     {
                         if(open.ShowDialog(this)!=DialogResult.OK)return;
                         store.Import(open.FileName);
-                        note="Пресет добавлен в список";
+                        note=s.T("Preset added to the list","Пресет добавлен в список");
                     }
                 }
                 if(m.type=="presetExport" && !app.test)
                 {
                     var contents=store.Export(m.data);
-                    using(var save=new SaveFileDialog {Filter="Пресет hypr Cursor|*.json",FileName=m.data+".json",RestoreDirectory=true})
+                    using(var save=new SaveFileDialog {Filter=filter,Title=s.T("Export preset","Экспортировать пресет"),FileName=m.data+".json",RestoreDirectory=true})
                     {
                         if(save.ShowDialog(this)!=DialogResult.OK)return;
                         File.WriteAllText(save.FileName,contents);
-                        note="Файл сохранён";
+                        note=s.T("File saved","Файл сохранён");
                     }
                 }
                 Send(json.Serialize(new {type="presets",items=store.items,note=note,capture=EyeSampler.Supported}));
             }
-            catch(Exception e) { Send(app.prefs.json.Serialize(new {type="presets",note="Не удалось выполнить действие. "+e.Message})); }
+            catch(Exception e) { Send(app.prefs.json.Serialize(new {type="presets",note=s.T("Could not complete the action. ","Не удалось выполнить действие. ")+e.Message})); }
         }
         [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd,int id,uint modifiers,uint vk);
         [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd,int id);
@@ -307,7 +337,7 @@ namespace Hypr
                     }
                     Binding(kind,"error");
                 }
-                catch (Exception ex) { Binding(kind,"error"); app.Fail(ex.Message); }
+                catch (Exception ex) { Binding(kind,"error"); app.Fail(app.settings.T("Could not map this cursor. ","Не удалось привязать курсор. ")+ex.Message); }
                 return;
             }
             base.WndProc(ref m);
@@ -316,11 +346,11 @@ namespace Hypr
         void Download(string value)
         {
             const string prefix="data:image/png;base64,";
-            if (value==null || !value.StartsWith(prefix,StringComparison.Ordinal)) throw new FormatException("Неизвестный формат");
+            if (value==null || !value.StartsWith(prefix,StringComparison.Ordinal)) throw new FormatException(app.settings.T("Unknown format","Неизвестный формат"));
             byte[] data=Convert.FromBase64String(value.Substring(prefix.Length));
-            if (data.Length<8 || BitConverter.ToUInt64(data,0)!=0x0a1a0a0d474e5089UL) throw new FormatException("Некорректный PNG");
+            if (data.Length<8 || BitConverter.ToUInt64(data,0)!=0x0a1a0a0d474e5089UL) throw new FormatException(app.settings.T("Invalid PNG","Некорректный PNG"));
             if (app.test) { testDownload=data; return; }
-            using (var dialog=new SaveFileDialog { Filter="PNG (*.png)|*.png", FileName="hypr.png", RestoreDirectory=true })
+            using (var dialog=new SaveFileDialog { Title=app.settings.T("Save image","Сохранить изображение"),Filter="PNG (*.png)|*.png", FileName="hypr.png", RestoreDirectory=true })
                 if (dialog.ShowDialog(this)==DialogResult.OK) File.WriteAllBytes(dialog.FileName,data);
         }
     }

@@ -67,12 +67,26 @@ namespace Hypr
                 Check(Engine.InsideStudio(w.Handle,w.Handle,new XY(client.X,client.Y)),"studio web content");
                 Check(!Engine.InsideStudio(w.Handle,w.Handle,new XY(client.X+100,client.Y-12)),"native title bar");
                 Check(Js(w,"return document.querySelector('#size').valueAsNumber")=="13","restore saved settings");
+                Check(Js(w,@"const lang=document.getElementById('language'),field=document.getElementById('title');
+                    if(root.lang!=='en'||$('panelTitle').textContent!=='Shape & halo')return false;
+                    field.value='Test 42';
+                    for(const code of ['ru','en','ru']){
+                        lang.value=code;lang.dispatchEvent(new Event('change',{bubbles:true}));
+                        if(root.lang!==code||field.value!=='Test 42'||$('size').value!=='13')return false;
+                        if($('panelTitle').textContent!==(code==='ru'?'Форма и ореол':'Shape & halo'))return false;
+                    }
+                    field.value=field.defaultValue;
+                    return document.querySelectorAll('.tabMark').length===4;")=="true","switch languages without resetting edits");
+                Wait(()=>app.settings.language=="ru","Russian interface");
                 Check(Js(w,@"const switches=document.querySelectorAll('input[role=switch]');
                     return switches.length===29 && [...switches].every(el=>{
                         const knob=getComputedStyle(el,'::after');
-                        return knob.position==='absolute' && knob.top==='3px' && knob.bottom===knob.top;
+                        return knob.position==='absolute' && 2*parseFloat(knob.top)+parseFloat(knob.height)===parseFloat(getComputedStyle(el).height);
                     })")=="true","centered switch knobs");
                 Check(Js(w,@"const q=id=>document.getElementById(id);
+                    if(q('monitor').dataset.ground!=='dark')return false;
+                    q('grounds').children[1].click();if(q('monitor').dataset.ground!=='light')return false;
+                    q('grounds').firstElementChild.click();
                     q('rates').firstElementChild.click();
                     if(previewRate!==.25)return false;
                     q('rates').lastElementChild.click();
@@ -85,11 +99,12 @@ namespace Hypr
                     q('compare').click();if(q('size').valueAsNumber!==11)return false;
                     q('undo').click();return q('size').valueAsNumber===13")=="true","speed, pair, compare and undo");
                 Js(w,@"const q=id=>document.getElementById(id);
+                    document.querySelector('[aria-controls=systemPage]').click();
                     q('recordHotkey').click();
                     window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyK',key:'k',ctrlKey:true,shiftKey:true}));
-                    q('openLibrary').click();q('libraryTabs').lastElementChild.click();
+                    q('openLibrary').click();q('closeLibrary').click();
                     q('exeName').value='Example';q('addExe').click();
-                    q('batterySaver').click();q('closeLibrary').click();");
+                    q('batterySaver').click();");
                 Wait(()=>app.settings.hotkeyMods==6 && app.settings.hotkeyKey==75 && app.settings.batterySaver &&
                     app.settings.excluded.SequenceEqual(new[]{"Example.exe"}),"record shortcut and set exclusions");
                 Check(Js(w,@"const q=id=>document.getElementById(id);
@@ -137,7 +152,7 @@ namespace Hypr
                 Js(w,"document.getElementById('previewMode').click()");
                 Check(Js(w,@"document.querySelector('[data-pose=grab]').click();
                     return document.getElementById('state').textContent==='Рука'")=="true","grab preview");
-                Check(Js(w,@"return [...document.querySelectorAll('.choices canvas,#reactions canvas,#reactionControls canvas')].every(c=>
+                Check(Js(w,@"return [...document.querySelectorAll('#poses canvas,.choices canvas,#reactions canvas,#reactionControls canvas')].every(c=>
                     c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(x=>x>0))")=="true","preview canvas");
                 Check(Js(w,@"document.getElementById('reactionStyles').click();
                     const buttons=[...document.querySelectorAll('#reactions [data-effect]')];
@@ -167,7 +182,7 @@ namespace Hypr
                         const cycle=b.dataset.reaction==='sleep'&&!reduce.matches;
                         if(toggle.checked || q('state').textContent!==(cycle?'Покой':labels[b.dataset.reaction]))return false;
                         if(!cycle)return true;
-                        if(q('motionPanel').hidden || !q('sleepDelay').disabled)return false;
+                        if(q('timingPanel').hidden || !q('sleepDelay').disabled)return false;
                         if(demoPose('sleep',demoStart+2000)!=='sleep' || sample.idleMs<=5000)return false;
                         return demoPose('sleep',demoStart+6100)==='dot' && sample.wakeAt===demoStart+6000;
                     })")=="true","reaction demos independent of toggles");
@@ -212,7 +227,7 @@ namespace Hypr
                     })")=="true","six browser previews");
                 Js(w,"document.getElementById('commonGroup').click()");
                 Js(w,@"const q=s=>document.querySelector(s);
-                    q('#native').click(); q('#theme').click();
+                    q('#morph').click(); q('#theme').click();
                     q('#trailSize').value=23;
                     q('#typingStyles').click();
                     q('#typing:not([hidden]) button:last-child').click();
@@ -253,11 +268,18 @@ namespace Hypr
                     drawDrop(c,{length:0,diameter:8},false,cursorTint(.5));
                     const p=c.getImageData(10,2,1,16).data;
                     return borderColor==='#767676' && p[4*4]-p[11*4]>100 && Math.abs(p[4]-p[14*4])<8")=="true","white accent on a dark cursor");
-                Js(w,@"for(const id of ['context','diskOn','ripple'])document.getElementById(id).click();
+                Check(Js(w,@"const q=id=>document.getElementById(id);
+                    if(!q('stylePanel').contains(q('diskPalette')) || !q('formPanel').contains(q('diskSize')))return false;
+                    q('diskOn').click();
+                    const disabled=q('customDisk').disabled && q('diskPalette').firstElementChild.disabled && q('diskSize').disabled;
+                    q('diskOn').click();
+                    return disabled && !q('customDisk').disabled && !q('diskSize').disabled;")=="true","halo color and size controls");
+                Js(w,@"for(const id of ['context','ripple'])document.getElementById(id).click();
                     for(const id of ['custom','customDisk','customAccent']){
                       const p=document.getElementById(id);p.value='#ffc64d';
                       p.dispatchEvent(new Event('input',{bubbles:true}));p.dispatchEvent(new Event('change',{bubbles:true}));
                     }");
+                Js(w,"document.getElementById('diskOn').click()");
                 Wait(()=>app.settings.diskColor=="#ffc64d" && app.settings.accent=="#ffc64d","color controls");
                 Check(!app.settings.context && !app.settings.ripple && !app.settings.diskOn && app.settings.color=="#ffc64d","switches");
                 Check(Js(w,@"return borderColor==='#000000'")=="true","auto outline for light colors");
@@ -275,13 +297,19 @@ namespace Hypr
                 w=app.window;
                 Ready(w);
                 Check(Js(w,"return document.querySelector('#size').valueAsNumber")=="9","reload UI");
+                Check(Js(w,"return root.lang==='ru' && $('language').value==='ru'")=="true","reload language");
                 Check(Js(w,"return outline==='#2475ac' && borderColor===outline && !!document.querySelector('#outlineControls .chosen')")=="true","reload outline");
                 Check(Js(w,"return reactionChecks.length===18 && reactionChecks.every(x=>!x.checked)")=="true","reload reactions and effects");
                 Check(Js(w,"return hotkeyMods===6 && hotkeyKey===75 && excluded[0]==='Example.exe'")=="true","reload shortcut and exclusions");
                 Check(Js(w,"return document.getElementById('typingStartDelay').valueAsNumber===300 && sleepDelay.disabled && sleepDelay.valueAsNumber===23")=="true","reload timings");
                 Check(Js(w,"return !document.getElementById('hotkeyOn').checked")=="true","reload hotkey preference");
                 Check(Js(w,"return document.getElementById('typingThreshold').valueAsNumber===7 && document.getElementById('typingDelay').valueAsNumber===1550")=="true","reload typing settings");
-                Js(w,"document.querySelector('#morph').click();document.querySelector('#reset').click()");
+                Check(Js(w,@"const q=id=>document.getElementById(id);
+                    if(q('morph').getAttribute('aria-checked')==='false')q('morph').click();
+                    q('reset').click();if(!q('resetPrompt').open)return false;
+                    q('cancelReset').click();if(q('size').valueAsNumber!==9)return false;
+                    q('reset').click();q('confirmReset').click();
+                    return !q('resetPrompt').open;")=="true","reset confirmation and cancellation");
                 Wait(()=>app.settings.enabled && app.settings.size==6,"reset");
                 app.Flush();
                 var reset=storage.Load();
@@ -299,6 +327,10 @@ namespace Hypr
                 w.Basic(new InvalidOperationException("test renderer exit"));
                 Check(!w.ready && w.refreshBasic!=null && w.web.IsDisposed,"fallback after WebView2 failure");
                 var size=(NumericUpDown)w.Controls.Find("size",true)[0];
+                var language=(ComboBox)w.Controls.Find("language",true)[0];
+                Check(language.SelectedIndex==1,"fallback language");
+                language.SelectedIndex=0;
+                Check(app.settings.language=="en","change language in basic settings");
                 foreach(string id in new[]{"releaseOn","pickOn","penOn"})
                     Check(((CheckBox)w.Controls.Find(id,true)[0]).Checked,"fallback "+id);
                 size.Value=12;
@@ -845,6 +877,7 @@ namespace Hypr
                     File.WriteAllText(prefs.file,prefs.json.Serialize(new {linkChoice=3,hoverSize=160,light=false}));
                     var migrated=prefs.Load();
                     Check(!migrated.light && migrated.hoverSize==100,"legacy dot size");
+                    Check(migrated.language=="ru" && new Settings{language="invalid"}.Validate().language=="en","language migration");
                     Check(migrated.releaseOn && migrated.pickOn &&
                         migrated.penOn,"default effects when upgrading");
                     Check(migrated.typingThreshold==3 && migrated.typingDelay==900,"legacy typing settings");

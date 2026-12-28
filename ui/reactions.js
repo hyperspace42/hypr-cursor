@@ -20,7 +20,7 @@ effectGroups.forEach((button,i)=>{
     $('panels').scrollTop=0;
   };
 });
-for(const input of $('effectsPanel').querySelectorAll('input,#forbidden')){
+for(const input of $('effectsPanel').querySelectorAll('input:not(#ripple),#forbidden')){
   const row=input.closest('.toggle');
   function preview(){
     if($('bench').hidden||input.closest('[hidden]'))return;
@@ -129,7 +129,7 @@ function drawExperiment(c,now){
   const factor=clamp(Math.min((zoom.clientHeight-85)/Math.max(5*d,disk+2*d,sliderRoom),
     (zoom.clientWidth-48)/Math.max(7*d,disk+4*d,sliderRoom)),.5,21);
   const unit=zoom.width/zoom.clientWidth,scale=factor*unit;
-  const magnification='×'+String(Math.floor(factor*10)/10).replace('.',',');
+  const magnification='×'+String(Math.floor(factor*10)/10).replace('.',root.lang==='en'?'.':',');
   if($('factor').textContent!==magnification)$('factor').textContent=magnification;
   c.save();
   c.translate(zoom.width*.5,zoom.height*.5+12*unit);
@@ -202,7 +202,8 @@ function drawExperiment(c,now){
 $('reactionControls').addEventListener('click',event=>{
   const button=event.target.closest('[data-reaction]');
   if(button?.dataset.reaction==='sleep'){
-    if($('motionPanel').hidden)document.querySelector('[aria-controls="motionPanel"]').click();
+    if($('timingPanel').hidden)document.querySelector('[aria-controls="timingPanel"]').click();
+    gallery('reaction');
     $('sleepTiming').scrollIntoView({block:'nearest',behavior:reduce.matches?'instant':'smooth'});
   }
   if(button)previewReaction(button.dataset.reaction);

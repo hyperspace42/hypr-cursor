@@ -76,7 +76,7 @@ namespace Hypr
         {
             if(!s.enabled)role=0;
             if(role==requested && (role==0 || last==s && dpi==scale))return;
-            if(!Restore())throw new InvalidOperationException("Не удалось вернуть системный курсор.");
+            if(!Restore())throw new InvalidOperationException(s.T("Could not restore the system cursor.","Не удалось вернуть системный курсор."));
             requested=role; last=s; scale=dpi;
             if(!Supported(role))return;
             IntPtr dot=Layer.MenuDot(s,dpi);

@@ -12,6 +12,7 @@ namespace Hypr
         public double size=6, trailSize=15, hoverSize=100, gap=3, edge=1, diskSize=20, backing=25;
         public double duration=560, spring=45, stretch=55, scrollSize=85;
         public string feel="elastic";
+        public string language="en";
         public double dotDeform=100,otherDeform=100;
         public bool adaptiveOn,gamePause=true,batterySaver,hideCapture;
         public string[] excluded=new string[0];
@@ -29,9 +30,10 @@ namespace Hypr
         public string color="#161616", accent="#ff7166", diskColor="#959595", outline="auto";
         [ScriptIgnore] public bool reduced;
 
-        static double Limit(double n, double min, double max)
+        internal string T(string en,string ru) { return language=="ru" ? ru : en; }
+        double Limit(double n, double min, double max)
         {
-            if (double.IsNaN(n) || double.IsInfinity(n)) throw new FormatException("Некорректное число");
+            if (double.IsNaN(n) || double.IsInfinity(n)) throw new FormatException(T("Invalid number","Некорректное число"));
             return Math.Min(max, Math.Max(min,n));
         }
         static string Hex(string hex, string fallback)
@@ -42,10 +44,11 @@ namespace Hypr
         }
         internal Settings Validate()
         {
+            if (language!="ru") language="en";
             if(hotkeyMods<0 || hotkeyMods>7 || hotkeyKey==123 ||
                 !(hotkeyKey>=112 && hotkeyKey<=135 || hotkeyMods!=0 &&
                   (hotkeyKey>=48 && hotkeyKey<=57 || hotkeyKey>=65 && hotkeyKey<=90 || hotkeyKey>=96 && hotkeyKey<=105)))
-                throw new FormatException("Выбери сочетание с Ctrl, Alt, Shift или функциональную клавишу, кроме F12");
+                throw new FormatException(T("Use Ctrl, Alt, Shift or a function key other than F12","Выбери сочетание с Ctrl, Alt, Shift или функциональную клавишу, кроме F12"));
             size=Limit(size,5,20); trailSize=Limit(trailSize,0,48); hoverSize=Limit(hoverSize,85,230);
             gap=Limit(gap,1,12); edge=Limit(edge,0,2); diskSize=Limit(diskSize,8,64);
             backing=Limit(backing,0,100); duration=Limit(duration,200,1100); spring=Limit(spring,0,100);
@@ -53,11 +56,11 @@ namespace Hypr
             dotDeform=Limit(dotDeform,0,150); otherDeform=Limit(otherDeform,0,150);
             if(feel!="soft" && feel!="precise")feel="elastic";
             if(excluded==null)excluded=new string[0];
-            if(excluded.Length>64)throw new FormatException("Не больше 64 исключений");
+            if(excluded.Length>64)throw new FormatException(T("You can exclude up to 64 apps","Не больше 64 исключений"));
             foreach(var exe in excluded)
                 if(string.IsNullOrWhiteSpace(exe) || exe.Length>220 || exe.Length<=4 ||
                     !exe.EndsWith(".exe",StringComparison.OrdinalIgnoreCase) || exe.IndexOfAny(Path.GetInvalidFileNameChars())>=0)
-                    throw new FormatException("Укажи имя файла приложения с расширением .exe");
+                    throw new FormatException(T("Enter the app file name with its .exe extension","Укажи имя файла приложения с расширением .exe"));
             typingChoice=(int)Limit(typingChoice,0,2);
             typingThreshold=(int)Limit(typingThreshold,1,10);
             typingStartDelay=50*(int)Math.Round(Limit(typingStartDelay,0,2000)/50,MidpointRounding.AwayFromZero);
@@ -67,7 +70,7 @@ namespace Hypr
             outline=Hex(outline,"auto");
             if (bindings==null) bindings=new Dictionary<string,string>();
             foreach (var pair in bindings)
-                if (!AdobeCatalog.Valid(pair.Key,pair.Value)) throw new FormatException("Неизвестная привязка курсора");
+                if (!AdobeCatalog.Valid(pair.Key,pair.Value)) throw new FormatException(T("Unknown cursor mapping","Неизвестная привязка курсора"));
             return this;
         }
         internal Settings Bind(string kind,string fingerprint)
@@ -101,9 +104,11 @@ namespace Hypr
         internal Settings Load()
         {
             if (!File.Exists(file)) return new Settings();
-            if (new FileInfo(file).Length>131072) throw new InvalidDataException("Слишком большой файл настроек");
+            if (new FileInfo(file).Length>131072) throw new InvalidDataException("The settings file is too large.");
             var data=json.Deserialize<Dictionary<string,object>>(File.ReadAllText(file));
-            if (data==null) throw new InvalidDataException("Пустые настройки");
+            if (data==null) throw new InvalidDataException("The settings file is empty.");
+            // Existing installations used Russian before there was a language switch.
+            if (!data.ContainsKey("language")) data["language"]="ru";
             bool legacy=data.Remove("linkChoice");
             data.Remove("selectionOn"); // Retired in 1.0.9. Preserve every other saved preference.
             data.Remove("fastScrollOn");

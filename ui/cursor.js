@@ -49,17 +49,17 @@ let shown='link',demoStart=0,previewDirty=true;
 let typingChoice=0,typed=0,typeTimer=0,typeStart=Infinity,typeEnd=0,resumeUntil=0,typingPreview='';
 const typing=[...$('typing').children];
 const reactions=[...$('reactions').querySelectorAll('[data-effect]')],effects=reactions.map(el=>el.dataset.effect);
-const reactionChecks=[...document.querySelectorAll('#reactions input,#reactionControls input,#sleepTiming input[type=checkbox],#effectsPanel input')];
+const reactionChecks=[...document.querySelectorAll('#reactions input,#reactionControls input,#timingPanel input[type=checkbox],#effectsPanel input:not(#ripple)')];
 const clipboardActions=['copy','paste','cut'];
 const demos={copy:1600,paste:1600,cut:1600,longPress:2200,fastScroll:2000,pan:2550,sleep:6960};
 const loops=kind=>kind==='busy'||kind==='working';
 effects.push('longPress','busy','working','sleep');
-const families={typing,reaction:reactions};
+const families={state:[...$('poses').children],reaction:reactions,typing};
 Object.assign(labels,{copy:'Копирование',paste:'Вставка',cut:'Вырезание',right:'Правая кнопка',middle:'Нажатие колеса',pan:'Автопрокрутка',sleep:'Сон'});
 Object.assign(labels,{longPress:'Долгое нажатие',busy:'Загрузка',working:'Фоновая загрузка',fastScroll:'Быстрый скролл'});
 let effect='',effectTimer=0,restTimer=0,reactionTimer=0,pan=null;
-let family='typing';
-const poseButtons=[...$('poses').children];
+let family='state';
+const poseButtons=families.state;
 const tools={
   ae:[
     ['aeAnchor','Якорь','Перемещение опорной точки слоя'],
@@ -109,18 +109,18 @@ function toolKind(){
 function showBinding(status,message){
   const hint=$('toolHint'),button=$('bindAdobe');
   const messages={
-    armed:'Наведи нужный курсор в программе и нажми F8 в течение 30 с.',
-    saved:'Курсор привязан к инструменту.',
-    removed:'Привязка снята. Работает автоматическое распознавание.',
-    expired:'Время вышло. Нажми «Привязать», чтобы повторить.',
-    error:'Не удалось привязать курсор. Попробуй ещё раз.',
-    cancelled:'Привязка отменена.'
+    armed:tr('Наведи нужный курсор в программе и нажми F8 в течение 30 с.'),
+    saved:tr('Курсор привязан к инструменту.'),
+    removed:tr('Привязка снята. Работает автоматическое распознавание.'),
+    expired:tr('Время вышло. Нажми «Привязать», чтобы повторить.'),
+    error:tr('Не удалось привязать курсор. Попробуй ещё раз.'),
+    cancelled:tr('Привязка отменена.')
   };
   if(status!=='armed')binding='';
   button.setAttribute('aria-pressed',!!binding);
-  button.querySelector('span').textContent=binding?'Отменить':boundTools.has(toolKind())?'Отвязать':'Привязать';
+  button.querySelector('span').textContent=binding?tr('Отменить'):boundTools.has(toolKind())?tr('Отвязать'):tr('Привязать');
   if(status)hint.dataset.status=status;else delete hint.dataset.status;
-  hint.textContent=message||messages[status]||(toolKind()===app+'Select'?'Выбор и перемещение без смены формы':currentTool()[2]);
+  hint.textContent=message||messages[status]||(toolKind()===app+'Select'?tr('Выбор и перемещение без смены формы'):tr(currentTool()[2]));
 }
 function cancelBinding(){
   if(!binding)return;
@@ -252,19 +252,25 @@ function toolThumbnails(){
   if(!app)return;
   for(const button of toolCards)drawToolCard(button.querySelector('canvas'),button.dataset.tool);
 }
-function openTools(){
-  $('toolTitle').textContent='Инструменты '+$(app+'Mode').getAttribute('aria-label');
+const toolName=(kind,name)=>root.lang==='en'&&kind==='prUIFInsert'?'Insert':tr(name);
+function openTools(relabel=false){
+  const program=$(app+'Mode').getAttribute('aria-label');
+  $('toolTitle').textContent=root.lang==='en'?program+' tools':'Инструменты '+program;
   $('allCursors').querySelector('span').textContent=adobeTools[app].length;
   $('toolCards').replaceChildren(...tools[app].map(([kind,name,description],i)=>{
     const button=document.createElement('button');
-    button.dataset.tool=kind;button.title=description;
+    button.dataset.tool=kind;button.title=tr(description);
     button.setAttribute('aria-keyshortcuts',i+1);
-    button.innerHTML='<small>'+(i+1)+'</small><canvas width="192" height="144" aria-hidden="true"></canvas>'+name;
+    button.innerHTML='<small>'+(i+1)+'</small><canvas width="192" height="144" aria-hidden="true"></canvas>'+toolName(kind,name);
     animateCard(button,kind);
     button.onclick=()=>chooseTool(i);
     return button;
   }));
-  toolThumbnails();selectTool(toolIndex[app]);
+  toolThumbnails();
+  if(relabel){
+    mark([...toolCards],toolIndex[app]);
+    showBinding(binding?'armed':'');
+  }else selectTool(toolIndex[app]);
 }
 const catalog=$('catalog'),catalogQuery=$('catalogQuery'),catalogItems=$('catalogItems'),catalogGroups=$('catalogGroups');
 const browse={ae:{group:'',query:'',scroll:0},pr:{group:'',query:'',scroll:0}};
@@ -283,16 +289,17 @@ function filterCatalog(){
   }
   const first=visibleTools[0];
   if(first)first.tabIndex=0;
-  $('catalogCount').textContent=visibleTools.length+' из '+adobeTools[app].length;
+  $('catalogCount').textContent=visibleTools.length+' '+tr('из')+' '+adobeTools[app].length;
   catalogItems.lastElementChild.hidden=visibleTools.length>0;
   catalogItems.scrollTop=0;
 }
 function openCatalog(){
   const rows=adobeTools[app],state=browse[app],counts=new Map([['',rows.length]]);
-  $('catalogTitle').textContent='Курсоры '+$(app+'Mode').getAttribute('aria-label');
+  const program=$(app+'Mode').getAttribute('aria-label');
+  $('catalogTitle').textContent=root.lang==='en'?program+' cursors':'Курсоры '+program;
   catalogQuery.value=state.query;
   const empty=document.createElement('p');
-  empty.textContent='Ничего не найдено. Измени запрос или выбери другую группу.';
+  empty.textContent=tr('Ничего не найдено. Измени запрос или выбери другую группу.');
   catalogItems.replaceChildren(...rows.map(([kind,name,group,original],i)=>{
     counts.set(group,(counts.get(group)||0)+1);
     const quick=tools[app].findIndex(row=>row[0]===kind);
@@ -300,11 +307,12 @@ function openCatalog(){
     canvas.width=144;canvas.height=108;canvas.setAttribute('aria-hidden','true');
     drawToolCard(canvas,kind);
     card.dataset.group=group;card.dataset.cursor=kind;
-    card.dataset.search=searchable([name,original,kind,tools[app][quick]?.[1],kind===app+'Select'?'прямой выбор перемещение':''].join(' '));
-    card.title=[name,original.split(',').slice(0,3).join(', '),boundTools.has(kind)?'Привязан':''].filter(Boolean).join(' · ');
+    const caption=toolName(kind,name);
+    card.dataset.search=searchable([caption,name,original,kind,tr(tools[app][quick]?.[1]),kind===app+'Select'?'direct select move прямой выбор перемещение':''].join(' '));
+    card.title=[caption,original.split(',').slice(0,3).join(', '),boundTools.has(kind)?tr('Привязан'):''].filter(Boolean).join(' · ');
     card.setAttribute('aria-pressed',kind===toolKind());
     card.classList.toggle('bound',boundTools.has(kind));
-    label.textContent=name;card.append(canvas,label);
+    label.textContent=caption;card.append(canvas,label);
     animateCard(card,kind);
     card.onclick=()=>{
       catalog.close();
@@ -316,7 +324,7 @@ function openCatalog(){
   }),empty);
   catalogGroups.replaceChildren(...Array.from(counts,([group,n])=>{
     const button=document.createElement('button'),count=document.createElement('small');
-    count.textContent=n;button.dataset.group=group;button.append(group||'Все',count);
+    count.textContent=n;button.dataset.group=group;button.append(tr(group||'Все'),count);
     button.onclick=()=>{state.group=group;filterCatalog()};
     return button;
   }));
@@ -357,15 +365,17 @@ catalog.onkeydown=e=>{
   visibleTools[clamp(target[e.key],0,visibleTools.length-1)].focus();
 };
 function showPose(kind){
-  shown=kind==='reaction'?'dot':kind;
-  if(kind in families){
-    family=kind;
-    for(const [key,items] of Object.entries(families))items[0].parentNode.hidden=key!==kind;
-    mark([...$('families').children],Object.keys(families).indexOf(kind));
-    $('choiceHint').hidden=kind==='reaction';
-    $('autoHint').hidden=kind!=='reaction';
-  }
+  shown=kind==='reaction'?'dot':kind==='state'?'link':kind;
+  if(kind in families)gallery(kind);
   play(false);
+}
+function gallery(kind){
+  family=kind;
+  for(const [key,items] of Object.entries(families))items[0].parentNode.hidden=key!==kind;
+  mark([...$('families').children],Object.keys(families).indexOf(kind));
+  $('choiceHint').hidden=kind!=='typing';
+  $('stateHint').hidden=kind!=='state';
+  $('autoHint').hidden=$('reactionRows').hidden=$('reactionControls').hidden=kind!=='reaction';
 }
 function chooseShape(kind,i){
   typingChoice=i;
@@ -374,7 +384,7 @@ function chooseShape(kind,i){
   showPose(kind);
 }
 for(const [kind,items] of Object.entries(families)){
-  if(kind!=='reaction')items.forEach((b,i)=>b.onclick=()=>chooseShape(kind,i));
+  if(kind==='typing')items.forEach((b,i)=>b.onclick=()=>chooseShape(kind,i));
   $(kind+'Styles').onclick=()=>showPose(kind);
 }
 const rightMs=430;
@@ -411,7 +421,7 @@ function demoPose(kind,now){
   if(kind==='sleep'&&reactionTimer&&!soft){
     // Compress only the waiting time. The wake impulse plays at real speed.
     const delay=sleepDelay.valueAsNumber*1000;
-    const stage=ms<1550?'Покой':ms<4800?'Сон':ms<6000?'Глубокий сон':'Пробуждение';
+    const stage=ms<1550?tr('Покой'):ms<4800?tr('Сон'):ms<6000?tr('Глубокий сон'):tr('Пробуждение');
     if($('state').textContent!==stage)$('state').textContent=stage;
     if(ms<6000){
       sample.idleMs=ms<1550?delay*ms/1550:delay+(ms-1550)*4;
@@ -422,15 +432,16 @@ function demoPose(kind,now){
   }
   return kind;
 }
-poseButtons.forEach(b=>b.onclick=()=>showPose(b.dataset.pose));
+poseButtons.forEach(b=>b.onclick=()=>{showPose(b.dataset.pose);gallery('state')});
 document.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey||e.repeat||e.isComposing)return;
   if(e.target.closest('textarea,select,dialog,input:not([type=range]):not([type=checkbox]),[contenteditable]'))return;
   if(app){
     if(/^[1-7]$/.test(e.key))chooseTool(+e.key-1);
-  }else if(family!=='reaction'&&/^[1-3]$/.test(e.key))chooseShape(family,+e.key-1);
+  }else if(family==='typing'&&/^[1-3]$/.test(e.key))chooseShape(family,+e.key-1);
 });
 function setTest(on,program=''){
+  if(!on&&document.body.classList.contains('focus'))expand(false);
   stopExperiment();
   stopCard();
   if(program!==app)displayedTool=previousTool='';
@@ -438,12 +449,13 @@ function setTest(on,program=''){
   if(on||program||app)play(false);
   app=program;
   $('bench').hidden=on;$('playground').hidden=!on;
+  if($('adaptiveOn').checked)setOutline(outline);
   $('previewMode').setAttribute('aria-pressed',!on&&!app);$('testMode').setAttribute('aria-pressed',on);
   for(const key of ['ae','pr']){
     $(key+'Mode').setAttribute('aria-pressed',app===key);
     $(key+'On').parentElement.hidden=app!==key;
   }
-  $('poses').hidden=$('demo').hidden=$('windowsShelf').hidden=!!app;
+  $('demo').hidden=$('windowsShelf').hidden=!!app;
   $('toolPlay').hidden=$('toolHint').hidden=$('appOptions').hidden=$('appShelf').hidden=!app;
   if(app)openTools();else $('zoomDirection').hidden=true;
   measure();evaluate();
@@ -485,7 +497,7 @@ function evaluate(el=lastTarget){
   if(!demoTimer)previewMode=app?'dot':wheelMode||typingPreview||shown;
   mark(poseButtons,poseButtons.findIndex(b=>b.dataset.pose===previewMode));
   aim(cursorBody,mode);
-  $('state').textContent=experiment?.label||(app?currentTool()[1]:labels[previewMode]);
+  $('state').textContent=experiment?.label||(app?toolName(toolKind(),currentTool()[1]):tr(labels[previewMode]));
   aim(sample,previewMode);
   root.classList.toggle('live-pointer',over&&custom&&!touch);
   wake();
@@ -607,7 +619,11 @@ function stepBody(b,step,wheel){
   }
   const clip=clipboardActions.includes(b.nextEffect);
   if(!step||!v.reaction)b.clipboard=false;
-  if(step&&clip&&from==='text'&&!v.typing&&!v.scrollX&&!v.scrollY)b.clipboard=true;
+  if(!b.clipboard&&v.caretPaste)v.caretPaste=v.pickup=u.pickup=0;
+  if(step&&clip&&from==='text'&&!v.typing&&!v.scrollX&&!v.scrollY){
+    b.clipboard=true;
+    if(b.nextEffect==='paste')v.caretPaste=1;
+  }
   let lettering=b.clipboard&&(clip||to==='text'||to==='wheel');
   if(b.clipboard&&!clip&&to!=='pair')g.angle=v.angle;
   if(lettering&&clip){
@@ -675,12 +691,25 @@ function stepBody(b,step,wheel){
     v.reverse=1-v.reverse;u.reverse=-u.reverse;
   }
   const age=bodyClock(b)-b.started;
-  g.pickup=b.clipboard&&clip&&b.effect==='paste'&&age>=55&&age<285?1:0;
+  const direct=v.caretPaste===1&&b.effect==='paste'&&(clip||to==='text');
+  if(direct){
+    const scale=Math.sqrt(+radius.value/6);
+    g.bar=6.8*scale;g.diameter=5*scale;
+  }else if(v.caretPaste)v.caretPaste=Math.max(0,v.caretPaste-step[4]/rate/.14);
+  g.pickup=direct?+(age>=155):+(b.clipboard&&clip&&b.effect==='paste'&&age>=55&&age<285);
   for(const key in g){
     if(key==='ink')continue;
+    if(direct&&key==='pickup'){
+      active=integrate(v,u,g,key,springStep(step[4]/rate,17,.75))||active;
+      continue;
+    }
     if(key==='rush'){
       if(v.rush||g.rush)active=integrate(v,u,g,key,step&&springStep(step[4]/rate,24,1))||active;
       continue;
+    }
+    if(direct&&!clip&&key==='reaction'){
+      v.reaction=Math.max(0,clamp(v.reaction)-step[4]/rate/clamp(duration.value*.0007,.34,.44));
+      u.reaction=0;active=active||v.reaction>0;continue;
     }
     if(step&&key==='reaction'&&b.effect==='grab'){
       const travel=step[4]/rate*1000/(g.reaction?revealTime():clamp(+duration.value*.63,260,590));
@@ -751,6 +780,16 @@ function paint(c,p,resolution,cap,press,tone){
   const beadY=separate+(writing?length*.5:0),shift=separate*axial;
   const beadTint=lerp(1,smooth(clamp(pickup*2)),axial);
   const waist=clip?Math.min(beadY,p.glue*8*(1-axial*pickup)+r*axial*4*pickup*(1-pickup)):0;
+  const direct=clip&&p.caretPaste?smooth(p.caretPaste):0;
+  const slide=direct?p.pickup*(.56+.44*p.pickup):0;
+  const landed=direct?smooth(clamp((slide-.84)/.16)):0;
+  const charge=direct?smooth(clamp(clip/(.8+.2*landed))):0;
+  const unwind=landed*(1-charge),cushion=1.6*r*unwind*charge*charge,relief=charge*(1-.5*unwind);
+  const lift=charge*(1-smooth(clamp(slide/.83)));
+  const landing=-stem-1.6*r*lift+1.87*stem*slide+cushion;
+  const bandY=lerp(landing,-1.11*(stem+r),unwind),bandWidth=lerp(1.46*r,stem+r,unwind*(1+.5*charge));
+  const dropY=lerp(landing,bandY,.78);
+  const top=-stem+1.24*r*lift,bottom=stem*(1-.09*lift)+cushion;
   const tilt=clip&&writing?p.angle*extent/(extent+travel):p.angle;
   const stemCos=tilt===p.angle?cos:Math.cos(tilt),stemSin=tilt===p.angle?sin:Math.sin(tilt);
   const sideSign=p.wheelSide||1,rawX=p.rawX??p.scrollX,rawY=p.rawY??p.scrollY;
@@ -777,7 +816,8 @@ function paint(c,p,resolution,cap,press,tone){
   const spanWheel=Math.max(front,back);
   const ex=Math.max(r+xSpan,inkRadius+Math.abs(ux)*spanWheel,clip?r+Math.abs(sin)*stem:0,p.boundX||0,
     writing?inkRadius+Math.abs(turnSin)*(Math.max(bar,beadY+shift)+length*.02):0)+1;
-  const ey=Math.max(r+xSpan+Math.max(bar,beadY+shift),inkRadius+Math.abs(uy)*spanWheel,p.boundY||0)+1+.08*cap.length;
+  const ey=Math.max(r+xSpan+Math.max(bar,beadY+shift),inkRadius+Math.abs(uy)*spanWheel,p.boundY||0,
+    direct?Math.max(stem,Math.abs(dropY))+1.6*r:0)+1+.08*cap.length;
   const dx=cap.length*cap.x,dy=cap.length*cap.y-(p.lift||0);
   const junction=Math.min(r,length,1.35*Math.abs((ux*turnCos-uy*turnSin)*dy-(uy*turnCos+ux*turnSin)*dx));
   const path=[];
@@ -860,6 +900,13 @@ function paint(c,p,resolution,cap,press,tone){
         offset-=beadY;
         d=lerp(d,Math.sqrt(x*x+offset*offset),p.rhythm)-p.glue;
         tint=lerp(tint,beadTint*smooth(clamp(.5-(y+shift)/r*.63)),p.rhythm);
+        if(direct){
+          const shaft=Math.sqrt(stemX**2+(stemY-clamp(stemY,top,bottom))**2)+.09*r*relief;
+          const bead=Math.sqrt(stemX**2+(stemY-dropY)**2)-.24*r*relief;
+          const pigment=smooth(clamp(1.45-Math.abs(stemY-bandY)/bandWidth));
+          d=lerp(d,join(shaft,bead,.84*r*relief),direct);
+          tint=lerp(tint,lerp(smooth(clamp(.34-stemY/(stem+r))),pigment,charge+unwind*(1-unwind)),direct);
+        }
       }
       if(dots){
         d+=p.retire;
@@ -1208,7 +1255,7 @@ function draw(canvas,large,now){
       d*1.2+scrollSpan(d)*1.44,d*3.4,d+gap+14,d+.5*+$('trailSize').value);
     const width=app?Math.max(limit,7.6*d):Math.max(limit,3.35*d+2*gap,1.15*+$('trailSize').value+d);
     const magnify=clamp(Math.min((canvas.clientHeight-(app?138:100))/limit,(canvas.clientWidth-48)/width),1,21);
-    const factor='×'+String(Math.floor(magnify*10)/10).replace('.',',');
+    const factor='×'+String(Math.floor(magnify*10)/10).replace('.',root.lang==='en'?'.':',');
     if($('factor').textContent!==factor)$('factor').textContent=factor;
     scale=unit*magnify;
     offset=app?0:tail*.39;
@@ -1223,6 +1270,18 @@ function draw(canvas,large,now){
 }
 function thumbnails(){
   toolThumbnails();
+  for(const button of poseButtons){
+    const b=body(),kind=button.dataset.pose,canvas=button.querySelector('canvas'),c=canvas.getContext('2d');
+    aim(b,kind);
+    Object.assign(b.value,b.goal);
+    b.effect=b.nextEffect;b.typing=typingChoice;
+    if(kind==='resize')b.value.angle=Math.PI/4;
+    const d=b.value.diameter,tail=kind==='flow'?+$('trailSize').value:0;
+    const k=Math.min(6.6,112/Math.max(17,2.4*d,d+2*(b.value.bar+b.value.cross),d+scrollSpan(d)),182/(kind==='typing'?3*d+2*b.value.gap:d+tail));
+    c.resetTransform();c.clearRect(0,0,canvas.width,canvas.height);
+    c.translate(96+tail*k*.43,60-tail*k*.18);c.scale(k,k);
+    render(c,b,k,1,false,true);
+  }
   for(const group of [typing,reactions]){
     const b=body(),isTyping=group===typing;
     Object.assign(b.value,{diameter:6,typing:+isTyping});
@@ -1566,36 +1625,38 @@ document.addEventListener('keydown',e=>{
 document.querySelector('aside').addEventListener('focusin',()=>{if(!over)evaluate()});
 function selectMode(on){
   if(!on){play(false);clearTyping();clearWheel();clearEffect();endHold();cursorBody.ringAt=-1e9}
-  custom=on;$('native').setAttribute('aria-pressed',!on);$('morph').setAttribute('aria-pressed',on);evaluate();
+  custom=on;$('morph').setAttribute('aria-checked',on);
+  $('morph').querySelector('span').textContent=on?tr('Включён'):tr('Выключен');evaluate();
   rest();
 }
-$('native').onclick=()=>selectMode(false);$('morph').onclick=()=>selectMode(true);
+$('morph').onclick=()=>selectMode(!custom);
 function nameButton(el,name){el.setAttribute('aria-label',name);el.title=name}
 function setTheme(light){
   root.classList.toggle('light',light);
   if($('adaptiveOn').checked)setOutline(outline);
-  nameButton($('theme'),light?'Тёмная тема':'Светлая тема');
+  nameButton($('theme'),light?tr('Тёмная тема'):tr('Светлая тема'));
 }
 $('theme').onclick=()=>setTheme(!root.classList.contains('light'));
 const sliders=[...document.querySelectorAll('input[type=range]')];
-const originalPalette=document.querySelector('.palette'),accentPalette=$('accentPalette'),diskPalette=$('diskPalette');
+const originalPalette=$('custom').closest('.palette'),accentPalette=$('accentPalette'),diskPalette=$('diskPalette');
 for(const palette of [accentPalette,diskPalette]){
   for(const child of originalPalette.children)palette.append(child.cloneNode(true));
   const picker=palette.querySelector('input');
   picker.id=palette===diskPalette?'customDisk':'customAccent';
-  picker.setAttribute('aria-label',palette===diskPalette?'Свой цвет круга':'Свой цвет акцента');
+  picker.setAttribute('aria-label',palette===diskPalette?tr('Свой цвет ореола'):tr('Свой цвет акцента'));
 }
 diskPalette.firstElementChild.style.setProperty('--color','#959595');
-diskPalette.firstElementChild.setAttribute('aria-label','Серый');
+diskPalette.firstElementChild.setAttribute('aria-label',tr('Серый'));
 diskPalette.children[3].style.setProperty('--color','#161616');
-diskPalette.children[3].setAttribute('aria-label','Чёрный');
+diskPalette.children[3].setAttribute('aria-label',tr('Чёрный'));
 const luma=([r,g,b])=>299*r+587*g+114*b;
 function setOutline(value){
   outline=value;
   const adaptive=$('adaptiveOn');
   if(value!=='auto')adaptive.checked=false;
   const a=luma(normalRGB),b=luma(activeRGB);
-  const auto=adaptive.checked?(root.classList.contains('light')?'#101010':'#ffffff'):
+  const lightGround=$('bench').hidden?root.classList.contains('light'):$('monitor').dataset.ground==='light';
+  const auto=adaptive.checked?(lightGround?'#101010':'#ffffff'):
     Math.min(a,b)<55000&&Math.max(a,b)>210000?'#767676':a+b>=300000?'#000000':'#ffffff';
   borderColor=outline==='auto'?auto:outline;
   opposing=outline==='auto'&&borderColor==='#767676';
@@ -1611,7 +1672,7 @@ function setOutline(value){
   picker.parentNode.classList.toggle('chosen',!preset);
   picker.parentNode.style.setProperty('--color',borderColor);
   picker.parentNode.style.setProperty('--contrast',luma(borderRGB)>=150000?'#161616':'white');
-  picker.parentNode.title='Свой цвет контура · '+borderColor.toUpperCase();
+  picker.parentNode.title=tr('Свой цвет контура · ')+borderColor.toUpperCase();
   previewDirty=true;
   thumbnails();wake();
 }
@@ -1621,7 +1682,7 @@ function tint(palette,value){
   const rgb=value.match(/\w\w/g).map(n=>parseInt(n,16));
   if(palette===originalPalette){color=value;normalRGB=rgb;root.style.setProperty('--cursor',value)}
   else if(palette===diskPalette)diskColor=value;
-  else{accent=value;activeRGB=rgb;root.style.setProperty('--accent',value)}
+  else{accent=value;activeRGB=rgb;root.style.setProperty('--cursorAccent',value)}
   palette.parentElement.querySelector('output').value=value.toUpperCase();
   palette.querySelector('input').value=value;
   let preset=false;
@@ -1639,13 +1700,14 @@ for(const palette of [originalPalette,accentPalette,diskPalette]){
   palette.querySelector('input').oninput=e=>tint(palette,e.target.value);
 }
 function settings(){
+  for(const input of document.querySelectorAll('#haloOptions input,#diskPalette input,#diskPalette button'))input.disabled=!$('diskOn').checked;
   for(const input of $('sleepTiming').querySelectorAll('input'))input.disabled=!sleepOn.checked;
-  $('sleepHint').textContent=sleepOn.checked?'Через '+sleepDelay.value+' с':'Выключен';
+  $('sleepHint').textContent=sleepOn.checked?tr('Через ')+sleepDelay.value+tr(' с'):tr('Выключен');
   for(const input of sliders){
     input.style.setProperty('--progress',100*(input.value-input.min)/(input.max-input.min)+'%');
-    const unit=[duration,typingDelay,typingStartDelay].includes(input)?' мс':input===typingThreshold?' симв.':input===sleepDelay?' с':
+    const unit=[duration,typingDelay,typingStartDelay].includes(input)?tr(' мс'):input===typingThreshold?tr(' симв.'):input===sleepDelay?tr(' с'):
       ['size','gap','edge','diskSize','trailSize'].includes(input.id)?' px':' %';
-    document.querySelector('output[for="'+input.id+'"]').value=input.value.replace('.',',')+unit;
+    document.querySelector('output[for="'+input.id+'"]').value=input.value.replace('.',root.lang==='en'?'.':',')+unit;
   }
   evaluate();
 }
@@ -1657,11 +1719,24 @@ for(const tab of tabs)tab.onclick=()=>{
     b.setAttribute('aria-pressed',b===tab);
     $(b.getAttribute('aria-controls')).hidden=b!==tab;
   }
-  $('panelTitle').textContent=tab.textContent.trim();
+  $('panelTitle').textContent=tab.dataset.title;
   if(tab.getAttribute('aria-controls')==='effectsPanel'&&$('bench').hidden)setTest(false);
-  if(tab.getAttribute('aria-controls')==='diskPanel')showPose('dot');
+  if(!app && $('playground').hidden){
+    if(tab.getAttribute('aria-controls')==='timingPanel')showPose('typing');
+    else if(tab.getAttribute('aria-controls')==='effectsPanel')showPose('reaction');
+    else if(tab.getAttribute('aria-controls')!=='systemPage')gallery('state');
+  }
   evaluate();
 };
+function playbackLabels(on,pair){
+  $('demo').setAttribute('aria-pressed',on);
+  nameButton($('demo'),on?tr('Остановить показ'):tr('Показать переходы'));
+  $('monitor').classList.toggle('paired',!!pair&&on);
+  if($('pair')){
+    $('pair').querySelector('span').textContent=on&&pair?tr('Остановить'):tr('Два состояния');
+    nameButton($('pair'),on&&pair?tr('Остановить показ пары'):tr('Переход между двумя состояниями'));
+  }
+}
 function play(on,pair=null){
   typingPreview='';
   if(reactionTimer||loops(shown)){
@@ -1669,13 +1744,7 @@ function play(on,pair=null){
     if(effects.includes(shown)||demos[shown])shown='dot';
   }
   cancelPreview(demoTimer);demoTimer=0;
-  $('demo').setAttribute('aria-pressed',on);
-  nameButton($('demo'),on?'Остановить показ':'Показать переходы');
-  $('monitor').classList.toggle('paired',!!pair&&on);
-  if($('pair')){
-    $('pair').querySelector('span').textContent=on&&pair?'Остановить':'Два состояния';
-    nameButton($('pair'),on&&pair?'Остановить показ пары':'Переход между двумя состояниями');
-  }
+  playbackLabels(on,pair);
   if(on){
     const sequence=pair||poses;
     demoIndex=pair?-1:0;
@@ -1701,7 +1770,7 @@ for(const el of [...sliders,morph,$('diskOn')])el.oninput=()=>{
     if(!morph.checked){clearTyping();clearEffect();endHold();cursorBody.ringAt=-1e9;play(false)}
     rest();
   }
-  if(el.id==='edge'||el.id==='scrollSize')thumbnails();
+  if(['edge','scrollSize','size','gap','hoverSize','trailSize'].includes(el.id))thumbnails();
   if(el===sleepDelay){if(effect==='sleep')clearEffect();rest()}
   if(typingPreview&&el.closest('#typingTiming'))play(false);
   const preview=previewMode==='typing'&&(el===radius||el.id==='gap')?'typing':el.closest('[data-preview]')?.dataset.preview;
@@ -1737,7 +1806,11 @@ for(const el of reactionChecks)el.oninput=()=>{
   }
   evaluate();
 };
-$('reset').onclick=()=>{
+$('trySleep').onclick=()=>{if(app||!$('playground').hidden)setTest(false);gallery('reaction');previewReaction('sleep')};
+$('reset').onclick=()=>$('resetPrompt').showModal();
+$('cancelReset').onclick=()=>$('resetPrompt').close();
+$('confirmReset').onclick=()=>{
+  $('resetPrompt').close();
   for(const el of sliders)el.value=el.defaultValue;
   $('feel').value='elastic';
   $('adaptiveOn').checked=false;
@@ -1746,7 +1819,7 @@ $('reset').onclick=()=>{
   for(const input of reactionChecks)input.checked=true;
   outline='auto';
   tint(originalPalette,'#161616');tint(accentPalette,'#ff7166');tint(diskPalette,'#959595');
-  play(false);settings();chooseShape('typing',0);showPose('link');
+  play(false);settings();chooseShape('typing',0);showPose('state');
 };
 function position(cx,cy,width){
   const W=scene.clientWidth,H=scene.clientHeight;
@@ -1829,7 +1902,7 @@ $('change').onclick=()=>{
 function expand(on){
   document.body.classList.toggle('focus',on);
   document.querySelector('header').inert=on;
-  nameButton($('expand'),on?'Свернуть':'Развернуть');
+  nameButton($('expand'),on?tr('Свернуть'):tr('Развернуть'));
   $('expand').focus({preventScroll:true});
 }
 $('expand').onclick=()=>expand(!document.body.classList.contains('focus'));
