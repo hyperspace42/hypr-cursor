@@ -34,6 +34,17 @@ function pose(shape,m,i,t,press){
     return 1-(1-z)**3*(1+3*z-k*z*z);
   }
   let {x,y,a,b,w,mid,orbit,sweep}=m;
+  if(f==='lens'){
+    const expand=reach(0,.66,.05),radius=.65+(2.46-.65)*expand+.16*press;
+    if(orbit)return [0,0,radius,mid,w*u(0,.34),sweep*u(.05,.795)];
+    if(i===3){
+      // Seat the round cap inside the rim, clear of the inner edge under pressure.
+      const root=(radius-2.46)*Math.SQRT1_2+x,tip=root+(a-x)*reach(.27,.79,.055);
+      return [root,root,tip,tip,w*u(.27,.53)];
+    }
+    const arm=reach(m.core?0:.14,.7,.035)+.08*press;
+    return [x*arm,y*arm,a*arm,b*arm,m.core?mix(1,w,u(0,.53)):w*u(.14,.43)];
+  }
   const side=i%2?1:-1;
   function rotate(z){
     const c=cos(z),s=sin(z);
@@ -390,6 +401,15 @@ module.exports=function animate(shape,style,kind){
   if(shape.marks.filter(m=>m.core).length!==1)throw Error('Expected one primary stroke: '+shape.family);
   // Match small symbols by corner and stroke type, independently of the underlying tool.
   const first=shape.marks[shape.split];
+  if(shape.family==='lens'){
+    for(let n=0;n<=keys;n++)for(const p of [0,1]){
+      const rim=pose(shape,shape.marks[2],2,n/keys,p);
+      const cap=pose(shape,shape.marks[3],3,n/keys,p);
+      const inset=Math.hypot(cap[0],cap[1])-rim[2];
+      if(cap[4] && (inset-cap[4]<-rim[4]+.08 || inset>=rim[4]))
+        throw Error('Zoom handle must meet the rim without crossing the inner edge');
+    }
+  }
   if(first)shape.corner=(shape.x<0?1:2)*(shape.y<0?-1:1);
   for(const [i,m] of shape.marks.entries()){
     const badge=i>=shape.split;

@@ -331,7 +331,7 @@ namespace Hypr
         internal Engine(Settings initial,Action<string> failed)
         {
             settings=initial; onError=failed;
-            thread=new Thread(Run) { IsBackground=true, Name="hypr Cursor" };
+            thread=new Thread(Run) { IsBackground=true, Name="hypr Cursor", Priority=ThreadPriority.AboveNormal };
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
         }
@@ -394,6 +394,7 @@ namespace Hypr
                                 var panel=info.flags==1 && info.cursor!=IntPtr.Zero ?
                                     shell.NativePanel(root,focus,f.p) : ShellCursors.Panel.Desktop;
                                 bool paused=policy.Pause(s,root,focus,now);
+                                if(!paused)s=policy.Active;
                                 if(!paused && (panel==ShellCursors.Panel.Shell || panel==ShellCursors.Panel.Overlay))
                                     menuRole=shapes.MenuRole(info.cursor);
                                 if(!paused && panel==ShellCursors.Panel.Overlay && kind==null && !f.left)
@@ -475,8 +476,8 @@ namespace Hypr
                             }
                             else
                             {
-                                if (s.context && !shell.MissingPointer) mouse.Refine(ref f,target);
-                                if (f.kind=="move" && AdobeEnabled(s,mouse.AdobeApp(root))) f.kind="dot";
+                                if (s.context && !shell.MissingPointer)
+                                    mouse.Refine(ref f,target,f.kind=="move" && AdobeEnabled(s,mouse.AdobeApp(root)));
                                 scene.Frame(f,s,now,dt,display.scale,f.browser?root:target);
                                 // SysDragImage is transparent to WindowFromPoint but can still cover the pointer.
                                 if (scene.pointer.EnsureAbove(root,f.p,now))
@@ -499,7 +500,8 @@ namespace Hypr
                             }
                             bool quiet=s.enabled && now>=fastUntil && !scene.Animating && !f.left && !f.middle;
                             int rate=quiet?display.quiet:now<fastUntil?display.active:display.steady;
-                            clock.Wait(!s.enabled?20:SystemPolicy.Rate(rate,policy.Saving(s,now),quiet),quiet);
+                            bool saving=s.enabled && policy.Saving(s,now);
+                            clock.Wait(!s.enabled?20:SystemPolicy.Rate(rate,saving,quiet),quiet,s.enabled && !quiet && !saving);
                         }
                     }
                     finally { if (timing) timeEndPeriod(1); }

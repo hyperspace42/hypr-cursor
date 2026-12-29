@@ -2,7 +2,7 @@ using System;
 
 namespace Hypr
 {
-    internal enum EditGesture { None, Undo, Redo }
+    internal enum EditGesture { None, Undo, Redo, Save }
 
     internal sealed class ActionMotion
     {
@@ -83,6 +83,7 @@ namespace Hypr
 
         internal static bool Enabled(EditGesture key,Settings s)
         {
+            if(key==EditGesture.Save)return s.saveOn && !(s.hotkeyOn && s.hotkeyMods==2 && s.hotkeyKey==83);
             return key!=EditGesture.None && s.historyOn;
         }
 
@@ -114,13 +115,14 @@ namespace Hypr
                 tension.Step(ref slider,ref sliderVelocity,target,false);
             }
 
-            if(blocked || f.left || f.middle || f.cancelTyping || f.taps!=0 || f.wheel!=0 ||
+            if(blocked || f.left || f.middle || f.cancelTyping || f.taps!=0 || f.wheel!=0 || gesture==EditGesture.Save && f.kind!="dot" ||
                 f.editing || f.shortcut!=null || !Enabled(gesture,s) || now-start>=560)
                 gesture=EditGesture.None;
             if(!blocked && !f.left && !f.middle && f.taps==0 && Enabled(f.gesture,s))
             {
+                if(gesture==EditGesture.Save && f.gesture==gesture)return true;
                 bool inside=f.kind=="text" || Motion.AdobeText(f.kind) || Motion.NumberTool(f.kind);
-                bool repeat=gesture!=EditGesture.None && inline==inside;
+                bool repeat=gesture!=EditGesture.None && gesture!=EditGesture.Save && inline==inside;
                 Pose prior=repeat?At(now):new Pose {angle=-Math.PI*.5,orbit=1.12};
                 Pose last=repeat?At(now-1):prior;
                 turnSpeed=prior.angle-last.angle;
@@ -141,6 +143,16 @@ namespace Hypr
             bool layer=this.body.effect=="aeLayerMove";
             bool dragging=(layer || this.body.effect=="prCursorID-5") && this.body.count==0 && p.reaction>0;
             double outer=r*(1+1.18*amount),edge=Math.Min(settings.edge,r*.46);
+            // The ring and caret share a capsule, including when a drag crosses the boundary twice.
+            double shaft=0,gradient=0;
+            if(!dragging && p.bar>0 && amount<1)
+            {
+                double radius=Math.Max(1,p.diameter*.5);
+                shaft=CaretStem(ref radius)*(1-Smooth((amount-.32)/.68));
+                outer=Lerp(radius,2.18*r,amount);
+                edge=Math.Min(settings.edge,outer*Lerp(.46,.3,Clamp(shaft/outer)));
+                gradient=Clamp(shaft/outer)*(1-Smooth(amount/.8));
+            }
             double band=.56*r*Smooth(amount/.84),slash=Smooth((amount-.22)/.78);
             double reach=(outer-edge-.5*band)*slash/Math.Sqrt(2);
             double width=.48*band*Smooth(slash/.5),aa=Lerp(unit,unit/samples,Smooth(amount/.55));
@@ -203,7 +215,7 @@ namespace Hypr
             Rgb face=Math.Abs(baseColor.luma-accent.luma)>=78000 ? baseColor :
                 accent.luma>=128000 ? new Rgb(18,18,18) : new Rgb(248,248,248);
             face=normal.Mix(face,Smooth(amount/.8));
-            var tile=Bounds(-outer,-outer,extent,extent);
+            var tile=Bounds(-outer,-outer-shaft,extent,extent+shaft);
             for(int j=tile.top;j<tile.bottom;j++,tile.y+=samples*tile.by)
             {
                 byte* dst=bits+j*stride+tile.left*4;
@@ -215,10 +227,11 @@ namespace Hypr
                     for(int u=0;u<samples;u++)
                     {
                         double x=x0+u*tile.ax,y=tile.y+v*tile.by;
-                        double d=outer-Norm(x,y);
+                        double d=outer-Norm(x,shaft>0?Math.Max(0,Math.Abs(y)-shaft):y);
                         double cover=Clamp(.5+d*aa);
                         double body=Clamp(.5+(d-edge)*aa);
                         double hole=Math.Min(body,Clamp(.5+(d-edge-band)*unit));
+                        if(gradient>0)hole*=1-gradient*Smooth(.34-y/(shaft+outer));
                         if(dragging)
                         {
                             double gap=badge-PathDistance(x,y,arms);
@@ -260,6 +273,23 @@ namespace Hypr
                 return true;
             }
             if(a.gesture==EditGesture.None)return false;
+            if(a.gesture==EditGesture.Save)
+            {
+                double ms=now-a.start,arrive=Smooth(ms/105),fall=Smooth((ms-82)/222);
+                // Transfer the bead's area into the dot before their centres coincide.
+                double absorb=Smooth((ms-170)/90),pigment=Smooth((ms-190)/110);
+                double glow=pigment*(1-Smooth((ms-300)/260));
+                ink.offsetX=r*(1.9-.38*arrive-.87*fall)*(1-fall);
+                ink.lift=r*(1.2+1.02*arrive+.8*fall)*(1-fall);
+                ink.boundX=ink.offsetX+r;
+                ink.bead=.69*r*arrive;
+                ink.neck=.88*r*arrive*(1-absorb);
+                ink.dye=arrive*(1-pigment);
+                normal=normal.Mix(accent,.72*glow);
+                double bounce=.215*absorb*(1-Smooth((ms-260)/300))*Math.Min(1,settings.dotDeform*.01);
+                tr.Scale(1+bounce,1+bounce);
+                return false;
+            }
             var pose=a.At(now);
             if(a.inline){ink.history=pose.sweep;return false;}
             double radius=pose.orbit*r,thickness=.36*r*(.48+.52*pose.visible),ext=radius+thickness;

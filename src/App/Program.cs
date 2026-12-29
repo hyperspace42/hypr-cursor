@@ -10,7 +10,8 @@ using System.Security.Principal;
 [assembly: AssemblyTitle("hypr Cursor")]
 [assembly: AssemblyDescription("Animated cursor for Windows")]
 [assembly: AssemblyProduct("hypr Cursor")]
-[assembly: AssemblyVersion("2.5.0.3")]
+[assembly: AssemblyVersion("3.0.0.5")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace Hypr
 {
@@ -52,6 +53,7 @@ namespace Hypr
         [STAThread]
         static int Main(string[] args)
         {
+            if (args.Length>0 && args[0]=="--apply-release") return Installer.Finish(args);
             if (args.Length==3 && args[0]=="--guard")
             {
                 try { Visibility.Guard(args[1],args[2]); return 0; }
@@ -61,15 +63,17 @@ namespace Hypr
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             if (args.Length==2 && args[0]=="--self-test") return Tests.Run(Path.GetFullPath(args[1]));
-            try { return Start(args.Length>0 && args[0]=="--startup"); }
+            string update=args.Length==2 && args[0]=="--updated"?args[1]:null;
+            try { return Start(args.Length>0 && args[0]=="--startup",update); }
             catch (Exception ex)
             {
+                if(update!=null)return 1;
                 MessageBox.Show(ex.Message,Startup.Name,MessageBoxButtons.OK,MessageBoxIcon.Error);
                 return 1;
             }
         }
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static int Start(bool minimized)
+        static int Start(bool minimized,string update)
         {
             string id=@"Local\hypr.Cursor."+WindowsIdentity.GetCurrent().User.Value;
             bool first;
@@ -83,6 +87,7 @@ namespace Hypr
                     try
                     {
                         if (!minimized || app.error!=null) app.Open();
+                        if(update!=null)Installer.AfterRestart(update);
                         Application.Run(app);
                     }
                     finally { registration.Unregister(null); }

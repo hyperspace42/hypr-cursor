@@ -120,7 +120,12 @@ namespace Hypr
         {
             bool context=s.enabled && s.context;
             if(projectDrag || f.prResource!=null)PremiereDrop(ref f,context && s.prOn,now);
+            // Only a native Zoom tool gets the lens. Wheel gestures arrive separately in f.zoom.
+            if(Motion.Zoom(f.kind))f.kind=f.kind=="aeZoomIn"?"aeLensIn":f.kind=="aeZoomOut"?"aeLensOut":
+                f.kind=="prZoomIn"?"prLensIn":"prLensOut";
             if(f.shortcut=="cut" && (!s.cutOn || s.reduced || f.middle || f.taps!=0))f.shortcut=null;
+            if(f.gesture==EditGesture.Save && (f.kind!="dot" || kind=="typing" || f.cancelTyping || f.wheel!=0 || f.taps!=0))
+                f.gesture=EditGesture.None;
             bool command=context && !s.reduced && !f.left && !f.middle && ActionMotion.Enabled(f.gesture,s);
             if (!context || !(s.aeOn || s.prOn) || f.cancelTyping || f.taps!=0) motion.undoUntil=0;
             else if (f.undo) motion.undoUntil=now+400;

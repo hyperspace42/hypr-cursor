@@ -32,6 +32,24 @@ function renderExcluded(){
 (()=>{
   const el=id=>document.getElementById(id),lib=el('library'),note=el('libraryNote');
   const bridge=window.chrome?.webview;
+  const update=el('updateAction'),systemTab=document.querySelector('[aria-controls=systemPage]');
+  bridge?.addEventListener('message',({data})=>{
+    if(data?.type!=='updates')return;
+    el('updates').hidden=false;
+    el('currentBuild').textContent='v'+data.version;
+    el('releaseStatus').textContent=data.status;
+    update.textContent=data.button;
+    update.disabled=data.busy;
+    update.classList.toggle('available',data.install);
+    systemTab.classList.toggle('hasUpdate',data.install);
+    update.onclick=()=>send(data.install?'installUpdate':'checkUpdate');
+    if(data.focus){
+      systemTab.click();
+      el('updates').scrollIntoView({block:'center'});
+      update.focus({preventScroll:true});
+    }
+  });
+  el('releasePage').onclick=()=>send('releasePage');
   const shots=el('hideScreenshots'),video=el('hideVideo'),captureHint=el('captureHint');
   function renderCapture(){
     const text=tr(shots.disabled?'Требуется Windows 10 версии 2004 или новее':
@@ -58,7 +76,10 @@ function renderExcluded(){
   window.addEventListener('keydown',e=>{
     if(lib.open){
       e.stopImmediatePropagation();
-      if(e.key==='Enter'&&e.target===el('presetName'))el('saveStyle').click();
+      if(e.key==='Enter'&&!e.isComposing){
+        if(e.target===el('presetName'))el('saveStyle').click();
+        if(e.target===el('profileExe'))el('assignProfile').click();
+      }
       return;
     }
     if(e.key==='Enter'&&e.target===el('exeName')&&!e.isComposing)el('addExe').click();
@@ -90,19 +111,29 @@ function renderExcluded(){
     else note.textContent=tr('Сохранение пресетов доступно в приложении Windows.');
   };
   el('closeLibrary').onclick=()=>lib.close();
-  lib.onclose=()=>{note.textContent='';el('presetName').value=''};
+  lib.onclose=()=>{note.textContent='';el('presetName').value=el('profileExe').value=''};
+  function page(profiles){
+    el('presetPage').hidden=profiles;el('profilesPage').hidden=!profiles;
+    el('stylesTab').setAttribute('aria-pressed',!profiles);
+    el('profilesTab').setAttribute('aria-pressed',profiles);
+    note.textContent='';
+  }
+  el('stylesTab').onclick=el('makeProfile').onclick=()=>page(false);
+  el('profilesTab').onclick=()=>page(true);
   const status=el('systemNote');
   if(!bridge){
-    for(const item of document.querySelectorAll('#library input,#exeName,#pickExe,#saveStyle,#importStyle,#addExe'))item.disabled=true;
+    for(const item of document.querySelectorAll('#library input,#exeName,#pickExe,#saveStyle,#importStyle,#addExe,#profilesTab,[data-starter]'))item.disabled=true;
     status.textContent=tr('Исключения и автозапуск доступны в приложении Windows.');
     return;
   }
-  function add(name){
+  function exeName(name){
     name=name.trim();
     if(name&&!name.toLowerCase().endsWith('.exe'))name+='.exe';
-    if(name.length<=4||name.length>220||/[\\/:*?"<>|\x00-\x1f]/.test(name)){
-      status.textContent=tr('Введите имя файла, например game.exe');return;
-    }
+    return name.length<=4||name.length>220||/[\\/:*?"<>|\x00-\x1f]/.test(name)?'':name;
+  }
+  function add(name){
+    name=exeName(name);
+    if(!name){status.textContent=tr('Введите имя файла, например game.exe');return}
     if(excluded.some(v=>v.toLowerCase()===name.toLowerCase())){status.textContent=tr('Уже в списке');return}
     if(excluded.length>=64){status.textContent=tr('Сохранено 64 исключения');return}
     excluded.push(name);renderExcluded();window.hyprStudio.save();
@@ -116,7 +147,53 @@ function renderExcluded(){
     send('presetSave',name,window.hyprStudio.snapshot());
   };
   el('importStyle').onclick=()=>send('presetImport');
+  const starters={
+    work:{feel:'precise',accent:'#998bef',spring:25,duration:350,diskOn:true},
+    browser:{feel:'elastic',accent:'#479df5',spring:50,duration:500,diskOn:true},
+    game:{feel:'precise',accent:'#ffbd42',size:6,context:false,ripple:false,diskOn:false}
+  };
+  for(const button of document.querySelectorAll('[data-starter]')){
+    const style=starters[button.dataset.starter];
+    button.style.setProperty('--swatch',style.accent);
+    button.onclick=()=>send('presetSave',button.textContent,{...window.hyprStudio.snapshot(),...style});
+  }
+  const exe=el('profileExe'),selectStyle=el('profileStyle');
+  el('pickProfileExe').onclick=()=>send('pickProfileExe');
+  function assign(name,style){
+    bridge.postMessage({type:'assignProfile',data:name,kind:style});
+  }
+  el('assignProfile').onclick=()=>{
+    const name=exeName(exe.value);
+    if(!name){exe.focus();note.textContent=tr('Введите имя файла, например game.exe');return}
+    if(selectStyle.value)assign(name,selectStyle.value);
+  };
+  function showProfiles(items){
+    el('profileEditor').hidden=!items.length;
+    el('makeProfile').hidden=!!items.length;
+    const rows=el('profileRows'),previous=selectStyle.value;
+    rows.replaceChildren();
+    selectStyle.replaceChildren(...items.map(p=>new Option(p.name,p.name)));
+    if(items.some(p=>p.name===previous))selectStyle.value=previous;
+    const apps=items.flatMap(item=>item.apps.map(name=>({name,item})));
+    if(!apps.length&&items.length)rows.textContent=tr('Профилей пока нет');
+    for(const {name,item} of apps.sort((a,b)=>a.name.localeCompare(b.name))){
+      const row=document.createElement('div'),label=document.createElement('span');
+      row.className='appProfile';row.style.setProperty('--swatch',item.style.accent);
+      label.textContent=name;label.title=name;
+      if(excluded.some(v=>v.toLowerCase()===name.toLowerCase())){
+        const hint=document.createElement('small');hint.textContent=tr('В исключениях');label.append(hint);
+      }
+      const style=selectStyle.cloneNode(true);
+      style.removeAttribute('id');style.value=item.name;style.setAttribute('aria-label',name);
+      style.onchange=()=>{assign(name,style.value);style.value=item.name};
+      const remove=document.createElement('button');
+      remove.textContent=tr('Отвязать');remove.className='libLink';remove.onclick=()=>assign(name,'');
+      remove.setAttribute('aria-label',remove.textContent+' · '+name);
+      row.append(label,style,remove);rows.append(row);
+    }
+  }
   function show(items){
+    showProfiles(items);
     const list=el('savedStyles');
     list.replaceChildren();
     if(!items.length)list.textContent=tr('Здесь появятся твои пресеты.');
@@ -137,7 +214,7 @@ function renderExcluded(){
       button(tr('Экспорт'),()=>send('presetExport',item.name));
       const remove=button(tr('Удалить'),()=>{
         if(remove.dataset.confirm){send('presetRemove',item.name);return}
-        remove.dataset.confirm='1';remove.textContent=tr('Точно?');
+        remove.dataset.confirm='1';remove.textContent=item.apps.length?tr('Удалить и отвязать?'):tr('Точно?');
         remove.onblur=()=>{delete remove.dataset.confirm;remove.textContent=tr('Удалить')};
       });
       list.append(row);
@@ -147,6 +224,7 @@ function renderExcluded(){
   bridge.addEventListener('message',e=>{
     const data=e.data;
     if(data?.type==='exe'){add(data.name);return}
+    if(data?.type==='profileExe'){exe.value=data.name;selectStyle.focus();return}
     if((data?.type==='state'||data?.type==='presets')&&typeof data.capture==='boolean'){
       shots.disabled=video.disabled=!data.capture;
       renderCapture();
@@ -154,6 +232,7 @@ function renderExcluded(){
     if(data?.type!=='presets')return;
     if(Array.isArray(data.items)){
       show(data.items);el('presetName').value='';
+      if(data.assigned)exe.value='';
     }
     note.textContent=data.note||'';
   });

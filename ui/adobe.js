@@ -165,6 +165,8 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
   const pinch=4*slider*drag*smooth(clamp(t)),tension=pinch*pressure;
   const pull=tension*pressure,neck=.28*pinch*(1-pressure),leadScale=1-numeric*(1-pressure);
   const recoil=.48*pull*elasticity*smooth(clamp((drag-.57)/.33));
+  const visible=smooth(clamp((mix-.35)/.65))*smooth(clamp(t)),travel=(action?.travel||0)*visible;
+  const tx=action?.tangentX||0,ty=action?.tangentY||0;
   const tip={values:[0,0,0,0,0],ink:0,turn:0},lines=new Map();
   function add(line,m,phase,share,angle,lead){
     const size=line.values.length,track=m.track,down=track.length-size;
@@ -216,8 +218,12 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
       }
       const strength=clamp(total-conflict);
       const open=shape===adobeMarks['prCursorID-5']?t:clamp((t-.18)/.82);
-      const phase=badge?open*Math.min(strength+.05*Math.sin(2*Math.PI*strength),
+      let phase=badge?open*Math.min(strength+.05*Math.sin(2*Math.PI*strength),
         total*Math.max(group,total)**2):progress*clamp(total/group);
+      if(shape.family==='pen'&&(tx||ty)){
+        const overlap=badge?.707*(tx+ty):tx*Math.sin(angle)-ty*Math.cos(angle);
+        phase*=1-smooth(clamp((overlap-.59)/.32));
+      }
       if(!total||!phase)return;
       if(shape.family==='text')lines.set('core',tip);
       const line={values:Array(m.orbit?6:5).fill(0),ink:0,turn:0,squash:0};
@@ -245,6 +251,22 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
         const side=Math.sign(line.values[2]);
         line.values[4]*=1+.26*clamp(side*(action?.scrub||0))*smooth(clamp((drag+trim-.72)/.28))*pressure;
       }
+      if(travel&&!badge){
+        const v=line.values;
+        if(shape.motion==='prSlide'){
+          v[1]-=1.38*Math.max(0,travel);
+          v[3]-=1.38*Math.min(0,travel);
+        }else if(['aeSlip','aeTrim','aeResizeHorizontal'].includes(shape.motion)){
+          const side=Math.sign(v[2]),lead=clamp(side*travel);
+          v[0]+=side*lead;v[2]+=side*lead;
+          if(shape.motion==='aeSlip')v[4]*=1+.34*lead;
+        }
+      }
+      if(!badge&&shape.family==='orbit'&&k===0&&action?.reach){
+        const gather=.16*line.values[5]*visible*action.reach;
+        line.values[3]+=action.turn+gather;
+        line.values[5]-=2*gather;
+      }
       if(!badge&&shape.family==='orbit'&&k===1){
         const arc=lines.get('orbit/0');
         if(!arc)return;
@@ -256,6 +278,11 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
     });
   }
   if(parts.length>1)bridgeStrokes(parts,t,pressure,action?.wheel||0,tip,lines,action?.scrub||0);
+  if((tx||ty)&&visible){
+    const weight=visible*Math.hypot(tx,ty),x=3.45*visible*tx,y=3.45*visible*ty;
+    lines.set('tangent',{values:[0,0,x,y,.34*weight],ink:1});
+    lines.set('handle',{values:[x,y,x,y,.71*weight],ink:1});
+  }
   if(parts.every(p=>p.shape.family==='zoom')){
     const spread=parts.reduce((sum,p)=>sum+(p.shape.marks[0].zoom<0?p.offset:0),0);
     const flex=spread*smooth(clamp(t))*elasticity;

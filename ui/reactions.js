@@ -193,6 +193,25 @@ function drawExperiment(c,now){
       if(inward)rightRing(c,t,d,accent);
       else previewLeftRing(c,t,ring);
     }
+  }else if(kind==='saveOn'){
+    halo();
+    const age=ms<1330?ms-300:ms-1330;
+    if(enabled&&age>=0&&age<560)drawSave(c,body().value,scale,{...cap,x:0,y:0},age);
+    else drawDrop(c,cap,false,cursorTint());
+  }else if(kind==='weightOn'){
+    const pickup=Math.max(0,ms-350)/1000,release=Math.max(0,ms-1430)/1000;
+    const weighted=enabled&&+$('otherDeform').value>0;
+    const [rest,kick]=weighted?gripSpring(release||pickup,!release):
+      springStep(release||pickup,6800/+duration.value,1-.69*(+spring.value*.01)**.55);
+    const shape=reduce.matches?1:release?rest:1-rest;
+    const spread=Math.max(0,shape+(weighted&&release?12*kick:0)),grip=clamp(spread);
+    const heft=weighted?(release?6:-15)*weightSpring(release||pickup)[1]:0;
+    const group=d<=6?d:6*(d/6)**.4,gap=+$('gap').value;
+    const cross=(group+gap*.36)/Math.SQRT2*1.12*spread;
+    const travel=reduce.matches?.5:ease(540,1270)-ease(1710,2240);
+    c.translate(d*(2*travel-1),-.34*d*Math.sin(Math.PI*travel));
+    halo(grip);
+    paint(c,{...body().value,grip,heft,cross,tail:0},scale,{...cap,diameter:lerp(d,group,shape),x:0,y:0},0,cursorTint());
   }else if(['browserZoomOn','historyOn','forbidden','sliderOn'].includes(kind)){
     if(enabled||kind==='forbidden')drawExtraReaction(c,kind,elapsed,r,edge,halo,cap);
     else {halo();drawDrop(c,cap,false,cursorTint())}
@@ -219,7 +238,7 @@ function drawExperiment(c,now){
     if(!enabled||!browserAccent(c,kind,elapsed,r,edge))drawDrop(c,cap,false,cursorTint());
   }else if(kind==='pickOn'||kind==='penOn'){
     const tool=kind==='pickOn'?'aePick':'aePen';
-    const press=toolPressure(ms-860);
+    const press=toolPressure(ms-860,tool);
     const age=kind==='pickOn'?Math.min(ms-860,195+Math.max(0,ms-1390)):ms-860;
     const action=enabled?toolAction(tool,age):null;
     if(kind==='pickOn'){
@@ -233,6 +252,10 @@ function drawExperiment(c,now){
       c.translate(-.56*d,.57*d);
       if(action){penBead(c,r,action.pen,edge);action.pen=0}
       const travel=ease(921,1290)*(1-ease(1610,2120));
+      if(action){
+        const pull=travel*(1-ease(1505,1730))*clamp(+$('otherDeform').value*.01);
+        action.tangentX=-.904*pull;action.tangentY=.249*pull;
+      }
       c.translate(d*1.56*travel,-d*.43*travel);
     }
     halo(press);

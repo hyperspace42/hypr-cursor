@@ -19,8 +19,9 @@ namespace Hypr
         {
             Check(s.size==8 && s.trailSize==15 && s.hoverSize==110 && s.gap==3 &&
                 s.diskOn && s.diskSize==20 && s.backing==25 && !s.shadowOn,"default shape and halo");
-            Check(s.context && s.feel=="elastic" && s.duration==560 && s.spring==45 &&
-                s.dotDeform==100 && s.otherDeform==100 && s.stretch==55 && s.scrollSize==85,"default motion");
+            Check(s.context && s.feel=="elastic" && s.duration==400 && s.spring==45 &&
+                s.dotDeform==100 && s.otherDeform==150 && s.stretch==50 && s.scrollSize==100,"default motion");
+            Check(s.edge==1.3 && s.accent=="#ff7166" && s.hideScreenshots && !s.hideVideo,"outline, accent and capture defaults");
             Check(s.typingThreshold==4 && s.typingStartDelay==0 && s.typingDelay==500 &&
                 s.sleepOn && s.sleepDelay==10 && s.wakeOn && s.idleOn,"default typing and sleep");
         }
@@ -87,6 +88,17 @@ namespace Hypr
                     field.value=field.defaultValue;
                     return document.querySelectorAll('.tabMark').length===4;")=="true","switch languages without resetting edits");
                 Wait(()=>app.settings.language=="ru","Russian interface");
+                Js(w,@"$('openLibrary').click();$('presetName').value='Video';$('saveStyle').click()");
+                Wait(()=>Js(w,"return $('profileStyle').value==='Video'")=="true","saved profile available");
+                Js(w,@"$('profilesTab').click();$('profileExe').value='AfterFX';$('assignProfile').click()");
+                Wait(()=>app.settings.profiles.ContainsKey("afterfx.exe"),"profile attached by exe name");
+                Wait(()=>Js(w,"return !!document.querySelector('.appProfile button')")=="true","profile visible");
+                Check(Js(w,@"const dialog=$('library'),row=document.querySelector('.appProfile');
+                    if(dialog.scrollWidth>dialog.clientWidth||row.querySelector('select').value!=='Video')return false;
+                    row.querySelector('button').click();return true")=="true","app profile layout and removal");
+                Wait(()=>app.settings.profiles.Count==0,"profile detached");
+                Js(w,@"$('stylesTab').click();const remove=document.querySelector('.styleRow button:last-child');
+                    remove.click();remove.click();$('closeLibrary').click()");
                 Check(Js(w,@"const target=$('rollY');
                     const event=(type,y)=>target.dispatchEvent(new PointerEvent(type,
                         {bubbles:true,isPrimary:true,pointerType:'mouse',button:1,clientX:40,clientY:y}));
@@ -99,8 +111,8 @@ namespace Hypr
                 Check(Js(w,@"const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
                     ctx.canvas.width=ctx.canvas.height=96;
                     ctx.translate(48,48);
-                    for(const pair of [['scrollY','flow'],['resizeEdge','resize'],['busy','working'],['forbidden','dragCopy'],
-                        ['text','resizeEdge'],['resize','move']]){
+                    for(const pair of [['scrollY','flow'],['scrollX','dot'],['scrollY','dot'],['resizeEdge','resize'],['busy','working'],['forbidden','dragCopy'],
+                        ['text','resizeEdge'],['resize','move'],['text','forbidden']]){
                         const b=body(),dt=1/60,step=springStep(dt,6800/+duration.value,.6),wheel=springStep(dt,16,.6);
                         aim(b,pair[0]);stepBody(b,null,null);
                         for(const kind of [pair[1],pair[0]]){
@@ -108,15 +120,33 @@ namespace Hypr
                             for(let i=0;i<36;i++){
                                 stepBody(b,step,wheel);
                                 if(b.fold||!Object.values(b.value).every(Number.isFinite))return false;
+                                if(kind==='dot' && i===6 && b.value.wheelSquash*(pair[0]==='scrollY'?1:-1)<.1)return false;
                                 if(i%5)continue;
                                 ctx.clearRect(-48,-48,96,96);render(ctx,b,1,0,false,true);
+                                if(pair[1]==='forbidden' && kind==='text' && i===5){
+                                    const length=ctx.getImageData(48,0,1,96).data.filter((v,k)=>k%4===3&&v>127).length;
+                                    if(length<14)return false;
+                                }
                                 if(!ctx.getImageData(14,14,68,68).data.some((v,i)=>i%4===3&&v>150))return false;
                             }
                         }
                     }
                     return true;")=="true","paint both directions of Windows transition previews");
+                Check(Js(w,@"if(reduce.matches)return true;
+                    const b=body(),track=pointerState(),ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+                    ctx.canvas.width=ctx.canvas.height=96;
+                    ctx.translate(48,48);ctx.scale(2,2);
+                    aim(b,'text');stepBody(b,null,null);
+                    function sampleCaret(press){
+                        track.springValues.press=press;
+                        ctx.clearRect(-24,-24,48,48);
+                        render(ctx,b,2,0,true,true,track);
+                        return ctx.getImageData(48,0,1,96).data.filter((v,i)=>i%4===3&&v>150).length;
+                    }
+                    const rest=sampleCaret(0);
+                    return sampleCaret(1)<rest-3 && sampleCaret(0)===rest;")=="true","caret press preview and release");
                 Check(Js(w,@"const switches=document.querySelectorAll('input[role=switch]');
-                    return switches.length===32 && [...switches].every(el=>{
+                    return switches.length===35 && [...switches].every(el=>{
                         const knob=getComputedStyle(el,'::after');
                         return knob.position==='absolute' && 2*parseFloat(knob.top)+parseFloat(knob.height)===parseFloat(getComputedStyle(el).height);
                     })")=="true","centered switch knobs");
@@ -200,8 +230,9 @@ namespace Hypr
                     window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyK',key:'k',ctrlKey:true,shiftKey:true}));
                     q('openLibrary').click();q('closeLibrary').click();
                     q('exeName').value='Example';q('addExe').click();
-                    q('batterySaver').click();");
-                Wait(()=>app.settings.hotkeyMods==6 && app.settings.hotkeyKey==75 && app.settings.batterySaver &&
+                    q('batterySaver').click();q('checkUpdates').click();");
+                Check(Js(w,"return !$('updates').hidden && !$('updateAction').disabled && $('currentBuild').textContent==='v"+Release.Current+"' && $('updateAction').textContent==='Проверить обновления'")=="true","localized release controls");
+                Wait(()=>app.settings.hotkeyMods==6 && app.settings.hotkeyKey==75 && app.settings.batterySaver && !app.settings.checkUpdates &&
                     app.settings.excluded.SequenceEqual(new[]{"Example.exe"}),"record shortcut and set exclusions");
                 if(EyeSampler.Supported)
                 {
@@ -245,7 +276,12 @@ namespace Hypr
                     for(const app of ['pr','ae']){
                         q(app+'Mode').click();
                         q('allCursors').click();
-                        if(!q('catalog').open || q('catalogItems').querySelectorAll('button').length!==(app==='ae'?50:75))return false;
+                        if(!q('catalog').open || q('catalogItems').querySelectorAll('button').length!==(app==='ae'?52:77))return false;
+                        q('catalogItems').querySelector('[data-cursor='+app+'LensIn]').click();
+                        if(toolKind()!==app+'LensIn'||q('zoomDirection').hidden)return false;
+                        q('zoomDirection').lastElementChild.click();
+                        if(toolKind()!==app+'LensOut')return false;
+                        q('allCursors').click();
                         const card=q('catalogItems').children[1], icon=card.querySelector('canvas'), still=icon.toDataURL();
                         const chosen=q('catalogItems').querySelector('[aria-pressed=true]');
                         card.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));
@@ -366,7 +402,7 @@ namespace Hypr
                         if(demoPose('sleep',demoStart+2000)!=='sleep' || sample.idleMs<=1000*q('sleepDelay').valueAsNumber)return false;
                         return demoPose('sleep',demoStart+6100)==='dot' && sample.wakeAt===demoStart+6000;
                     })")=="true","reaction demos independent of toggles");
-                Check(Js(w,@"const keys=['releaseOn','pickOn','penOn','historyOn','sliderOn'];
+                Check(Js(w,@"const keys=['releaseOn','weightOn','saveOn','pickOn','penOn','historyOn','sliderOn'];
                     document.querySelector('[aria-controls=effectsPanel]').click();
                     const ban=document.getElementById('forbidden');
                     ban.click();
@@ -431,7 +467,7 @@ namespace Hypr
                 Check(s.typingStartDelay==300 && !s.sleepOn && s.sleepDelay==23,"independent timings");
                 Check(!s.longPressOn && !s.busyOn && !s.workingOn &&
                     !s.wakeOn && !s.idleOn,"save reaction switches");
-                Check(!s.releaseOn && !s.pickOn && !s.penOn && !s.historyOn && !s.cutOn && !s.sliderOn &&
+                Check(!s.releaseOn && !s.weightOn && !s.saveOn && !s.pickOn && !s.penOn && !s.historyOn && !s.cutOn && !s.sliderOn &&
                     !s.browserZoomOn,"save effect switches");
                 Check(!s.browserOpenOn && !s.browserCloseOn && !s.browserSwitchOn &&
                     !s.browserLoadOn && !s.browserVideoOn,"save browser effects");
@@ -490,7 +526,7 @@ namespace Hypr
                 Check(Js(w,"return document.querySelector('#size').valueAsNumber")=="9","reload UI");
                 Check(Js(w,"return root.lang==='ru' && $('language').value==='ru'")=="true","reload language");
                 Check(Js(w,"return outline==='#2475ac' && borderColor===outline && !!document.querySelector('#outlineControls .chosen')")=="true","reload outline");
-                Check(Js(w,"return reactionChecks.length===18 && reactionChecks.every(x=>!x.checked)")=="true","reload reactions and effects");
+                Check(Js(w,"return reactionChecks.length===20 && reactionChecks.every(x=>!x.checked) && !$('checkUpdates').checked")=="true","reload reactions and effects");
                 Check(Js(w,@"return $('followRipple').checked&&$('followRipple').disabled")=="true","reload click ripple preference");
                 Check(Js(w,"return hotkeyMods===6 && hotkeyKey===75 && excluded[0]==='Example.exe'")=="true","reload shortcut and exclusions");
                 if(EyeSampler.Supported)
@@ -515,8 +551,8 @@ namespace Hypr
                     $('reset').click();
                     if(!$('resetTitle').textContent.includes($('panelTitle').textContent))return false;
                     $('confirmReset').click();
-                    return $('context').checked && $('duration').value==='560' && !$('hotkeyOn').checked;")=="true","motion-only reset");
-                Wait(()=>app.settings.context && app.settings.duration==560,"motion defaults");
+                    return $('context').checked && $('duration').value==='400' && !$('hotkeyOn').checked;")=="true","motion-only reset");
+                Wait(()=>app.settings.context && app.settings.duration==400,"motion defaults");
                 app.Flush();
                 var motionReset=storage.Load();
                 Check(motionReset.outline=="#2475ac" && motionReset.accent=="#ffc64d" && !motionReset.hotkeyOn &&
@@ -537,12 +573,12 @@ namespace Hypr
                 app.Flush();
                 var reset=storage.Load();
                 Check(reset.ripple && !reset.followRipple,"restore stationary ripples by default");
-                Check(!reset.hideScreenshots && !reset.hideVideo && !startup.Active,"system defaults preserve startup");
+                Check(reset.hideScreenshots && !reset.hideVideo && !startup.Active,"system defaults preserve startup");
                 Check(reset.outline=="auto" && Js(w,"return borderColor==='#ffffff'")=="true","reset outline");
                 CheckDefaults(reset);
                 Check(!reset.longPressOn && !reset.busyOn && !reset.workingOn && reset.typingChoice==2,
                     "tab resets leave gallery choices alone");
-                Check(reset.releaseOn && reset.pickOn && reset.penOn,"reset effects");
+                Check(reset.releaseOn && reset.weightOn && reset.saveOn && reset.pickOn && reset.penOn && reset.checkUpdates,"reset effects and updates");
                 Check(reset.browserOpenOn && reset.browserCloseOn && reset.browserSwitchOn &&
                     reset.browserLoadOn && reset.browserVideoOn,"reset browser reactions");
                 Check(reset.enabled && reset.hotkeyOn && !reset.aeOn && !reset.prOn &&
@@ -555,7 +591,7 @@ namespace Hypr
                 Check(language.SelectedIndex==1,"fallback language");
                 language.SelectedIndex=0;
                 Check(app.settings.language=="en","change language in basic settings");
-                foreach(string id in new[]{"releaseOn","pickOn","penOn"})
+                foreach(string id in new[]{"releaseOn","pickOn","penOn","saveOn","weightOn","checkUpdates"})
                     Check(((CheckBox)w.Controls.Find(id,true)[0]).Checked,"fallback "+id);
                 size.Value=12;
                 app.Hotkey();
@@ -592,6 +628,12 @@ namespace Hypr
             using (var legacy=new FrameClock(false))
             {
                 Check(!legacy.HighResolution,"legacy timer");
+                Check(legacy.Delay(480,0,48000,true)==100 && legacy.Delay(480,125,48000,true)==75 &&
+                    legacy.Delay(480,307,48000,true)==0 && legacy.Delay(480,315,48000,true)==85,
+                    "immediate input after a missed display deadline");
+                Check(legacy.Delay(480,24007,48000,true)==0 && legacy.Delay(480,24218,48000,true)==82 &&
+                    legacy.Delay(480,24911,48000,false)==89 && legacy.Delay(240,24911,48000,true)==200,
+                    "skip stalled frames, bound retries and preserve capped intervals");
                 var elapsed=Stopwatch.StartNew();
                 legacy.Wait(120); legacy.Wait(240);
                 Check(elapsed.ElapsedMilliseconds>=8,"legacy timer deadlines");
@@ -718,7 +760,7 @@ namespace Hypr
                 safe.Cover(false);
             }
         }
-        static unsafe byte[] Raster(Renderer renderer,Motion motion,Settings s,double now=100)
+        internal static unsafe byte[] Raster(Renderer renderer,Motion motion,Settings s,double now=100)
         {
             const int w=80;
             var pixels=new byte[w*w*4];
@@ -1077,6 +1119,7 @@ namespace Hypr
                     Check(Math.Abs(before[i]-after[i])<=1,"jump on interrupted transition to "+kind);
                 b.toolProgress=.43;
             }
+            s.duration=560; // The family timing checkpoints below are calibrated at 560 ms.
             foreach(var pair in new[]{new[]{"aePen","aePenAdd"},new[]{"prRazor","prRazorNA"},
                                       new[]{"aePen","aePick"},new[]{"prRazor","prSlip"}})
             {
@@ -1118,28 +1161,55 @@ namespace Hypr
             Check(bg.Blend(255,700)=="#101010","outline settles on light background");
             var library=new Presets(prefs);
             library.Save("Test",s);
+            library.Assign("Editor.exe","Test");
+            library=new Presets(prefs);
+            var common=new Settings {size=12,hotkeyOn=false,reduced=true,checkUpdates=false,profiles=library.profiles};
+            var local=Presets.ForApp(common,"EDITOR.EXE");
+            Check(local.size==s.size && local.feel=="soft" && !local.hotkeyOn && local.reduced && !local.checkUpdates &&
+                !local.hideVideo && local.excluded.Length==0 && common.size==12 &&
+                Presets.ForApp(common,"Other.exe")==common,"switch app style without overriding system settings");
+            using(var host=new Form())
+            using(var self=Process.GetCurrentProcess())
+            {
+                string exe=self.ProcessName+".exe";
+                library.Assign(exe,"Test");
+                var policy=new SystemPolicy();
+                Check(!policy.Pause(common,host.Handle,IntPtr.Zero,0) && policy.Active.size==s.size,"profile under cursor");
+                Check(!policy.Pause(common,IntPtr.Zero,host.Handle,8) && policy.Active==common,"leave profiled app");
+                var excluded=common.Copy();
+                excluded.excluded=new[]{exe};
+                Check(policy.Pause(excluded,host.Handle,IntPtr.Zero,16) && policy.Active==excluded,"exclusion priority");
+                library.Assign(exe,null);
+            }
+            try {library.Assign(@"C:\Editor.exe","Test");throw new Exception("accepted app path");}
+            catch(FormatException){}
             var path=Path.Combine(prefs.folder,"test-style.json");
             string data=library.Export("Test");
+            Check(!data.Contains("Editor.exe") && !data.Contains("\"apps\"") && !prefs.json.Serialize(common).Contains("Editor.exe"),
+                "local assignments stay out of exported presets and global settings");
             Check(!data.Contains("hotkey") && !data.Contains("excluded") && !data.Contains("hideCapture") &&
-                !data.Contains("hideScreenshots") && !data.Contains("hideVideo") && !data.Contains("bindings"),
+                !data.Contains("hideScreenshots") && !data.Contains("hideVideo") && !data.Contains("bindings") && !data.Contains("checkUpdates"),
                 "portable style contains no system settings");
             Check(!data.Contains("forbiddenOn") && !data.Contains("fastScrollOn") && !data.Contains("\"profile\"") &&
-                !data.Contains("textChoice"),"retired preset options");
+                !data.Contains("textChoice") && !data.Contains("keyEffectsOn"),"retired preset options");
             File.WriteAllText(path,data.Replace("\"followRipple\":true,","").Replace("\"shadowOn\":true,","")
-                .Replace("\"cutOn\":","\"textChoice\":2,\"profile\":1,\"forbiddenOn\":false,\"fastScrollOn\":false,\"cutOn\":"));
+                .Replace("\"cutOn\":","\"textChoice\":2,\"keyEffectsOn\":true,\"profile\":1,\"forbiddenOn\":false,\"fastScrollOn\":false,\"cutOn\":"));
             library.Import(path);
             library=new Presets(prefs);
             Check(library.items.Count==2 && library.items[0].name=="Test (2)" &&
                 !(bool)library.items[0].style["followRipple"] && (bool)library.items[1].style["followRipple"] &&
                 !(bool)library.items[0].style["shadowOn"] && (bool)library.items[1].style["shadowOn"] &&
                 (string)library.items[0].style["feel"]=="soft" && !library.items[0].style.ContainsKey("profile") &&
-                !library.items[0].style.ContainsKey("textChoice"),"preset round trip");
+                !library.items[0].style.ContainsKey("textChoice") && !library.items[0].style.ContainsKey("keyEffectsOn"),"preset round trip");
+            library.Assign("EDITOR.exe","Test (2)");
+            Check(library.profiles.Count==1 && library.items[1].apps.Count==0 && library.profiles["editor.exe"]==library.items[0],
+                "reassign app without a duplicate");
             library.items[0].style["enabled"]=false;
             File.WriteAllText(path,library.Export("Test (2)"));
             try {library.Import(path);throw new Exception("injected preset accepted");}
             catch(InvalidDataException){}
             library.Remove("Test (2)");library.Remove("Test");
-            Check(new Presets(prefs).items.Count==0,"preset removal");
+            Check(new Presets(prefs).items.Count==0 && library.profiles.Count==0,"preset removal clears app links");
             try {new Settings{hotkeyMods=0,hotkeyKey=70}.Validate();throw new Exception("bare letter accepted");}
             catch(FormatException){}
         }
@@ -1181,7 +1251,7 @@ namespace Hypr
                     IntPtr ring=GetWindow(handle,2);
                     Check(GetWindowDisplayAffinity(ring,out flags) && flags==0x11,"exclude the click wave too");
                     var shots=new Settings {hideScreenshots=true};
-                    var video=new Settings {hideVideo=true};
+                    var video=new Settings {hideVideo=true,hideScreenshots=false};
                     scene.Frame(f,shots,18,.002,1);
                     Check(GetWindowDisplayAffinity(handle,out flags) && flags==0 &&
                         GetWindowDisplayAffinity(ring,out flags) && flags==0,"visible in recordings");
@@ -1199,7 +1269,7 @@ namespace Hypr
                     Check(GetWindowDisplayAffinity(handle,out flags) && flags==0,"show in screenshots");
                     scene.Capture(video,1600,false);
                     Check(GetWindowDisplayAffinity(handle,out flags) && flags==0x11,"resume recording exclusion");
-                    scene.Frame(f,s,32,.016,1);
+                    scene.Frame(f,new Settings {hideScreenshots=false,hideVideo=false},32,.016,1);
                     Check(GetWindowDisplayAffinity(handle,out flags) && flags==0,"capture restored");
                     Check(GetWindowDisplayAffinity(ring,out flags) && flags==0,"restore the click wave too");
                 }
@@ -1288,7 +1358,7 @@ namespace Hypr
                 Check(!scene.AnyVisible(),"disabled");
                 s.enabled=true;
                 var tools=new Settings { reduced=true,diskOn=false };
-                Check(AdobeTools.tools.Count==125,"complete tool library");
+                Check(AdobeTools.tools.Count==129,"complete tool library");
                 foreach (string app in new[]{"ae","pr"})
                     foreach (string name in new[]{"Move","MoveCrossArrow","DirectSelect","ObjectSelection"})
                         Check(AdobeTools.Kind(app,name)==app+"Select","selection dot for "+app+name);
@@ -1420,10 +1490,14 @@ namespace Hypr
                     log.WriteLine("OK repeated keys, hidden caret, 3 typing styles, threshold, timeout, independent entry and return");
                     SceneTest();
                     log.WriteLine("OK native menus, unknown and distant panels, transparency, custom cursor, resume, 100-500% DPI");
-                    log.WriteLine("OK shell gaps, Premiere wheel axes, no animations on Backspace, Delete or Enter");
-                    CheckDefaults(new Preferences(Path.Combine(directory,"empty-profile")).Load());
+                    log.WriteLine("OK shell gaps, Premiere wheel axes, caret selection and steady cursors on editing keys");
+                    var fresh=new Preferences(Path.Combine(directory,"empty-profile")).Load();
+                    CheckDefaults(fresh);
+                    Check(fresh.language=="ru" && !fresh.light,"fresh interface defaults");
                     var prefs=new Preferences(Path.Combine(directory,"profile"));
                     OptionsTest(prefs);
+                    UpdateTests.Run(directory);
+                    log.WriteLine("OK release selection, download integrity, delayed unlock, portable replacement and rollback");
                     log.WriteLine("OK preset round trip, system policy, shortcut validation, adaptive outline, capture flags");
                     var s=new Settings { size=13, edge=-1, gap=18, hoverSize=300, accent="red", outline="#WXYZ12" }.Validate();
                     Check(s.edge==0 && s.gap==12 && s.hoverSize==230 && s.accent=="#ff7166" && s.outline=="auto","validation");
@@ -1451,19 +1525,19 @@ namespace Hypr
                     var migrated=prefs.Load();
                     Check(!migrated.light && migrated.hoverSize==100,"legacy dot size");
                     Check(migrated.language=="ru" && new Settings{language="invalid"}.Validate().language=="en","language migration");
-                    Check(migrated.releaseOn && migrated.pickOn &&
+                    Check(migrated.releaseOn && migrated.weightOn && migrated.saveOn && migrated.pickOn && migrated.checkUpdates &&
                         migrated.penOn,"default effects when upgrading");
                     Check(migrated.typingThreshold==4 && migrated.typingDelay==500,"default missing typing settings");
                     File.WriteAllText(prefs.file,prefs.json.Serialize(new {linkChoice=3,hoverSize=125}));
                     Check(prefs.Load().hoverSize==125,"keep custom scale");
-                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {hoverSize=160,profile=1,trailSize=27,selectionOn=false,fastScrollOn=false,wakeOn=false,duration=730,textChoice=1,typingChoice=2,typingIn=230,typingOut=510,typingDelay=1250}));
+                    File.WriteAllText(prefs.file,prefs.json.Serialize(new {hoverSize=160,profile=1,trailSize=27,selectionOn=false,fastScrollOn=false,wakeOn=false,duration=730,textChoice=1,keyEffectsOn=false,typingChoice=2,typingIn=230,typingOut=510,typingDelay=1250}));
                     var upgraded=prefs.Load();
                     Check(upgraded.typingStartDelay==0 && upgraded.typingDelay==1250 && upgraded.duration==730 &&
                         upgraded.sleepOn && upgraded.sleepDelay==10,"keep saved pause without treating morph speeds as delays");
                     string saved=prefs.json.Serialize(upgraded);
                     Check(upgraded.hoverSize==160 && !upgraded.wakeOn && !saved.Contains("selectionOn") &&
                         !saved.Contains("fastScrollOn") && upgraded.trailSize==27 && !saved.Contains("\"profile\"") &&
-                        upgraded.typingChoice==2 && !saved.Contains("textChoice"),
+                        upgraded.typingChoice==2 && !saved.Contains("textChoice") && !saved.Contains("keyEffectsOn"),
                         "preserve scale and reaction preferences after upgrade");
                     prefs.Save(new Settings {hoverSize=160});
                     Check(prefs.Load().hoverSize==160,"keep scale set after upgrade");
@@ -1475,7 +1549,7 @@ namespace Hypr
                     File.WriteAllText(prefs.file,prefs.json.Serialize(new {size=12,bindings=new {aeFutureTool=hash,prSlip=hash}}));
                     var future=prefs.Load();
                     Check(future.size==12 && future.bindings.Count==1 && future.bindings["prSlip"]==hash,"unknown tool keeps other settings");
-                    prefs.Save(new Settings {size=13}.Bind("aePen",hash).Bind("prRazor",hash).Bind("prSlip",hash));
+                    prefs.Save(new Settings {size=13,language="en",light=true,hideScreenshots=false}.Bind("aePen",hash).Bind("prRazor",hash).Bind("prSlip",hash));
                     var loaded=prefs.Load();
                     Check(loaded.size==13 && loaded.bindings.Count==2 && loaded.bindings["prSlip"]==hash &&
                         loaded.bindings["aePen"]==hash,"save and load settings and per-app bindings");

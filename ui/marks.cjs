@@ -75,6 +75,15 @@ module.exports=function strokes([kind,,,names,style,variant]){
       dot(right,0,extend && right!==0 ? .95 : 0);
       break;
     }
+    case 'lensIn':case 'lensOut':{
+      family='lens';
+      const vertical=style==='lensIn'?.92:0;
+      line(-.92,0,.92,0,.44,true,true);
+      line(0,-vertical,0,vertical,.44,true);
+      arc(2.46,pi/4,pi,.42);
+      line(1.91,1.91,2.98,2.98,.46);
+      break;
+    }
     case 'zoomIn':case 'zoomOut':{
       family='zoom';
       const zoom=style==='zoomIn'?1:-1;

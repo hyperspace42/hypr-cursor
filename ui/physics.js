@@ -28,6 +28,9 @@ function catchWheel(){
   b.velocity.scrollX=-4*b.value.scrollX;
   b.velocity.scrollY=-4*b.value.scrollY;
 }
+function weightSpring(dt){
+  return springStep(dt,19,1-.6*Math.sqrt(+spring.value*.01));
+}
 function pointerState(){
   const springValues={press:0,pop:0,xx:0,xy:0,yy:0,pullX:0,pullY:0,brakeX:0,brakeY:0,recoil:0,lagX:0,lagY:0};
   return {point:{x:0,y:0},springValues,speed:{...springValues},

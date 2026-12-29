@@ -11,6 +11,7 @@ namespace Hypr
     internal sealed class Springs
     {
         public double press, pop, pressure, xx, xy, yy;
+        public double heft;
         public double pullX,pullY,brakeX,brakeY,recoil,lagX,lagY;
     }
 
@@ -18,7 +19,7 @@ namespace Hypr
     {
         public double diameter, bar, ink, angle, axis, cross, grip, scrollX, scrollY, reverse;
         public double flow, typing, tail, gap, blend, reaction, heading, pickup, caretPaste;
-        public double background,wheelTurn,wheelSide;
+        public double background,wheelTurn,wheelSide,wheelSquash;
         public Pose Clone() { return (Pose)MemberwiseClone(); }
     }
 
@@ -153,6 +154,7 @@ namespace Hypr
         public readonly Vec point = new Vec();
         public readonly Vec[] trail = { new Vec(), new Vec(), new Vec() };
         internal double rush, idleMs, wakeAt=-1e9, wakeX, wakeY;
+        bool carrying;
         internal double relaxed, faded, deep;
         internal bool ambientOnly;
         internal readonly BrowserMotion web=new BrowserMotion();
@@ -166,6 +168,7 @@ namespace Hypr
         }
         internal double undoUntil;
         internal double dragX,dragY;
+        internal AdobeDrag toolDrag;
         internal double scrub;
         double scrubSpeed, scrubRate, lastScrub;
         bool numberHeld;
@@ -205,6 +208,7 @@ namespace Hypr
             foreach (Vec p in trail) { p.x = x; p.y = y; }
             foreach (Vec v in momentum) v.x=v.y=0;
             gain = recentTravel = 0;
+            toolDrag=new AdobeDrag();
             scrub=scrubSpeed=scrubRate=0;
             numberHeld=false;
             speed.lagX=speed.lagY=springValues.lagX=springValues.lagY=0;
@@ -221,6 +225,7 @@ namespace Hypr
             Place(x, y);
             undoUntil = 0;
             rush = idleMs = relaxed = faded = deep = 0;
+            carrying=false;
             wakeAt = ringAt = -1e9; longLink = false;
             pickAt=-1e9; picked=-1; picking=false;
             web.Reset();
@@ -557,9 +562,17 @@ namespace Hypr
             if(!soft && pace>0 && p.reaction==0 && g.reaction==0 && !typing &&
                 from!="wheel" && to!="wheel" && !sweep && !lettering)
                 pen=new Spring(dt,rate*(1+1.12*pace),1-.69*Math.Pow(b.elasticity,.55)*(1-.78*pace));
+            if(!soft && actions.ban>0 && (p.bar>0 || g.bar>0))
+                pen=new Spring(dt,Clamp(9400/s.duration,17,28),1-.39*Math.Sqrt(b.elasticity));
+            if(!soft && s.weightOn && s.otherDeform>0 && (g.cross>0 && g.grip>0 ||
+                p.cross>0 && p.grip>0 && g.tail>0 && g.ink==0 && g.reaction==0))
+                pen=new Spring(dt,g.grip>0?40:15,1-.45*Math.Sqrt(b.elasticity));
             if(from!="wheel" || g.tail==0)wheelCatch=false;
-            Spring settle = !soft && from == "wheel" && g.tail != 0 ?
-                new Spring(dt, wheelCatch?29:Clamp(rate * 1.35, 13, 21) + 8*gain, wheelCatch?.85:.84) : wheel;
+            bool returning=from=="wheel" && g.tail!=0 && g.reaction==0;
+            double releaseRate=Clamp(rate*1.35,13,21)+8*gain;
+            double flex=Math.Sqrt(b.elasticity);
+            Spring settle = !soft && returning ?
+                new Spring(dt,wheelCatch?29:releaseRate,wheelCatch?.85:1-.3*flex) : wheel;
             // A direct paste travels along the caret. A preceding copy keeps its two-bead handoff.
             bool direct=p.caretPaste==1 && b.effect=="paste" && (clip || to=="text");
             if (direct)
@@ -598,6 +611,14 @@ namespace Hypr
                 p.reverse=1-p.reverse;u.reverse=-u.reverse;
             }
             active |= wheel.Step(ref p.reverse,ref u.reverse,0);
+            if(returning || p.wheelSquash!=0 || u.wheelSquash!=0)
+            {
+                // Feed the shortening stroke into a transverse spring. Only the width can overshoot.
+                double squeeze=!soft && s.otherDeform>0 && returning && !wheelCatch && !held ?
+                    (Math.Max(0,-p.scrollY*u.scrollY)-Math.Max(0,-p.scrollX*u.scrollX))*1.55*flex/releaseRate : 0;
+                var land=new Spring(soft || s.otherDeform==0 ? 0 : dt,1.26*releaseRate,.68-.32*flex);
+                active |= land.Step(ref p.wheelSquash,ref u.wheelSquash,Clamp(squeeze,-.36,.36),false);
+            }
             active |= scroll.Step(ref p.scrollX, ref u.scrollX, zoomStroke && zooming?p.scrollX:g.scrollX);
             active |= scroll.Step(ref p.scrollY, ref u.scrollY, zoomStroke && zooming?p.scrollY:g.scrollY);
             active |= pen.Step(ref p.flow, ref u.flow, g.flow);
@@ -610,11 +631,12 @@ namespace Hypr
             else if (!soft && !toolWriting && Adobe(b.effect))
             {
                 // Stroke trajectories already contain acceleration, recoil and settling.
-                double travel=Zoom(b.effect) ? dt*1000/ZoomRise
+                string key=Renderer.MotionKey(b.effect);
+                bool quick=Zoom(b.effect) || key=="aeLensIn" || key=="aeLensOut";
+                double travel=quick ? dt*1000/ZoomRise
                     : toolDt/(g.reaction==0?Clamp(s.duration*.00063,.26,.59):Clamp(s.duration*.00079,.28,.74));
                 // The Windows grab cursor also uses aeHand.
-                string key=Renderer.MotionKey(b.effect);
-                if(!Zoom(b.effect) && key!="aeHand")
+                if(!quick && key!="aeHand")
                     travel*=key=="aeHandPointSlider" ? 1.55 : key.StartsWith("ae",StringComparison.Ordinal) ? 1.44 : 1.22;
                 p.reaction=Clamp(p.reaction+Clamp(g.reaction-p.reaction,-travel,travel));
                 u.reaction=0; active|=p.reaction!=g.reaction;
@@ -674,7 +696,11 @@ namespace Hypr
             dt = Clamp(dt, .001, .064);
             double vx=(x-point.x)/dt,vy=(y-point.y)/dt;
             point.x = x; point.y = y;
-            if(down && !held){pressX=x;pressY=y;}
+            if(down && !held)
+            {
+                pressX=x;pressY=y;
+                if(kind!=toolDrag.origin)toolDrag=new AdobeDrag {origin=kind};
+            }
             held=down;
             dragging=down && (dragging || Length(x-pressX,y-pressY)>4);
             if (!s.context || !s.enabled) kind = "dot";
@@ -737,7 +763,8 @@ namespace Hypr
             gain += (goal - gain) * (1 - Math.Exp(-dt / (tempo*(goal > gain ? .055 : .042))));
             if (inertia==0 || dot==0 || (goal == 0 && gain < .002)) gain = 0;
             Follow(s.trailSize*gain,(.008+.033*inertia)*tempo,dt,vx,vy);
-            bool moving=false;
+            bool moving=toolDrag.Step(s,kind,down,timelineDrag,x-pressX,y-pressY,vx,dt,tempo);
+            if(!down && !moving)toolDrag.origin=null;
             bool adjust=down && (kind=="aeTrim" || Horizontal(kind) && (numberHeld || timelineDrag));
             if(soft || s.otherDeform==0) scrub=scrubSpeed=scrubRate=0;
             else if(adjust || scrubSpeed!=0 || scrub!=0 || scrubRate!=0)
@@ -773,6 +800,21 @@ namespace Hypr
             Spring elastic = new Spring(elapsed, 39/tempo, 1 - (tempo==1?.42:.23)*Math.Sqrt(bounce));
             Spring wheel = new Spring(elapsed, Clamp(8500 / s.duration, 11, 24), Math.Max(.48, damping));
             Springs v = springValues;
+            bool pickup=kind=="hold";
+            if(soft || !s.weightOn || s.otherDeform==0 || (!pickup && kind!="move" && kind!="dot"))
+                v.heft=speed.heft=0;
+            else if(pickup!=carrying || v.heft!=0 || speed.heft!=0)
+            {
+                if(pickup!=carrying)speed.heft=pickup?-15:6;
+                // Give all four beads outward velocity before they gather back into the title-bar dot.
+                if(carrying && !down && kind=="dot")
+                {
+                    b.velocity.cross=12*b.value.cross;
+                    b.velocity.grip=12*b.value.grip;
+                }
+                moving |= new Spring(dt,19,1-.6*Math.Sqrt(bounce)).Step(ref v.heft,ref speed.heft,0,false);
+            }
+            carrying=pickup;
             if(!soft && s.otherDeform>0 && (b.nextEffect=="busy" || b.effect=="busy" && b.value.reaction>0))
             {
                 double weight=-Clamp(s.otherDeform*.01,0,1.35)*amount/Math.Sqrt(distance*distance*amount*amount+dt*dt*460*460);

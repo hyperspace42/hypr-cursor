@@ -4,8 +4,55 @@ namespace Hypr
 {
     internal sealed unsafe partial class Renderer
     {
+        static void CheckToolDrags()
+        {
+            var renderer=new Renderer();
+            var options=new Settings {diskOn=false};
+            var pixels=new byte[80*80*4];
+            foreach(int hz in new[]{60,144,240})
+            foreach(string kind in new[]{"aeRotate","prRotate","aePen","prPenAdd","aeTrim","aeResizeHorizontal","aeSlip","prSlip","prSlide"})
+            {
+                var model=new Motion();
+                double dt=1.0/hz;
+                bool rotate=kind=="aeRotate" || kind=="prRotate",pen=PointerHistory.Pen(kind);
+                for(int i=0;i<=5*hz/2;i++)
+                {
+                    double time=i*dt,x=time<.5?80*time:40-640*Math.Min(.5,time-.5),y=Math.Min(30,60*time);
+                    model.Tick(options,kind,x,y,time<1.5,0,0,0,time*1000,dt,kind=="aeResizeHorizontal");
+                    var drag=model.toolDrag;
+                    if(i==hz/2)
+                    {
+                        Array.Clear(pixels,0,pixels.Length);
+                        fixed(byte* ptr=pixels)renderer.Draw((IntPtr)ptr,80,80,320,2,model,options,500);
+                        if(pixels[4*(40*80+40)+3]!=255 || model.point.x!=x || model.point.y!=y)
+                            throw new InvalidOperationException("Adobe drag moved the hotspot "+kind);
+                        var line=renderer.strokes[drawings[kind].marks.Length];
+                        if(rotate ? Math.Abs(drag.turn-Math.Atan2(3,4))>.01 || renderer.strokes[1].sweep>1.6 :
+                            pen ? Math.Abs(line.a+2.76)>.03 || Math.Abs(line.b+2.07)>.03 :
+                            drag.travel<.2 || drag.travel>.26)
+                            throw new InvalidOperationException("Adobe drag direction "+kind+" "+hz);
+                    }
+                    if(i==hz && (rotate?drag.turn<2.9:pen?drag.tangentX<.95:drag.travel>-.9))
+                        throw new InvalidOperationException("Adobe drag reversal "+kind);
+                    if(i==3*hz/2 && Math.Abs(drag.travel)>.001)
+                        throw new InvalidOperationException("Timeline motion continued at rest "+kind);
+                }
+                var end=model.toolDrag;
+                if(end.reach!=0 || end.turn!=0 || end.tangentX!=0 || end.tangentY!=0 || end.travel!=0)
+                    throw new InvalidOperationException("Adobe release "+kind);
+            }
+            foreach(string kind in new[]{"dot","prSlideNA","prSlipNA","aeResizeHorizontal","prResizeHorizontal","aePen","prRotate","aeSlip"})
+            {
+                var s=new Settings {penOn=false,reduced=kind=="prRotate",otherDeform=kind=="aeSlip"?0:100};
+                var drag=new AdobeDrag {origin=kind};
+                if(drag.Step(s,kind,true,false,30,30,500,.016,1))
+                    throw new InvalidOperationException("Unexpected Adobe gesture "+kind);
+            }
+        }
+
         internal static void CheckToolBridges()
         {
+            CheckToolDrags();
             if(Math.Abs(ToolSeconds("aePen","aePick",560)-.2296)>.0001 ||
                 Math.Abs(ToolSeconds("aeHandPointSlider","aeResizeHorizontal",560)-.207)>.0001 ||
                 Math.Abs(ToolSeconds("prHandPointSlider","prResizeHorizontal",560)-.207)>.0001)

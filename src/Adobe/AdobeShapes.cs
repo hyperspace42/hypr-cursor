@@ -366,6 +366,10 @@ namespace Hypr
             double taken=settings.reduced?0:Smooth(age/175)*(1-Smooth((age-195)/245));
             double fillSample=pick*Math.Max(Smooth(t),taken);
             double targetAngle=ToolAngle(body,kind);
+            var gesture=motion.toolDrag;
+            double tx=gesture.tangentX,ty=gesture.tangentY;
+            double visible=Smooth((amount-.35)/.65)*Smooth(t);
+            double travel=gesture.travel*visible;
             bool stemFirst=false;
             int count=1;
             strokes[0]=new StrokePose();
@@ -423,6 +427,12 @@ namespace Hypr
                         phase=open*Math.Min(strength,total*support*support);
                     }
                     else phase*=Clamp(total/group);
+                    if(shape.family=="pen" && (tx!=0 || ty!=0))
+                    {
+                        // Fold only the strokes that would cover the tangent's endpoint.
+                        double overlap=badge?.707*(tx+ty):tx*Math.Sin(angle)-ty*Math.Cos(angle);
+                        phase*=1-Smooth((overlap-.59)/.32);
+                    }
                     if(phase<=0)continue;
                     if(shape.family=="text")stemFirst=true;
                     var stroke=new StrokePose{badge=badge};
@@ -456,6 +466,28 @@ namespace Hypr
                     // Resize handles use the same path but only a number or a layer edge carries weight.
                     if(drag+trim>.72 && shape.family=="resize" && !badge)
                         stroke.w*=1+.26*Clamp(Math.Sign(stroke.a)*motion.scrub)*Smooth((drag+trim-.72)/.28)*pressure;
+                    if(travel!=0 && !badge)
+                    {
+                        if(shape.motion=="prSlide")
+                        {
+                            // Slide rails are turned a quarter turn in screen space.
+                            stroke.y-=1.38*Math.Max(0,travel);
+                            stroke.b-=1.38*Math.Min(0,travel);
+                        }
+                        else if(shape.motion=="aeSlip" || shape.motion=="aeTrim" || shape.motion=="aeResizeHorizontal")
+                        {
+                            double side=Math.Sign(stroke.a),lead=Clamp(side*travel);
+                            stroke.x+=side*lead;
+                            stroke.a+=side*lead;
+                            if(shape.motion=="aeSlip")stroke.w*=1+.34*lead;
+                        }
+                    }
+                    if(!badge && shape.family=="orbit" && k==0)
+                    {
+                        double gather=.16*stroke.sweep*visible*gesture.reach;
+                        stroke.b+=gesture.turn+gather;
+                        stroke.sweep-=2*gather;
+                    }
                     if(!badge && shape.family=="orbit" && k==1)
                     {
                         if(count<2)continue;
@@ -467,6 +499,12 @@ namespace Hypr
                 }
             }
             if(last>0)count=BridgeStrokes(last,count,t,pressure,.7*Clamp(motion.springValues.pressure));
+            if((tx!=0 || ty!=0) && visible>0)
+            {
+                double weight=visible*Norm(tx,ty),x=3.45*visible*tx,y=3.45*visible*ty;
+                strokes[count++]=new StrokePose{a=x,b=y,w=.34*weight,tint=1};
+                strokes[count++]=new StrokePose{x=x,y=y,a=x,b=y,w=.71*weight,tint=1};
+            }
             if(zoom>.99999)
             {
                 // Exchange width for reach on the same core, even if the wheel reverses midway.

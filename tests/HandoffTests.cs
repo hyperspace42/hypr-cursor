@@ -70,7 +70,7 @@ namespace Hypr
                       "settle into latest target "+path);
             }
             // Cross two link boundaries, the second just before the last bead lands.
-            var link=new Settings {reduced=true,hoverSize=230,diskOn=false,color="#000000",accent="#ff0000"};
+            var link=new Settings {reduced=true,duration=560,hoverSize=230,diskOn=false,color="#000000",accent="#ff0000"};
             model.Reset(0,0);
             model.Tick(link,"typing",0,0,false,0,0,0,0,.005);
             link.reduced=false;

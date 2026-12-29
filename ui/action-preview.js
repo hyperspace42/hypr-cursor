@@ -1,7 +1,13 @@
-function drawNoDrop(c,r,edge,k,copy=0,layer=false,stretch=null){
+function drawNoDrop(c,r,edge,k,copy=0,layer=false,stretch=null,caret=null){
   const ease=t=>smooth(clamp(t));
   const sx=1+(stretch?.x||0),sy=1+(stretch?.y||0);
   let outer=r*(1+1.18*k),rim=Math.min(edge,r*.46);
+  let shaft=0;
+  if(caret&&k<1){
+    shaft=caret.bar*(1-ease((k-.32)/.68));
+    outer=lerp(caret.radius,2.18*r,k);
+    rim=Math.min(edge,outer*lerp(.46,.3,clamp(shaft/outer)));
+  }
   const band=.56*r*ease(k/.84),slash=ease((k-.22)/.78);
   let span=(outer-rim-band*.5)*slash,angle=-Math.PI*.25;
   let w=.48*band*ease(slash/.5),x=0,y=0,stem=0,border=0;
@@ -54,9 +60,24 @@ function drawNoDrop(c,r,edge,k,copy=0,layer=false,stretch=null){
   }
   if(layer)layer(true);
   else if(border)stroke(w,borderColor);
-  if(rim)disc(c,0,0,outer,borderColor);
-  if(band>0)disc(c,0,0,outer-rim,accent);
-  disc(c,0,0,outer-rim-band,'rgb('+normalRGB.map((v,i)=>Math.round(lerp(v,face[i],ease(k/.8)))).join(',')+')');
+  function capsule(radius,paint){
+    if(!shaft)return disc(c,0,0,radius,paint);
+    c.beginPath();c.moveTo(0,-shaft);c.lineTo(0,shaft);
+    c.lineCap='round';c.lineWidth=2*radius;c.strokeStyle=paint;c.stroke();
+  }
+  if(rim)capsule(outer,borderColor);
+  if(band>0)capsule(outer-rim,accent);
+  const base=normalRGB.map((v,i)=>lerp(v,face[i],ease(k/.8)));
+  let fill='rgb('+base.map(Math.round).join(',')+')';
+  if(shaft){
+    const extent=shaft+outer,amount=clamp(shaft/outer)*(1-ease(k/.8));
+    fill=c.createLinearGradient(0,-.66*extent,0,.34*extent);
+    for(let i=0;i<=8;i++){
+      const tint=amount*ease(1-i/8);
+      fill.addColorStop(i/8,'rgb('+base.map((v,j)=>Math.round(lerp(v,activeRGB[j],tint))).join(',')+')');
+    }
+  }
+  capsule(outer-rim-band,fill);
   if(layer)layer(false);
   else if(w>0)stroke(w-border,accent);
   c.restore();

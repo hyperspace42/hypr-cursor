@@ -3,8 +3,10 @@ aeObjectLassoSelection|Лассо|Навигация|ObjectLassoSelection,Object
 aeHand|Рука|Навигация|Hand|hand|
 aeHandPoint|Ссылка|Навигация|HandPoint|link|
 aeHandPointSlider|Регулировка|Навигация|HandPointSlider|slider|
-aeZoomIn|Увеличение|Навигация|ZoomIn|zoomIn|
-aeZoomOut|Уменьшение|Навигация|ZoomOut|zoomOut|
+aeZoomIn|Зум колёсиком +|Навигация|ZoomIn|zoomIn|
+aeZoomOut|Зум колёсиком −|Навигация|ZoomOut|zoomOut|
+aeLensIn|Лупа +|Навигация|ZoomToolIn|lensIn|
+aeLensOut|Лупа −|Навигация|ZoomToolOut|lensOut|
 aeNoZoom|Зум недоступен|Навигация|NoZoom|zoomIn|no
 aePen|Перо|Перо и контуры|Pen,PenMask,PenShape|pen|
 aePenAdd|Добавить вершину|Перо и контуры|PenAdd|pen|plus
@@ -56,8 +58,10 @@ prFist|Захват|Навигация|Fist,CursorID-14|fist|
 prFistNo|Захват недоступен|Навигация|FistNo,CursorID-28|fist|no
 prHandPoint|Ссылка|Навигация|HandPoint,CursorID-17|link|
 prHandPointSlider|Регулировка|Навигация|HandPointSlider,CursorID-18|slider|
-prZoomIn|Увеличение|Навигация|ZoomIn,TLZoomIn,CursorID-200,CursorID-201|zoomIn|
-prZoomOut|Уменьшение|Навигация|ZoomOut,TLZoomOut|zoomOut|
+prZoomIn|Зум колёсиком +|Навигация|ZoomIn,TLZoomIn,CursorID-200,CursorID-201|zoomIn|
+prZoomOut|Зум колёсиком −|Навигация|ZoomOut,TLZoomOut|zoomOut|
+prLensIn|Лупа +|Навигация|ZoomToolIn|lensIn|
+prLensOut|Лупа −|Навигация|ZoomToolOut|lensOut|
 prSelectLeft|Треки слева|Выделение|SelectLeft|left|
 prSelectRight|Треки справа|Выделение|SelectRight|right|
 prMultiSelectLeft|Все треки слева|Выделение|MultiSelectLeft|left|double

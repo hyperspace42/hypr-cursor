@@ -17,6 +17,7 @@ namespace Hypr
         double nextGame,nextPower;
         string exe;
         Settings last;
+        internal Settings Active {get;private set;}
         bool excluded,game,onBattery;
 
         static string ProgramName(IntPtr window)
@@ -54,6 +55,7 @@ namespace Hypr
                 if(window!=root || exe==null)exe=ProgramName(window);
                 root=window; focus=foreground; last=s;
                 excluded=Matches(s.excluded,exe);
+                Active=excluded?s:Presets.ForApp(s,exe);
                 nextGame=0;
             }
             if(excluded)return true;

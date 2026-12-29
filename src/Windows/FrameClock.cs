@@ -24,6 +24,7 @@ namespace Hypr
         readonly SafeWaitHandle timer;
         int rate;
         long epoch, frame;
+        bool recovered;
         internal bool HighResolution { get; private set; }
 
         internal FrameClock(bool highResolution=true)
@@ -38,15 +39,28 @@ namespace Hypr
             }
         }
 
-        internal void Wait(int hz,bool interruptible=false)
+        internal long Delay(int hz,long now,long frequency,bool active)
         {
             if (hz <= 0) throw new ArgumentOutOfRangeException("hz");
-            long now = Stopwatch.GetTimestamp(), frequency = Stopwatch.Frequency;
-            if (hz != rate) { epoch = now; frame = 0; rate = hz; }
-            // Use the original timeline, skipping any expired deadlines in one step.
+            if (hz != rate) { epoch = now; frame = 0; rate = hz; recovered=false; }
             long elapsed = now - epoch;
-            frame = Math.Max(frame + 1, elapsed * hz / frequency + 1);
-            long ticks = (frame * frequency + hz - 1) / hz - elapsed;
+            long completed=elapsed*hz/frequency;
+            // After a stall, sample the latest pointer once immediately. Never spin to replay lost frames.
+            if(active && !recovered && completed>frame)
+            {
+                frame=completed; recovered=true;
+                return 0;
+            }
+            recovered=false;
+            frame=Math.Max(frame,completed)+1;
+            return (frame*frequency+hz-1)/hz-elapsed;
+        }
+
+        internal void Wait(int hz,bool interruptible=false,bool active=false)
+        {
+            long frequency=Stopwatch.Frequency;
+            long ticks=Delay(hz,Stopwatch.GetTimestamp(),frequency,active);
+            if(ticks==0)return;
             // Relative one-shot timer in 100 ns units, independent of the wall clock.
             long due = -(ticks * 10000000 + frequency - 1) / frequency;
             if (!timer.IsInvalid && SetWaitableTimer(timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false))

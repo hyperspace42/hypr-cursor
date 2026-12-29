@@ -533,10 +533,14 @@ namespace Hypr
             input.timelineDrag=timelineHandle && panel!=IntPtr.Zero;
         }
 
+        static bool ViewerZoom(string kind)
+        {
+            return kind=="aeZoomIn" || kind=="aeZoomOut" || kind=="aeLensIn" || kind=="aeLensOut";
+        }
         internal static void WheelAxis(ref Input input,string app,bool ctrl,bool alt,bool composition,bool timeline=false)
         {
             bool zoom=app=="pr" && alt || app=="ae" && !ctrl && !input.horizontal &&
-                (alt ? timeline && !composition : composition || input.kind=="aeZoomIn" || input.kind=="aeZoomOut");
+                (alt ? timeline && !composition : composition || ViewerZoom(input.kind));
             if (zoom) input.zoom=app+(input.wheel<0?"ZoomIn":"ZoomOut");
             else if (app=="pr") input.horizontal=!ctrl && (input.horizontal || timeline);
             else if (ctrl) input.wheel=0;
@@ -549,13 +553,21 @@ namespace Hypr
             wheelAlt=alt;
             wheel+=side?delta:-delta;
         }
-        internal void Refine(ref Input input,IntPtr hwnd)
+        // Adobe also uses the move cursor for ordinary selections inside the editor.
+        internal static string MoveKind(string kind,bool adobeMove,int flags)
         {
-            if (input.kind!="dot" && !Motion.AdobeText(input.kind)) return;
+            if ((flags&2)!=0 && (kind=="dot" || kind=="move")) return "move"; // GUI_INMOVESIZE
+            return adobeMove && kind=="move" ? "dot" : kind;
+        }
+        internal void Refine(ref Input input,IntPtr hwnd,bool adobeMove=false)
+        {
+            if (input.kind!="dot" && !adobeMove && !Motion.AdobeText(input.kind)) return;
             var gui=new ThreadInfo {size=72};
-            bool dragging=input.left && input.kind=="dot" && GetGUIThreadInfo(0,ref gui);
+            bool dragging=input.left && (input.kind=="dot" || adobeMove) && GetGUIThreadInfo(0,ref gui);
+            input.kind=MoveKind(input.kind,adobeMove,dragging ? gui.flags : 0);
+            if (input.kind=="move") return;
             // The thumb stays captured even when the pointer leaves the track.
-            if(dragging && gui.capture!=IntPtr.Zero && (gui.flags&2)==0)hwnd=gui.capture;
+            if(dragging && gui.capture!=IntPtr.Zero)hwnd=gui.capture;
             if (target!=hwnd)
             {
                 target=hwnd;
@@ -575,7 +587,6 @@ namespace Hypr
                 input.kind="slider";
                 input.angle=(GetWindowLong(hwnd,-16)&2)!=0 ? Math.PI/2 : 0; // TBS_VERT
             }
-            else if (dragging && (gui.flags&2)!=0)input.kind="move";
         }
 
         readonly bool swapped=GetSystemMetrics(23)!=0;
@@ -593,7 +604,7 @@ namespace Hypr
         int taps, wheel, lastInput;
         XY lastPoint;
         double checkKeysUntil;
-        bool horizontal, copy, paste, undo, redo, cut, left, right, middle;
+        bool horizontal, copy, paste, undo, redo, cut, save, left, right, middle;
         bool watchShots, shotPulse, shotHeld;
         internal static bool ScreenshotChord(Func<int,bool> down)
         {
@@ -652,7 +663,7 @@ namespace Hypr
             taps=wheel=0; pressed=0;
             if(!retainBrowser)browser.Clear();
             // A press that began over a custom pointer is not a new click on return.
-            left=right=middle=copy=paste=undo=redo=cut=true;
+            left=right=middle=copy=paste=undo=redo=cut=save=true;
         }
         internal void ReadPointer(ref Input input)
         {
@@ -671,7 +682,7 @@ namespace Hypr
             bool mid=input.middle,l=input.left;
             if (!mid || !settings.context || !settings.aeOn || handRoot!=root)handRoot=IntPtr.Zero;
             if (!settings.context) { pressed=0; browser.Clear(); return; }
-            if (settings.aeOn && (input.kind=="aeZoomIn" || input.kind=="aeZoomOut"))
+            if (settings.aeOn && ViewerZoom(input.kind))
                 RememberViewer(targetWindow,root);
             bool timelineTool=!input.left && (settings.prOn || settings.aeOn) && RememberTimeline(input.kind,targetWindow,root);
             // AE may publish the hand a frame after the button press, or briefly show the arrow mid-pan.
@@ -703,14 +714,16 @@ namespace Hypr
             bool ctrl=down(17), c=ctrl && down(67), v=ctrl && down(86);
             bool system=down(18) || down(91) || down(92);
             bool z=ctrl && down(90), y=ctrl && down(89), x=ctrl && down(88), shift=ctrl && down(16);
+            bool saving=ctrl && down(83);
             input.gesture=EditGesture.None;
             if(!system)
             {
                 if(z && !undo) input.gesture=shift?EditGesture.Redo:EditGesture.Undo;
                 else if(y && !redo && !shift) input.gesture=EditGesture.Redo;
+                else if(saving && !save && !shift) input.gesture=EditGesture.Save;
             }
             input.undo=input.gesture==EditGesture.Undo;
-            undo=z; redo=y;
+            undo=z; redo=y; save=saving;
             input.cancelTyping|=down(9) || down(27);
             bool suppress=ctrl || system || input.cancelTyping;
             if (!system)

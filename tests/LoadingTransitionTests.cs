@@ -13,13 +13,13 @@ namespace Hypr
             var frame=new byte[n*n*4];
             model.Tick(s,"busy",0,0,false,0,0,0,0,.01);
             s.reduced=false;
-            for(int ms=10;ms<=900;ms+=10)
+            for(int ms=5;ms<=900;ms+=5)
             {
                 string state=ms>100 && ms<=200 ? "busy" : "working";
                 double before=model.b.value.background;
-                model.Tick(s,state,0,0,false,0,0,0,ms,.01);
+                model.Tick(s,state,0,0,false,0,0,0,ms,.005);
                 double work=model.b.value.background;
-                if(work<0 || work>1 || Math.Abs(work-before)>.09 || model.b.value.reaction!=1)
+                if(work<0 || work>1 || Math.Abs(work-before)>.05 || model.b.value.reaction!=1)
                     throw new InvalidOperationException("Loading transition jumped or folded");
                 if(ms%40!=0)continue;
                 Array.Clear(frame,0,frame.Length);

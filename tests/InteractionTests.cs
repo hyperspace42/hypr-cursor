@@ -124,6 +124,20 @@ namespace Hypr
             keyboard.ReadKeys(ref redo,3691,key=>key==17||key==90);
             Check(redo.gesture==EditGesture.None,"releasing Shift must not trigger undo");
             keyboard.ReadKeys(ref redo,3695,key=>false);
+            foreach(int modifier in new[]{16,18,91,92})
+            {
+                var save=new Input{kind="dot",activity=true};
+                keyboard.ReadKeys(ref save,3695,key=>key==17||key==83||key==modifier);
+                Check(save.gesture==EditGesture.None,"modified Ctrl+S or screenshot");
+                keyboard.ReadKeys(ref save,3696,key=>key==17||key==83);
+                Check(save.gesture==EditGesture.None,"modifier released before S");
+                keyboard.ReadKeys(ref save,3697,key=>false);
+                keyboard.ReadKeys(ref save,3698,key=>key==17||key==83);
+                Check(save.gesture==EditGesture.Save && save.chars==0,"Ctrl+S");
+                keyboard.ReadKeys(ref save,3699,key=>key==17||key==83);
+                Check(save.gesture==EditGesture.None,"held Ctrl+S");
+                keyboard.ReadKeys(ref save,3700,key=>false);
+            }
             foreach(int vk in new[]{88,89,90})
             {
                 var f=new Input {kind="dot",activity=true};
@@ -150,6 +164,37 @@ namespace Hypr
             }
         }
 
+        static void CheckEditingInput(InputWindow keyboard)
+        {
+            var renderer=new Renderer();
+            foreach(int vk in new[]{8,46,13})
+            foreach(string shape in new[]{"dot","typing","text"})
+            {
+                var s=new Settings{reduced=true,diskOn=false};
+                var model=new Interactions();
+                string kind=shape=="typing"?"dot":shape;
+                model.Reset(new XY(),1,0);
+                model.Step(new Input{kind=kind,chars=shape=="typing"?s.typingThreshold:0},s,0,.01,1);
+                s.reduced=false;
+                // Sample the same phase of the typing animation on press, hold and release.
+                var basis=Tests.Raster(renderer,model.motion,s);
+                for(int ms=10;ms<=700;ms+=10)
+                {
+                    bool held=ms<=600;
+                    var edit=new Input{kind=kind,activity=true};
+                    keyboard.ReadKeys(ref edit,ms,key=>held && key==vk,model.IsTyping(s,ms));
+                    model.Step(edit,s,ms,.01,1);
+                    Check(edit.editing==held && edit.enter==(held && vk==13) && edit.chars==0 &&
+                        edit.shortcut==null && model.kind==shape,"editing preserves "+shape);
+                    if(ms==50 || ms==550 || ms==650)
+                    {
+                        var frame=Tests.Raster(renderer,model.motion,s);
+                        for(int j=0;j<frame.Length;j++)Check(frame[j]==basis[j],"editing changes cursor pixels");
+                    }
+                }
+            }
+        }
+
         internal static void CheckEditingAndWheel(InputWindow keyboard)
         {
             var settings=new Settings();
@@ -159,23 +204,7 @@ namespace Hypr
                 keyboard.Refine(ref track,slider.Handle);
                 Check(track.kind=="slider" && track.angle==Math.PI/2,"vertical Windows trackbar");
             }
-            foreach (int vk in new[]{8,46,13})
-            {
-                var model=new Interactions();
-                model.Reset(new XY(),1,4000);
-                for (int i=0;i<4;i++)
-                {
-                    var edit=new Input {kind="text",activity=true};
-                    int now=4000+20*i;
-                    keyboard.ReadKeys(ref edit,now,key=>key==vk);
-                    model.Step(edit,settings,now,.02,1);
-                    Check(edit.editing && edit.chars==0 && edit.shortcut==null &&
-                        model.kind=="text" && model.motion.b.goal.reaction==0,"no key animation for VK "+vk);
-                }
-                var released=new Input {kind="text"};
-                keyboard.ReadKeys(ref released,4080,key=>false);
-                Check(!released.editing,"editing key released");
-            }
+            CheckEditingInput(keyboard);
             keyboard.Clear();
             var combined=new Input {kind="dot",left=true};
             keyboard.ReadKeys(ref combined,4090,k=>k==27);
@@ -202,6 +231,9 @@ namespace Hypr
             foreach(int delta in new[]{-120,120})
             {
                 var ae=new Input {kind="dot",wheel=delta};
+                var lens=new Input {kind="aeLensIn",wheel=delta};
+                InputWindow.WheelAxis(ref lens,"ae",false,false,false);
+                Check(lens.zoom==(delta<0?"aeZoomIn":"aeZoomOut"),"wheel on a manually mapped magnifier");
                 InputWindow.WheelAxis(ref ae,"ae",false,true,false,true);
                 Check(ae.zoom==(delta<0?"aeZoomIn":"aeZoomOut") && ae.wheel==delta,"AE Alt+wheel timeline zoom");
                 ae.zoom=null;
@@ -230,8 +262,23 @@ namespace Hypr
                 Check(zoom.zoom==null && !zoom.horizontal,"wheel outside viewer and timeline");
             }
         }
+        static void CheckClipFader()
+        {
+            var history=new PointerHistory();
+            var shell=new ShellCursors(AdobeCatalog.Capture);
+            var root=(IntPtr)9;
+            var info=new Pointers.Info {flags=1};
+            string kind=history.Candidate("prResizeVertical",info,root,root,0);
+            Check(history.Accept(new Input {kind=kind,left=true,taps=1},false,root,root,0),"clip fader press");
+            info.flags=0;
+            kind=null;
+            shell.Allow(new Settings(),info,(IntPtr)8,root,true,ref kind,200,"pr");
+            Check(!shell.MissingPointer && history.Candidate(kind,info,root,root,200)==null,
+                "honor Premiere's hidden clip fader");
+        }
         static void CheckAdobeRest()
         {
+            CheckClipFader();
             var history=new PointerHistory();
             var panel=(IntPtr)8;
             var p=new XY(200,100);
@@ -542,7 +589,7 @@ namespace Hypr
                 f.kind="prZoomIn";run(33);
                 Check(b.value.reaction==1,"selected zoom responds promptly");
                 f.zoom="prZoomIn";f.wheel=-120;run(66);
-                Check(b.effect=="prZoomIn" && b.value.reaction==1,"selected zoom stays visible after pulse");
+                Check(b.effect=="prLensIn" && b.value.reaction==1,"selected lens restored after wheel zoom");
             }
         }
 
@@ -574,7 +621,13 @@ namespace Hypr
             foreach(string zoom in new[]{"aeZoomIn","aeZoomOut","prZoomIn","prZoomOut"})
             {
                 f.kind=zoom;run(185);
-                f.kind="dot";
+                string lens=zoom.Replace("Zoom","Lens");
+                Check(model.kind==lens && m.b.effect==lens,"persistent magnifier "+zoom);
+                f.left=true;f.taps=1;run(50);
+                Check(model.kind==lens && m.b.effect==lens,"magnifier held "+zoom);
+                f.left=false; f.kind="dot";run(140);
+                f.wheel=120;f.zoom=zoom;run(1);f.wheel=0;f.zoom=null;run(63);
+                Check(m.b.effect==zoom,"wheel stays compact "+zoom);
                 for(int i=1;i<=32;i++)
                 {
                     run(1);
@@ -845,7 +898,7 @@ namespace Hypr
             s.browserZoomOn=false;f.browser=true;f.web=WebAction.ZoomIn;model.Step(f,s,730,.005,1);
             Check(model.motion.web.action==WebAction.None && BrowserInput.WheelZoom(-120,true,s)==WebAction.None,"zoom disabled");
             f.web=WebAction.None;
-            foreach(var command in new[]{EditGesture.Undo,EditGesture.Redo})
+            foreach(var command in new[]{EditGesture.Undo,EditGesture.Redo,EditGesture.Save})
             {
                 f.gesture=command;
                 model.Reset(f.p,1,0);model.Step(f,s,10,.01,1);
@@ -860,6 +913,14 @@ namespace Hypr
             f.shortcut=null;
             f.gesture=EditGesture.Undo;model.Step(f,s,670,.01,1);
             Check(a.gesture==EditGesture.None,"history disabled");
+            f.gesture=EditGesture.Save;s.saveOn=false;model.Step(f,s,671,.001,1);
+            Check(a.gesture==EditGesture.None,"save disabled");
+            s.saveOn=true;s.hotkeyMods=2;s.hotkeyKey=83;model.Step(f,s,672,.001,1);
+            Check(a.gesture==EditGesture.None,"cursor hotkey wins over save");
+            s.hotkeyOn=false;model.Step(f,s,673,.001,1);
+            Check(a.gesture==EditGesture.Save,"save independent of history");
+            f.kind="aePen";model.Step(f,s,674,.001,1);
+            Check(a.gesture==EditGesture.None,"tool interrupts save");
             f=new Input {kind="slider",left=true,angle=Math.PI/2,taps=1};
             model.Step(f,s,680,.01,1);
             f.taps=0;f.p.x+=30;model.Step(f,s,696,.016,1);
@@ -988,6 +1049,20 @@ namespace Hypr
             input.taps = 1; input.left = true; expect(8, "hold");
             input.kind = "text"; expect(16, "hold");
             input.left = false; expect(16, "text");
+            foreach (string app in new[]{"pr","ae"})
+            {
+                bool editor=Engine.AdobeEnabled(s,app);
+                input.kind=InputWindow.MoveKind("move",editor,0);
+                input.left=true; input.taps=1; expect(8,"dot");
+                input.kind=InputWindow.MoveKind("dot",false,2); expect(8,"hold");
+                input.kind=InputWindow.MoveKind("move",editor,2); expect(8,"hold");
+                input.kind="dot"; expect(250,"hold");
+                Check(model.motion.b.goal.cross>0 && model.motion.b.goal.grip==1,"four-dot title bar drag");
+                input.left=false; expect(8,"dot");
+            }
+            Check(InputWindow.MoveKind("resize",false,2)=="resize" &&
+                InputWindow.MoveKind("move",false,0)=="move","preserve native resize and move");
+            input.kind="text";
             input.chars = 3; expect(8, "text");
             input.p.x+=80; input.kind="link"; expect(40,"link");
             input.kind="text";
@@ -1105,7 +1180,7 @@ namespace Hypr
             input.shortcut = "copy"; expect(8, "copy"); input.taps = 1; expect(8, "text");
 
             input.kind = "dot"; input.taps = 4; input.horizontal=false;
-            expect(8, "middle"); expect(545, "middle"); expect(1, "dot");
+            expect(8, "middle"); expect(409, "middle"); expect(1, "dot");
             input.middle = true; input.taps = 4; expect(8, "middle");
             input.p.x += 18; expect(600, "dot"); Check(!model.pan, "unconfirmed click expires inside dead zone");
             input.p.x++; expect(8, "scrollX");

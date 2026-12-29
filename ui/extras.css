@@ -45,6 +45,15 @@ select{appearance:none;max-width:100%;font-size:13px;background:var(--raised) ur
 #hotkeyText kbd{padding:2px 4px}
 #systemPage .line{margin-bottom:-12px}
 #systemPage p{margin-bottom:-10px}
+#updates{display:grid;gap:12px}
+#updates .line{margin-bottom:0}
+#updates h3{margin:0;padding:0;border:0}
+.releaseInfo{display:flex;align-items:baseline;gap:8px;font-size:12px;color:var(--muted)}
+#currentBuild{padding:3px 6px;background:var(--raised);border-radius:5px;color:var(--fg);font-weight:600}
+#updateAction{font-weight:600;font-size:13px;border-radius:9px;padding:11px;background:var(--raised)}
+#updateAction:hover{color:var(--active)}
+#updateAction.available{background:var(--accent);color:var(--on-accent)}
+[aria-controls=systemPage].hasUpdate:before{content:"";position:absolute;top:7px;right:9px;width:7px;height:7px;background:var(--accent);border-radius:50%}
 :is(#library,#resetPrompt){
   max-width:min(94vw,512px);width:100%;max-height:88svh;border-radius:18px;border:0;padding:24px;
   color:var(--fg);background:var(--surface);box-shadow:0 12px 60px #08080b40;font-size:14px
@@ -59,6 +68,31 @@ select{appearance:none;max-width:100%;font-size:13px;background:var(--raised) ur
 #resetPrompt button,.entry button{background:var(--raised);padding:10px 14px;font-size:13px}
 #resetPrompt #confirmReset,.entry button{background:var(--accent);color:var(--on-accent);font-weight:620}
 #library section{display:grid;gap:14px}
+#libraryTabs{display:flex;padding:4px;gap:4px;margin:18px 0 4px;background:var(--bg);border-radius:11px}
+#libraryTabs button{flex:1;padding:9px 3px;color:var(--muted);font-size:13px;font-weight:600}
+#libraryTabs [aria-pressed=true]{color:var(--fg);background:var(--raised)}
+#starterStyles{display:flex;flex-wrap:wrap;gap:8px}
+#starterStyles h3{width:100%;margin-bottom:4px}
+#starterStyles button{flex:auto;background:var(--raised);font-size:13px;padding:10px 6px}
+#starterStyles button:hover{box-shadow:inset 0 0 0 1px var(--swatch)}
+#starterStyles button:before,.appProfile:before{content:"";width:10px;height:10px;border-radius:100%;background:var(--swatch)}
+#starterStyles button:after{content:"+";font-size:16px;line-height:1;color:var(--muted)}
+#profilesPage{padding-top:12px}
+#profilesPage p{font-size:13px}
+#profileEditor>.line{margin:0 0 9px;font-weight:600}
+#profileEditor .entry{display:grid;grid-template-columns:1fr 1fr auto;align-items:stretch}
+#profileRows{font-size:13px;color:var(--muted)}
+.appProfile{display:grid;grid-template-columns:auto minmax(0,1fr) 36% auto;gap:10px;align-items:center;color:var(--fg);border-top:1px solid var(--line);padding:11px 0}
+.appProfile span{overflow-wrap:anywhere}
+.appProfile small{display:block;color:var(--active)}
+#profileRows select,#profileStyle{width:100%;min-width:0;text-overflow:ellipsis}
+@media(max-width:500px){
+  #profileEditor .entry{grid-template-columns:1fr auto}
+  #profileExe{grid-column:1/-1}
+  .appProfile{grid-template-columns:auto minmax(0,1fr) auto}
+  .appProfile span{grid-column:2/-1}
+  .appProfile select{grid-column:2}
+}
 #library section .line{margin-top:10px}
 #currentStyle{display:flex;align-items:center;gap:14px;margin-top:16px}
 #styleSummary,#savedStyles{font-size:13px;color:var(--muted)}

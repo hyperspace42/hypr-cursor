@@ -110,7 +110,7 @@
       </div>
     </div>
     <div><label class="setting" for="edge">Толщина контура<output for="edge" class="value"></output></label>
-      <input id="edge" type="range" min="0" max="2" step="0.1" value="1">
+      <input id="edge" type="range" min="0" max="2" step="0.1" value="1.3">
     </div>
     <label class="toggle" title="В режиме «Авто» плавно меняет контур по яркости фона"><span>Контраст по фону</span><input id="adaptiveOn" data-setting role="switch" type="checkbox"></label>
     </div>
@@ -121,7 +121,7 @@
         <select id="feel"><option value="soft">Мягкий</option><option value="elastic" selected>Упругий</option><option value="precise">Собранный</option></select></label>
       </div>
       <div><label class="setting" for="duration">Время перехода<output for="duration" class="value"></output></label>
-        <input id="duration" type="range" min="200" max="1100" step="10" value="560">
+        <input id="duration" type="range" min="200" max="1100" step="10" value="400">
       </div>
       <div><label class="setting" for="spring">Отскок<output for="spring" id="amount" class="value"></output></label>
         <input id="spring" type="range" min="0" max="100" value="45">
@@ -131,13 +131,13 @@
         <div data-preview="flow"><label class="setting" for="dotDeform">Точка<output class="value" for="dotDeform"></output></label>
         <input id="dotDeform" type="range" min="0" max="150" value="100" aria-label="Деформация точки"></div>
         <div data-preview="resize"><label class="setting" for="otherDeform">Другие<output class="value" for="otherDeform"></output></label>
-        <input id="otherDeform" type="range" min="0" max="150" value="100" aria-label="Деформация других форм"></div>
+        <input id="otherDeform" type="range" min="0" max="150" value="150" aria-label="Деформация других форм"></div>
       </div>
       <div data-preview="flow"><label class="setting" for="stretch">Инерция капли<output for="stretch" class="value"></output></label>
-        <input id="stretch" type="range" min="0" max="100" value="55">
+        <input id="stretch" type="range" min="0" max="100" value="50">
       </div>
       <div data-preview="scrollY"><label class="setting" for="scrollSize">Длина при прокрутке<output for="scrollSize" class="value"></output></label>
-        <input id="scrollSize" type="range" min="65" max="120" step="5" value="85">
+        <input id="scrollSize" type="range" min="65" max="120" step="5" value="100">
       </div>
     </div>
     <div class="panel" id="timingPanel" hidden>
@@ -173,6 +173,8 @@
         <label class="toggle"><span>Волна при клике<small>Левая и правая кнопки мыши</small></span><input id="ripple" role="switch" type="checkbox" checked></label>
         <label class="toggle"><span>Волна за курсором<small>Следует за мышью после клика</small></span><input id="followRipple" role="switch" type="checkbox" data-setting></label>
         <label class="toggle"><span>Отскок<small>При отпускании после перетаскивания</small></span><input id="releaseOn" type="checkbox" role="switch" checked></label>
+        <label class="toggle"><span>Вес окна<small>При захвате и отпускании окна</small></span><input id="weightOn" type="checkbox" role="switch" checked></label>
+        <label class="toggle"><span>Сохранение<small>Ctrl + S</small></span><input id="saveOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Отмена и повтор<small>Ctrl + Z · Ctrl + Y · Ctrl + Shift + Z</small></span><input id="historyOn" type="checkbox" role="switch" checked></label>
         <button id="forbidden" class="toggle" title="Показать анимацию запрета"><span>Недоступное действие<small>Когда Windows показывает запрет</small></span><small>Всегда</small></button>
         <label class="toggle"><span>Ползунки<small>Растяжение вдоль шкалы</small></span><input id="sliderOn" type="checkbox" role="switch" checked></label>
@@ -203,8 +205,14 @@
     </div>
     <label class="toggle"><span>Пауза в играх<small>Когда Windows распознаёт полноэкранную игру или игра ограничивает движение мыши</small></span><input id="gamePause" type="checkbox" role="switch" data-setting checked></label>
     <label class="toggle"><span>Экономия заряда<small>На батарее до 90 обновлений в секунду, в покое до 30</small></span><input id="batterySaver" type="checkbox" role="switch" data-setting></label>
+    <section id="updates" hidden>
+      <div class="line"><h3>Обновления</h3><button id="releasePage" class="libLink">GitHub ↗</button></div>
+      <label class="toggle"><span>Проверять автоматически<small>Только уведомления. Установка по кнопке.</small></span><input id="checkUpdates" type="checkbox" role="switch" data-setting checked></label>
+      <div class="releaseInfo"><span id="currentBuild"></span><span id="releaseStatus" role="status"></span></div>
+      <button id="updateAction" disabled></button>
+    </section>
     <h3>Захват экрана</h3>
-    <label class="toggle"><span>Скрывать на скриншотах</span><input id="hideScreenshots" type="checkbox" role="switch" aria-describedby="captureHint" data-setting></label>
+    <label class="toggle"><span>Скрывать на скриншотах</span><input id="hideScreenshots" type="checkbox" role="switch" aria-describedby="captureHint" data-setting checked></label>
     <label class="toggle"><span>Скрывать при записи видео</span><input id="hideVideo" type="checkbox" role="switch" aria-describedby="captureHint" data-setting></label>
     <p id="captureHint" role="status"></p>
     <div class="line"><h3>Исключения</h3><button id="pickExe" class="libLink">Выбрать EXE</button></div>
@@ -374,6 +382,10 @@
   <div class="line"><h2 id="libraryTitle">Пресеты</h2>
     <button class="round" id="closeLibrary" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
   </div>
+  <div id="libraryTabs">
+    <button id="stylesTab" aria-pressed="true" aria-controls="presetPage">Мои пресеты</button>
+    <button id="profilesTab" aria-pressed="false" aria-controls="profilesPage">Профили приложений</button>
+  </div>
   <section id="presetPage">
     <div id="currentStyle">
       <div id="swatchDemo" aria-hidden="true"><i></i><i></i></div>
@@ -381,9 +393,27 @@
     </div>
     <div class="entry"><input type="text" maxlength="48" autocomplete="off" id="presetName" placeholder="Название пресета" aria-label="Название пресета">
       <button id="saveStyle">Сохранить</button></div>
-    <div class="line"><h3>Мои пресеты</h3><button id="importStyle" class="libLink">Импорт из файла</button></div>
+    <div class="line"><h3>Сохранённые</h3><button id="importStyle" class="libLink">Импорт из файла</button></div>
     <div id="savedStyles"></div>
+    <div id="starterStyles">
+      <h3>Готовые стили</h3>
+      <button data-starter="work" title="Добавить в мои пресеты">Работа</button>
+      <button data-starter="browser" title="Добавить в мои пресеты">Браузер</button>
+      <button data-starter="game" title="Добавить в мои пресеты">Игры</button>
+    </div>
     <p>В пресет входят цвета, форма, движение и эффекты. Горячая клавиша и системные настройки остаются на этом компьютере.</p>
+  </section>
+  <section id="profilesPage" hidden>
+    <p>Стиль меняется под курсором. В остальных окнах действуют общие настройки. Исключения имеют приоритет.</p>
+    <button id="makeProfile" class="libLink">Сначала сохрани или выбери готовый пресет</button>
+    <div id="profileEditor">
+      <div class="line"><label for="profileExe">Приложение</label><button id="pickProfileExe" class="libLink">Выбрать EXE</button></div>
+      <div class="entry"><input type="text" id="profileExe" autocomplete="off" maxlength="220" placeholder="AfterFX.exe" spellcheck="false">
+        <select id="profileStyle" aria-label="Пресет для приложения"></select>
+        <button id="assignProfile">Назначить</button>
+      </div>
+    </div>
+    <div id="profileRows"></div>
   </section>
   <div id="libraryNote" role="status"></div>
 </dialog>

@@ -281,6 +281,7 @@ namespace Hypr
             public double axis, xx, xy, yy, scrollX, scrollY;
             public double duplicate, lift, offsetX, bead, dye, neck;
             public double focus, reach;
+            public double selection;
             public bool dots;
             public double clip;
             public double nx, ny, boundX, boundY, rhythm, glue, retire;
@@ -292,10 +293,17 @@ namespace Hypr
         // Catch up before pan (.75) and typing (.8) can hand off to their exit paths.
         static double FollowPair(double t) { return .2+.8*Smooth(t/.74); }
 
+        double CaretStem(ref double radius)
+        {
+            double pinch=ink.selection*Math.Min(1,settings.otherDeform*.01);
+            radius*=1+.14*pinch;
+            return Math.Max(0,p.bar)*(1-.26*pinch);
+        }
+
         void Paint(double diameter, double press = 0)
         {
             double grip = Clamp(p.grip);
-            double r = Math.Max(1, diameter * .5), stem = Math.Max(0, p.bar);
+            double r = Math.Max(1, diameter * .5), stem = CaretStem(ref r);
             if(stem>0 && ink.trail.count>0)
                 stem/=1+(ink.trail.endX*ink.trail.endX+ink.trail.endY*ink.trail.endY)/(2.25*r*r);
             double extent = stem / (6.8 * Math.Sqrt(settings.size / 6));
@@ -395,6 +403,9 @@ namespace Hypr
             }
             double front = wheel * (.5 + bias) + half;
             double back = wheel * (.5 - bias) + half;
+            // Round off the shrinking spine before its two caps make a waist in the dot.
+            double rounding=Smooth(gather*1.7)*Smooth(Math.Abs(p.wheelSquash)/.09)*(1-ink.focus);
+            double roundAxis=r/(r+.5*wheel);
             double split = pair ? xSpan * (1 - Smooth(progress)) : 0;
             double neck = pair ? r * Math.Sin(Pi * Clamp(split / (1.45 * r))) : 0;
             double inkRadius = r * (1 + .26 * depth);
@@ -518,7 +529,8 @@ namespace Hypr
                                 if (writing) d -= thickness;
                                 else
                                 {
-                                    double stroke = Norm(side, along - station) - thickness;
+                                    double offset = Lerp(along-station,along*roundAxis,rounding);
+                                    double stroke = Norm(side,offset) - thickness*(1-rounding);
                                     if (neck > 0) stroke = Join(stroke, Norm(side, Math.Abs(along) + split), neck);
                                     d = pair ? stroke : Lerp(d, stroke, wheelMix);
                                 }
@@ -814,6 +826,8 @@ namespace Hypr
                 covered=new Tile {left=width,top=height};
             }
             if(m.web.action!=WebAction.None && BrowserAccent(m.web,s.size*.5))return;
+            if(p.bar>0 && p.axis==0 && wheel==0 && p.typing==0 && p.reaction<=0 && !s.reduced)
+                ink.selection=Smooth(p.bar/(2*r))*Clamp(press-.68*pop,-.32,1.2);
             if(ActionAccent(m.actions,s.size*.5))return;
             double ringProgress=(now-m.ringAt)/440;
             if (ringProgress>=0 && ringProgress<1)
@@ -834,6 +848,12 @@ namespace Hypr
             double deformation=s.otherDeform*.01;
             // Fade out directional strain on contact. Keep slider travel on its own axis.
             double strain=deformation*(1-Smooth(2*press));
+            if(p.wheelSquash!=0 && contact>0)
+            {
+                double squeeze=p.wheelSquash*contact*Math.Min(1,strain);
+                double squeezeScale=squeeze>0?1+squeeze:1/(1-squeeze);
+                tr.Scale(squeezeScale,1/squeezeScale);
+            }
             double pullX=v.pullX*strain,pullY=v.pullY*strain,stretch=Norm(pullX,pullY);
             if(stretch>.18)
             {
@@ -893,7 +913,7 @@ namespace Hypr
             }
             diameter = Math.Max(2, diameter);
             Smear(free,pressScale);
-            if (active < .001 && p.blend == 0)
+            if (active < .001 && p.blend == 0 && ink.lift==0)
             {
                 double edge=Math.Min(settings.edge,diameter*.23);
                 if(ink.trail.count==0)Capsule(0,0,0,diameter*.5,normal,edge);
@@ -916,6 +936,11 @@ namespace Hypr
                 else
                 {
                     ink.xx = xx + lift+pullX*.64; ink.xy = xy+pullY*.64; ink.yy = yy + lift-pullX*.64;
+                    if(p.cross>0)
+                    {
+                        double heft=v.heft*Math.Min(1,deformation);
+                        ink.xx-=.44*heft;ink.yy+=heft;
+                    }
                 }
             }
             else if (wheel != 0)
@@ -926,7 +951,7 @@ namespace Hypr
                 ink.scrollX = gather*(p.scrollX * (1 + xx + lift) + p.scrollY * xy);
                 ink.scrollY = gather*(p.scrollY * (1 + yy + lift) + p.scrollX * xy);
             }
-            else tr.Apply(1 + xx - .34 * yy, 1.34 * xy, 1.34 * xy, 1 + yy - .34 * xx);
+            else if (p.bar<=0) tr.Apply(1 + xx - .34 * yy, 1.34 * xy, 1.34 * xy, 1 + yy - .34 * xx);
             Paint(diameter,press);
         }
     }

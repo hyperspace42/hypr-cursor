@@ -1,4 +1,4 @@
-# hypr Cursor 2.5 user guide
+# hypr Cursor 3.0 user guide
 
 [Project on GitHub](https://github.com/hyperspace42/hypr-cursor) · [Download for Windows](https://github.com/hyperspace42/hypr-cursor/releases/latest)
 
@@ -10,7 +10,7 @@ hypr Cursor turns the Windows pointer into a dot that changes shape as you work.
 2. Run `hypr Cursor.exe`. Click the tray icon to open settings or right-click it to pause the cursor, change startup behavior, or quit. Closing the settings window leaves the cursor running.
 3. Use **Ctrl+Alt+Shift+F** or the switch in the top bar to toggle between hypr Cursor and the Windows pointer.
 
-Choose English or Russian next to the theme button in the top bar. New installations start in English. If your existing settings have no language preference, the interface stays in Russian after the upgrade.
+Choose English or Russian next to the theme button in the top bar. New installations start in Russian with the dark theme. Upgrading preserves your saved preferences.
 
 To change the shortcut, open **System**, click the current combination, then press the new keys. Use Ctrl, Alt, or Shift with a letter or digit, or a function key from F1 to F24 except F12. While recording, **Esc** cancels and **Backspace** restores the default. The adjacent switch disables the shortcut. In the standalone HTML preview, the shortcut only works while the page has focus.
 
@@ -32,13 +32,13 @@ The **Windows**, **After Effects**, and **Premiere Pro** tabs control the previe
 
 Turn on **Cursor shadow** in **Shape & halo** to cast a soft shadow beneath the cursor. The halo stays clear. The shadow is off by default.
 
-**Color** lets you choose the cursor color, accent, and outline. **Halo color** becomes available when the halo is on.
+**Color** lets you choose the cursor color, accent, and outline. The initial accent is coral red (`#FF7166`) and the outline is 1.3 px wide. **Halo color** becomes available when the halo is on.
 
 Under **Outline**, **Auto** uses white for dark fills, black for light fills, and gray for a mix of very light and very dark colors. During a transition, the outline stays a single color as the fill changes. Choose black, white, or a custom shade to lock the color. Set **Outline width** to zero to remove it.
 
 **Adaptive contrast** adjusts the outline to the brightness around the dot. In the preview, it uses the selected backdrop. Picking a manual outline color turns this option off.
 
-**Motion** starts with morphing enabled, the **Elastic** profile, a 560 ms transition time, 45% bounce, 55% trail inertia and 85% scroll length. **Stretch** starts at 100% for both the dot and other shapes. You can adjust them independently or try **Soft** and **Precise**. The dot stays round while dragging.
+**Motion** starts with morphing enabled, the **Elastic** profile, a 400 ms transition time, 45% bounce, 50% trail inertia and 100% scroll length. **Stretch** starts at 100% for the dot and 150% for other shapes. You can adjust them independently or try **Soft** and **Precise**. The dot stays round while dragging.
 
 Open **Motion** to start a loop. Select a control to see an example and adjust it while the animation plays. **Stretch → Others** shows one short movement and settles. Move the slider again to replay it. In After Effects this shows a layer reorder, and in Premiere Pro it shows a slip edit. Select **Preview motion** to resume after inspecting a single cursor.
 
@@ -64,6 +64,18 @@ Moving the mouse across standard controls preserves the count and animation. If 
 
 hypr Cursor counts keystrokes without recording text. With the pointer still, unmodified letter shortcuts can trigger the indicator in apps that don’t expose a system caret. In After Effects and Premiere Pro, typing requires a text pointer or a system caret so single-key tool shortcuts don’t trigger it.
 
+### Selecting text
+
+When you press the left mouse button to select text, the caret gets shorter and a little wider. It stays straight as you drag and springs back when you release the button.
+
+If you drag selected text over a blocked target, the caret opens into the unavailable symbol. As you return to a text field, the slash retracts and the ring narrows back into the caret. Preview either direction with **Text** and **Unavailable action** in **Two states**.
+
+### Save and window movement
+
+Press **Ctrl+S** while the pointer is a plain dot to pull a small accent bead into it. The animation acknowledges the shortcut. It cannot confirm whether the app saved the file. **Ctrl+Shift+S** and the global cursor toggle take precedence.
+
+Drag a window by its title bar to see the four dots compress. On release they spring outward and gather into a single dot. Use **Save** and **Window weight** in **Effects → General & Adobe** to switch these gestures on or off independently.
+
 ### Sleep
 
 Preview an accelerated cycle in **Windows → Reactions → Sleep**. In **Typing & sleep**, turn **Sleep** on or off, set **Sleep after** to 1–60 seconds, and toggle **Adaptive idle** and **Wake response** independently.
@@ -84,11 +96,13 @@ Open **Effects → General & Adobe** to customize click ripples, bounce after dr
 
 Hover over a row or focus it with **Tab** to preview it. **Unavailable action** always appears when Windows signals that an action is blocked. Click the row to replay it. **Undo and redo** move the accent along a caret or through the beads of a numeric control. The dot keeps its orbit.
 
-Click **Grab** to replay the press and release. In Chromium apps such as ChatGPT and Codex, column and row dividers use the matching horizontal or vertical resize cursor.
+Click **Grab** to replay the press and release. When Windows reports a title bar drag, four dots follow the window, including in Premiere Pro and After Effects. Moving a clip inside the editor keeps the ordinary dot. In Chromium apps such as ChatGPT and Codex, column and row dividers use the matching horizontal or vertical resize cursor.
 
 ### Scrolling and middle-click
 
-Quick wheel steps lengthen the drop automatically. Reverse direction and the accent flows to the opposite end. The drop stays for 350 ms if the mouse is still. Move 6 logical pixels across the scroll axis or 12 along it to start returning to the shape under the pointer. When you move sideways, the colored tip bends into the direction of travel as the trail takes over. Try **Vertical scroll → In motion** in **Two states**.
+Quick wheel steps lengthen the drop automatically. Reverse direction and the accent flows to the opposite end. The drop stays for 350 ms if the mouse is still. As it folds back into the dot, it widens across the scroll axis and springs back. Adjust **Bounce** to control the rebound.
+
+Move 6 logical pixels across the scroll axis or 12 along it to start returning to the shape under the pointer. When you move sideways, the colored tip bends into the direction of travel as the trail takes over. Try **Vertical scroll → In motion** in **Two states**.
 
 Typing, deleting, or submitting text interrupts the scroll animation. With the mouse still, the app ignores residual wheel input for another 180 ms.
 
@@ -113,14 +127,15 @@ For link detection, hypr Cursor queries Windows for the role of the element unde
 
 Turn on hypr Cursor and **Motion → Morphing**. Select the editor in the top bar and enable **Replace cursors in After Effects** or **Replace cursors in Premiere Pro**.
 
-Press **1–7** to preview common tools. **All cursors** opens the catalog of 50 After Effects shapes or 75 Premiere Pro shapes. Browse by group or search by tool name or file. Hover over a card to preview the tool and its click animation. For **Zoom**, use the wheel over the preview or choose **+** or **−**.
+Press **1–7** to preview common tools. **All cursors** opens the catalog of 52 After Effects shapes or 77 Premiere Pro shapes. Browse by group or search by tool name or file. Hover over a card to preview the tool and its click animation. For **Zoom**, use the wheel over the preview or choose **+** or **−**.
 
 The click position stays fixed when you switch tools. Related tools share strokes, so switching from Razor to an unavailable Razor adds only the prohibition mark. If you switch again mid-transition, the next animation starts from the current shape.
 
 - Selection, direct selection, and ordinary movement use a plain dot. Rotation handles share a design across corners. Trim start, trim end, copy, and unavailable actions have distinct indicators.
 - Creating and editing text use the same icon for each orientation. You can still bind the tools separately.
-- Zoom In enlarges the accent dot. Zoom Out stretches it into a short horizontal capsule. Reverse the wheel to see the width and length rebound together. When switching between scrolling and zooming, the scroll gradient flows into the zoom shape. In **Two states**, choose either zoom direction to see the horizontal and vertical scroll options in the other list.
-- Shared tools use the same shapes and timing in both applications. When you switch from Hand to Zoom In, the side arcs fold into the dot. When you move from a numeric adjustment to a text tool, the two outside beads form the ends of the caret.
+- **Zoom tool +** and **Zoom tool −** show a persistent magnifier while the editor reports that tool. Its center stays on the click target. Wheel zoom uses the compact dot and capsule, then returns to the selected tool. In **Two states**, pair wheel zoom with horizontal or vertical scrolling to see the gradient flow between them.
+- **Rotation** follows the direction of your drag. The pen tangent follows a pulled handle. On recognized timeline handles, Slip and Slide, the leading side responds to direction and speed. These gestures show mouse movement. They do not measure an angle or read the playhead time. **Motion → Stretch → Others** at zero turns off this extra motion.
+- Shared tools use the same shapes and timing in both applications. When you switch from **Hand** to **Wheel zoom +**, the side arcs fold into the dot. When you move from a numeric adjustment to a text tool, the two outside beads form the ends of the caret.
 - Ordinary input fields use the same gradient caret as Windows. The type tools share a shape with their matching text-frame tools. Horizontal and vertical versions are rotated by 90 degrees. Typing uses the same delays as in Windows.
 - Scrolling after typing, reversing the wheel, or moving immediately after zooming starts the next transition from the visible shape.
 
@@ -160,7 +175,7 @@ Both editors can briefly return the standard Windows arrow while the pointer is 
 
 hypr Cursor matches visible pointers against images from your local Adobe installation in Program Files. It accounts for differences in scale, color, and transparency. For similar tools, it also compares the full image and margins to distinguish zoom directions or regular and ripple trims. Unrecognized visible pointers fall back to a dot. During a recognized layer reorder, the indicator stays visible even if After Effects hides its own pointer.
 
-In After Effects, hold the left mouse button over a number and drag. The ends of the bar pull apart into two beads while the centre stays on the value. Click to edit and the sides draw into the text caret. Changing direction mid-gesture continues from the current shape.
+In After Effects, hold the left mouse button over a number and drag. The ends of the bar pull apart into two beads while the center stays on the value. Click to edit and the sides draw into the text caret. Changing direction mid-gesture continues from the current shape.
 
 In a CEP extension hosted by either editor, a horizontal system resize cursor inside the panel indicates a draggable number. While dragging, the beads follow the gesture even if the extension temporarily switches to the arrow. Native window borders and Chromium column dividers keep their resize cursors. A custom divider that uses the same CSS `ew-resize` signal as a number inside a CEP panel may also look like a numeric control.
 
@@ -176,9 +191,17 @@ Open **System** to adjust how the cursor behaves across apps.
 - **Pause in games** is on by default for recognized full-screen games and games that restrict mouse movement.
 - **Battery saver** caps updates on battery power at 90 per second during motion and 30 while idle.
 
+### Updates
+
+**System → Updates** checks the latest stable GitHub release shortly after launch and once per day while the app runs. Turn off **Check automatically** to use manual checks only. The setting stays on this computer. The check contacts GitHub with the app version and sends no cursor history, project data or preferences.
+
+Select **Update and restart** to download the Windows x64 ZIP. The app verifies the release URL, archive size, SHA-256 digest and executable identity before quitting. It then replaces the EXE at the same path and starts the new version. If the replacement fails to launch, the updater attempts to restore the previous executable. The portable EXE is unsigned. A checksum verifies the download against GitHub's metadata and does not establish a separate publisher identity.
+
+In protected folders, Windows may ask you to confirm the copy. If Windows blocks it, open **GitHub** in the update section and extract the ZIP to a writable folder. Quit the old copy before starting the new one. If you change folders, re-enable startup from the new location.
+
 ### Screen capture
 
-To keep the cursor in videos but hide it in screenshots, enable **Hide in screenshots** and leave **Hide in screen recordings** off. Both controls cover the pointer and click ripples, including those over Settings. Your existing capture preference carries over to both switches when you upgrade.
+New installations enable **Hide in screenshots** and leave **Hide in screen recordings** off. Both controls cover the pointer and click ripples, including those over Settings. Upgrades preserve existing choices.
 
 Windows applies [one capture setting per window](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity). When the switches differ, hypr Cursor uses the recording setting by default and switches to the screenshot setting for 750 ms after **Win + Shift + S** or **Print Screen**. This affects recordings during that interval too. Instant captures can beat the switch. Other screenshot shortcuts use the recording setting. Turn both switches on for continuous exclusion.
 
@@ -190,7 +213,7 @@ hypr Cursor follows the monitor under the pointer. While moving, it requests two
 
 Once motion and transitions stop, checks drop to 60 per second on a 240 Hz display or 85 on a 170 Hz display. Moving, clicking, or scrolling wakes the app immediately. The sleep animation continues at rest. Actual timing depends on Windows timers and system load.
 
-Display information refreshes automatically after connecting a monitor, changing scaling, or waking the PC. For mirrored displays, the app uses the higher available refresh rate. Most app-specific pointers keep their original appearance, with exceptions for browser autoscroll and enabled Adobe profiles.
+Display information refreshes automatically after connecting a monitor, changing scaling, or waking the PC. For mirrored displays, the app uses the higher available refresh rate. The input and drawing thread runs at above-normal priority and samples the pointer promptly after a missed frame. Battery limits still apply. Most app-specific pointers keep their original appearance, with exceptions for browser autoscroll and enabled Adobe profiles.
 
 The taskbar uses the animated cursor whenever Windows lets the overlay stay on top. Opening Start, Search or a taskbar menu can raise the same taskbar above desktop windows. In that case, Windows shows a static dot with your color, outline, and halo. The animation resumes when the overlay can appear above the taskbar again.
 
@@ -199,6 +222,18 @@ For the static dot, hypr Cursor temporarily replaces the active standard pointer
 ## Presets, startup, and removal
 
 Open **Presets** to save a style or import and export JSON files. A preset includes shape, colors, motion, and effects. Language, startup, shortcuts, tool bindings, and exclusions stay on your computer.
+
+### App profiles
+
+1. Open **Presets → My presets** and save your current style or add a starter style.
+2. Select **App profiles** and click **Choose EXE** or type an executable name, such as `AfterFX.exe`.
+3. Select a preset and click **Assign**.
+
+The app under the pointer determines the style. Unassigned windows use your global settings. Apps with the same executable name share a profile, regardless of folder or version. Exclusions and game pause take priority.
+
+Change a profile directly in the list or choose **Unbind**. Deleting a preset also removes its assignments. These links stay local and never travel with exported presets. The full preset library requires WebView2.
+
+### Settings and startup
 
 Upgrades keep your existing settings. **Reset** restores only the active settings tab. Within **Effects**, it applies to the selected group. Only resetting **System** resets the shortcut. Presets, app exclusions and Windows startup settings stay intact.
 

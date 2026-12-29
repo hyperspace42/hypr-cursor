@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace Hypr
 {
-    internal sealed class Desktop : ApplicationContext
+    internal sealed partial class Desktop : ApplicationContext
     {
         [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action,uint param,out int value,uint flags);
         [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd,int id,uint modifiers,uint vk);
@@ -49,6 +49,8 @@ namespace Hypr
             try { settings=prefs.Load(); }
             catch (Exception ex) { settings=new Settings(); error=settings.T("Could not load settings. ","Не удалось загрузить настройки. ")+ex.Message; }
             settings.reduced=Reduced();
+            try { settings.profiles=new Presets(prefs,settings).profiles; }
+            catch(Exception ex) { if(error==null)error=settings.T("Could not load app profiles. ","Не удалось загрузить профили. ")+ex.Message; }
             using (var stream=new MemoryStream(Program.Resource("icon"))) icon=new Icon(stream,32,32);
             open=new ToolStripMenuItem("",null,(a,b)=>Open());
             live=new ToolStripMenuItem("",null,(a,b)=>Toggle());
@@ -63,6 +65,7 @@ namespace Hypr
             tray.MouseClick+=(a,b)=>{ if (b.Button==MouseButtons.Left) Open(); };
             SyncHotkey();
             if (!test && settings.enabled) StartEngine();
+            InitUpdates();
         }
         void Toggle()
         {
@@ -122,12 +125,22 @@ namespace Hypr
             engine.scrollRail=handle==IntPtr.Zero || window==null ? null : window.scrollRail;
             System.Threading.Interlocked.Exchange(ref engine.studio,handle);
         }
+        internal void SetProfiles(Presets store)
+        {
+            var next=settings.Copy();
+            next.profiles=store.profiles;
+            settings=next;
+            if(engine!=null)engine.settings=next;
+        }
         internal void Apply(Settings value)
         {
             string language=settings.language;
+            bool auto=settings.checkUpdates;
             value.reduced=Reduced();
+            value.profiles=settings.profiles;
             settings=value.Validate();
-            if (settings.language!=language) TranslateMenu();
+            if (settings.language!=language) { TranslateMenu(); SendUpdate(); }
+            if (auto!=settings.checkUpdates) ScheduleUpdates();
             SyncHotkey();
             if (!test && engine==null && settings.enabled) StartEngine();
             if (engine!=null) engine.settings=settings;
@@ -168,6 +181,7 @@ namespace Hypr
             if (!window.ready) return;
             window.Send(prefs.json.Serialize(new { type="state",settings=settings,startup=autostart.Checked,
                 capture=EyeSampler.Supported,error=error }));
+            SendUpdate();
             error=null;
         }
         internal void Fail(string text)
@@ -202,6 +216,7 @@ namespace Hypr
             if (disposing && !disposed)
             {
                 disposed=true;
+                updateTimer.Dispose();
                 SetHotkey(false);
                 if (engine!=null) engine.Dispose();
                 if (window!=null) window.Close();

@@ -154,10 +154,17 @@ namespace Hypr
             var release=new CheckBox {AutoSize=true,Name="releaseOn"};
             var pick=new CheckBox {AutoSize=true,Name="pickOn"};
             var pen=new CheckBox {AutoSize=true,Name="penOn"};
-            var effects=new[] {release,pick,pen};
+            var save=new CheckBox {AutoSize=true,Name="saveOn"};
+            var weight=new CheckBox {AutoSize=true,Name="weightOn"};
+            var effects=new[] {release,pick,pen,save,weight};
             var effectsTitle=new Label {AutoSize=true,Font=new Font(panel.Font,FontStyle.Bold),Margin=new Padding(3,14,3,4)};
             panel.Controls.Add(effectsTitle);
             panel.Controls.AddRange(effects);
+            var updates=new CheckBox {AutoSize=true,Name="checkUpdates",Margin=new Padding(3,14,3,4)};
+            var status=new Label {AutoSize=true,MaximumSize=new Size(350,0)};
+            var action=new Button {AutoSize=true,Name="updateAction"};
+            var github=new LinkLabel {AutoSize=true,Text="GitHub Releases"};
+            panel.Controls.AddRange(new Control[]{updates,status,action,github});
             bool updating=false;
             refreshBasic=()=>{
                 updating=true;
@@ -177,6 +184,15 @@ namespace Hypr
                 release.Text=s.T("Bounce after dragging","Отскок после перетаскивания");
                 pick.Text=s.T("Adobe · Eyedropper","Adobe · Пипетка");
                 pen.Text=s.T("Adobe · Pen","Adobe · Перо");
+                save.Text=s.T("Save","Сохранение")+" · Ctrl+S"; save.Checked=s.saveOn;
+                weight.Text=s.T("Window weight","Вес окна"); weight.Checked=s.weightOn;
+                updates.Text=s.T("Check for updates automatically","Проверять обновления автоматически");
+                updates.Checked=s.checkUpdates;
+                var info=app.UpdateView();
+                status.Text=info.version+" · "+info.status;
+                action.Text=info.button; action.Enabled=!info.busy;
+                action.Tag=info.install;
+                if(info.focus)panel.ScrollControlIntoView(action);
                 live.Checked=s.enabled; context.Checked=s.context; hotkey.Checked=s.hotkeyOn;
                 release.Checked=s.releaseOn; pick.Checked=s.pickOn;
                 pen.Checked=s.penOn;
@@ -192,11 +208,16 @@ namespace Hypr
                 s.enabled=live.Checked; s.context=context.Checked; s.hotkeyOn=hotkey.Checked; s.size=(double)size.Value;
                 s.releaseOn=release.Checked; s.pickOn=pick.Checked;
                 s.penOn=pen.Checked;
+                s.checkUpdates=updates.Checked;
+                s.saveOn=save.Checked; s.weightOn=weight.Checked;
                 app.Apply(s); app.Send();
             };
             live.Click+=change; context.Click+=change; hotkey.Click+=change; size.ValueChanged+=change;
             language.SelectedIndexChanged+=change;
             foreach (var effect in effects) effect.Click+=change;
+            updates.Click+=change;
+            action.Click+=(a,b)=>app.UpdateAction((bool)action.Tag);
+            github.LinkClicked+=(a,b)=>app.ReleasePage();
             startup.Click+=(a,b)=>app.SetStartup(startup.Checked);
             refreshBasic();
             web.Dispose();
@@ -237,8 +258,11 @@ namespace Hypr
                         }
                         break;
                     case "startup": if (ready && message.enabled.HasValue) app.SetStartup(message.enabled.Value); break;
+                    case "checkUpdate": if(ready)app.UpdateAction(false); break;
+                    case "installUpdate": if(ready)app.UpdateAction(true); break;
+                    case "releasePage": if(ready)app.ReleasePage(); break;
                     case "presets": case "presetSave": case "presetRemove": case "presetImport":
-                    case "presetExport": case "pickExe":
+                    case "presetExport": case "pickExe": case "pickProfileExe": case "assignProfile":
                         if(ready)BeginInvoke(new Action(()=>Library(message)));
                         break;
                     case "download": if (ready) Download(message.data); break;
@@ -253,20 +277,29 @@ namespace Hypr
             try
             {
                 var json=app.prefs.json;
-                if(m.type=="pickExe")
+                if(m.type=="pickExe" || m.type=="pickProfileExe")
                 {
                     if(app.test)return;
+                    bool profile=m.type=="pickProfileExe";
                     using(var open=new OpenFileDialog {Filter=s.T("Windows app","Приложение Windows")+"|*.exe",
-                        Title=s.T("Add an exclusion","Добавить исключение"),RestoreDirectory=true})
+                        Title=profile?s.T("Select an app","Выбрать приложение"):s.T("Add an exclusion","Добавить исключение"),RestoreDirectory=true})
                         if(open.ShowDialog(this)==DialogResult.OK)
-                            Send(json.Serialize(new {type="exe",name=Path.GetFileName(open.FileName)}));
+                            Send(json.Serialize(new {type=profile?"profileExe":"exe",name=Path.GetFileName(open.FileName)}));
                     return;
                 }
                 var store=new Presets(app.prefs,s);
                 string filter=s.T("hypr Cursor preset","Пресет hypr Cursor")+"|*.json";
                 string note=null;
                 if(m.type=="presetSave" && m.settings!=null){store.Save(m.data,m.ReadSettings(app));note=s.T("Preset saved","Пресет сохранён");}
-                if(m.type=="presetRemove"){store.Remove(m.data);note=s.T("Preset deleted","Пресет удалён");}
+                if(m.type=="presetRemove"){store.Remove(m.data);app.SetProfiles(store);note=s.T("Preset deleted","Пресет удалён");}
+                if(m.type=="assignProfile")
+                {
+                    store.Assign(m.data,m.kind);
+                    app.SetProfiles(store);
+                    note=string.IsNullOrEmpty(m.kind)?s.T("Using global settings","Действуют общие настройки"):
+                        SystemPolicy.Matches(s.excluded,m.data)?s.T("Profile saved. The app is excluded.","Профиль сохранён. Приложение в исключениях."):
+                        s.T("Profile assigned","Профиль назначен");
+                }
                 if(m.type=="presetImport" && !app.test)
                 {
                     using(var open=new OpenFileDialog {Filter=filter,Title=s.T("Import a preset","Импортировать пресет"),RestoreDirectory=true})
@@ -286,7 +319,7 @@ namespace Hypr
                         note=s.T("File saved","Файл сохранён");
                     }
                 }
-                Send(json.Serialize(new {type="presets",items=store.items,note=note,capture=EyeSampler.Supported}));
+                Send(json.Serialize(new {type="presets",items=store.items,note=note,capture=EyeSampler.Supported,assigned=m.type=="assignProfile"}));
             }
             catch(Exception e) { Send(app.prefs.json.Serialize(new {type="presets",note=s.T("Could not complete the action. ","Не удалось выполнить действие. ")+e.Message})); }
         }

@@ -9,18 +9,20 @@ namespace Hypr
 {
     public sealed class Settings
     {
-        public double size=8, trailSize=15, hoverSize=110, gap=3, edge=1, diskSize=20, backing=25;
-        public double duration=560, spring=45, stretch=55, scrollSize=85;
+        public double size=8, trailSize=15, hoverSize=110, gap=3, edge=1.3, diskSize=20, backing=25;
+        public double duration=400, spring=45, stretch=50, scrollSize=100;
         public string feel="elastic";
-        public string language="en";
-        public double dotDeform=100,otherDeform=100;
-        public bool adaptiveOn,gamePause=true,batterySaver,hideScreenshots,hideVideo;
+        public string language="ru";
+        public double dotDeform=100,otherDeform=150;
+        public bool adaptiveOn,gamePause=true,batterySaver,hideScreenshots=true,hideVideo,checkUpdates=true;
         public string[] excluded=new string[0];
+        internal Dictionary<string,Presets.Item> profiles;
         public int hotkeyMods=7,hotkeyKey=70;
         public bool browserZoomOn=true,historyOn=true,cutOn=true,sliderOn=true;
+        public bool saveOn=true,weightOn=true;
         public int typingChoice;
         public int typingThreshold=4, typingStartDelay, typingDelay=500, sleepDelay=10;
-        public bool context=true, diskOn=true, shadowOn, ripple=true, followRipple, enabled=true, hotkeyOn=true, light=true;
+        public bool context=true, diskOn=true, shadowOn, ripple=true, followRipple, enabled=true, hotkeyOn=true, light;
         public bool aeOn=true, prOn=true;
         public bool releaseOn=true, pickOn=true, penOn=true;
         public bool browserOpenOn=true, browserCloseOn=true, browserSwitchOn=true, browserLoadOn=true, browserVideoOn=true;
@@ -57,10 +59,7 @@ namespace Hypr
             if(feel!="soft" && feel!="precise")feel="elastic";
             if(excluded==null)excluded=new string[0];
             if(excluded.Length>64)throw new FormatException(T("You can exclude up to 64 apps","Не больше 64 исключений"));
-            foreach(var exe in excluded)
-                if(string.IsNullOrWhiteSpace(exe) || exe.Length>220 || exe.Length<=4 ||
-                    !exe.EndsWith(".exe",StringComparison.OrdinalIgnoreCase) || exe.IndexOfAny(Path.GetInvalidFileNameChars())>=0)
-                    throw new FormatException(T("Enter the app file name with its .exe extension","Укажи имя файла приложения с расширением .exe"));
+            foreach(var exe in excluded)CheckExe(exe);
             typingChoice=(int)Limit(typingChoice,0,2);
             typingThreshold=(int)Limit(typingThreshold,1,10);
             typingStartDelay=50*(int)Math.Round(Limit(typingStartDelay,0,2000)/50,MidpointRounding.AwayFromZero);
@@ -72,6 +71,12 @@ namespace Hypr
             foreach (var pair in bindings)
                 if (!AdobeCatalog.Valid(pair.Key,pair.Value)) throw new FormatException(T("Unknown cursor mapping","Неизвестная привязка курсора"));
             return this;
+        }
+        internal void CheckExe(string exe)
+        {
+            if(string.IsNullOrWhiteSpace(exe) || exe.Length>220 || exe.Length<=4 ||
+                !exe.EndsWith(".exe",StringComparison.OrdinalIgnoreCase) || exe.IndexOfAny(Path.GetInvalidFileNameChars())>=0)
+                throw new FormatException(T("Enter the app file name with its .exe extension","Укажи имя файла приложения с расширением .exe"));
         }
         internal Settings Bind(string kind,string fingerprint)
         {
@@ -121,6 +126,7 @@ namespace Hypr
             data.Remove("fastScrollOn");
             data.Remove("profile");
             data.Remove("textChoice");
+            data.Remove("keyEffectsOn");
             var settings=json.ConvertToType<Settings>(data);
             if (settings.bindings!=null)
             {
