@@ -6,6 +6,12 @@ namespace Hypr
     internal sealed class BrowserMotion
     {
         internal const double LoadExit=360;
+        internal const double LoadRate=2*Math.PI/850;
+        internal double loadPhase,loadTurn,rejoin;
+        internal static double Glide(double phase,double end)
+        {
+            return LoadRate*LoadExit*(1+.21*Math.PI*Math.Sin(phase))*end*(1-.5*end);
+        }
         internal WebAction action;
         internal double start,finish;
         double reopen;
@@ -15,7 +21,13 @@ namespace Hypr
         internal double openMs, openExit, turnLife, turnTail;
         internal WebAction departure;
         internal const double FlightMs=540, TrailMs=60.48;
-        readonly double[] trail=new double[13];
+        double[] trail=new double[13];
+        internal BrowserMotion Snapshot()
+        {
+            var copy=(BrowserMotion)MemberwiseClone();
+            copy.trail=(double[])trail.Clone();
+            return copy;
+        }
         double velocity;
 
         internal void Reset() { action=WebAction.None; busy=closing=reversing=false; }
@@ -87,11 +99,20 @@ namespace Hypr
             }
             if(f.taps!=0 || !BrowserInput.Enabled(action,s))action=WebAction.None;
             var next=f.web;
-            if(loading && !busy && next==WebAction.None && action==WebAction.None)next=WebAction.Load;
+            if(loading && !busy && next==WebAction.None && (action==WebAction.None || action==WebAction.Load))
+                next=WebAction.Load;
             if(next==WebAction.Load && action!=WebAction.None && action!=WebAction.Load)next=WebAction.None;
             // F5 and the browser's reload notification can describe the same navigation.
-            if(next==WebAction.Load && action==WebAction.Load && now<finish)
+            if(next==WebAction.Load && action==WebAction.Load && now<finish+LoadExit)
             {
+                if(now>finish)
+                {
+                    // Reopen the remaining arc in place and keep spinning forward.
+                    loadPhase+=(finish-start)*LoadRate;
+                    rejoin=(now-finish)/LoadExit;
+                    loadTurn+=Glide(loadPhase,rejoin);
+                    start=now;
+                }
                 finish=now+850;
                 next=WebAction.None;
             }
@@ -123,6 +144,7 @@ namespace Hypr
             {
                 StartTab(next,now);
                 reopen=0;
+                if(next==WebAction.Load)loadPhase=loadTurn=rejoin=0;
                 action=next; start=now;
                 finish=now+(closing?411:reversing?399:action==WebAction.Open?580:action==WebAction.Close?470:
                     action==WebAction.Load?850:FlightMs);
@@ -226,13 +248,15 @@ namespace Hypr
             Stroke(Bounds(minX*r-size,minY*r-size,maxX*r+size,maxY*r+size),count,
                 size,accent,Math.Min(settings.edge,.41*size),1);
         }
-        internal static void LoadArc(double ms,double duration,out double mid,out double sweep,out double orbit,out double width)
+        internal static void LoadArc(double ms,double duration,out double mid,out double sweep,out double orbit,out double width,
+            BrowserMotion web=null)
         {
-            double speed=2*Pi/850,spin=Math.Min(ms,duration)*speed;
+            double spin=Math.Min(ms,duration)*BrowserMotion.LoadRate+(web==null?0:web.loadPhase);
             double end=Clamp((ms-duration)/BrowserMotion.LoadExit);
-            // Keep the leading tip's velocity while the tail catches it, then tuck the bead into the dot.
+            // Let the tail catch the moving tip before bringing the bead into the dot.
             double span=Pi*(.43-.21*Math.Cos(spin));
-            double glide=speed*BrowserMotion.LoadExit*(1+.21*Pi*Math.Sin(spin))*end*(1-.5*end);
+            double glide=BrowserMotion.Glide(spin,end)+(web==null?0:web.loadTurn);
+            if(web!=null && ms<180)end=Math.Max(end,web.rejoin*(1-Smooth(ms/180)));
             sweep=span*(1-Smooth(end/.69));
             mid=spin-Pi/2+glide+span-sweep;
             orbit=2.12*(1-Smooth((end-.58)/.42));
@@ -244,10 +268,10 @@ namespace Hypr
             if(web.action==WebAction.Load)
             {
                 double mid,sweep,orbit,width;
-                LoadArc(ms,web.finish-web.start,out mid,out sweep,out orbit,out width);
+                LoadArc(ms,web.finish-web.start,out mid,out sweep,out orbit,out width,web);
                 double e=r*(orbit+width),edge=Math.Min(settings.edge,.15*r);
                 if(sweep==0)Capsule(r*orbit*Math.Cos(mid),r*orbit*Math.Sin(mid),0,r*width,accent,edge);
-                else Stroke(Bounds(-e,-e,e,e),0,r*width,accent,edge,Smooth(ms/120),r*orbit,mid,sweep);
+                else Stroke(Bounds(-e,-e,e,e),0,r*width,accent,edge,web.rejoin>0?1:Smooth(ms/120),r*orbit,mid,sweep);
             }
             else if(BrowserMotion.IsZoom(web.action))
             {

@@ -203,10 +203,64 @@ namespace Hypr
             }
         }
 
+        static double Peak(int hz,double speed,double bounce)
+        {
+            double dt=1.0/hz,peak=0;
+            var m=new Motion();
+            var s=new Settings {spring=bounce};
+            for(int i=0;i<hz;i++)
+            {
+                bool pair=i>=hz/2;
+                m.Tick(s,pair?"resize":"dot",i*speed*dt,0,false,0,0,0,i*dt*1000,dt);
+                if(pair)peak=Math.Max(peak,m.b.value.axis/m.b.goal.axis);
+            }
+            return peak;
+        }
+
+        static void Fluid(int hz)
+        {
+            double medium=Peak(hz,520,45),slow=Peak(hz,0,45),fast=Peak(hz,1450,45);
+            Check(medium>slow && slow>fast && fast>=.99 && Peak(hz,520,0)<=1.0001,
+                "adaptive rebound at "+hz+" Hz "+medium+" / "+slow+" / "+fast);
+            var s=new Settings {diskOn=false};
+            var r=new Renderer();
+            foreach(var pair in new[]{"text:typing","text:resize","text:aeResizeHorizontal","hold:link",
+                "resize:text","resize:slider","move:resize","slider:link","prSlip:prRazor","aeTrim:aeHandPointSlider",
+                "prSlip:prSlide","prSlide:prSlip","aeResizeHorizontal:aeHandPointSlider","aeResizeHorizontal:aeTextEdit",
+                "aeHandPointSlider:text"})
+            {
+                var ids=pair.Split(':');
+                var m=new Motion();
+                double dt=1.0/hz,t=0,v=ids[0]=="text"?0:700;
+                for(int i=0;i<hz;i++)
+                {
+                    t+=dt;
+                    bool starting=ids[0]=="prSlide" && t<.77 || ids[0]=="aeHandPointSlider" && t<.9;
+                    m.Tick(s,starting?"dot":ids[0],v*t,0,t>.77,0,0,0,t*1000,dt,true);
+                }
+                byte[] before=Tests.Raster(r,m,s,t*1000);
+                for(int ms=1;ms<=12;ms++)
+                {
+                    m.Tick(s,ids[1],v*(t+.001*ms),0,true,0,0,0,t*1000+ms,.001);
+                    byte[] after=Tests.Raster(r,m,s,t*1000+ms);
+                    double change=0,total=0;
+                    for(int i=0;i<before.Length;i++)
+                    {
+                        change+=Math.Abs(before[i]-after[i]);total+=before[i];
+                    }
+                    Check(total>0 && change<.12*total,"held handoff "+pair+" at "+hz+" Hz, ms "+ms+" "+change/total);
+                    before=after;
+                }
+                m.Tick(s,ids[0],v*t,0,false,0,0,0,t*1000+51,.039);
+                if(pair=="text:resize")Check(m.b.cadence>.75,"fast retarget damping");
+            }
+        }
+
         internal static void Run()
         {
             foreach(int hz in new[]{60,144,240})
             {
+                Fluid(hz);
                 SaveAndMove(hz);
                 WheelLanding(hz);
                 TextSelection(hz);

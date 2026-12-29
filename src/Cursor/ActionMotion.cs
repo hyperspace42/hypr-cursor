@@ -6,6 +6,7 @@ namespace Hypr
 
     internal sealed class ActionMotion
     {
+        internal ActionMotion Snapshot() { return (ActionMotion)MemberwiseClone(); }
         internal EditGesture gesture;
         internal double start,ban;
         double banSpeed;

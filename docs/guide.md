@@ -1,4 +1,4 @@
-# hypr Cursor 3.0 user guide
+# hypr Cursor 3.1 user guide
 
 [Project on GitHub](https://github.com/hyperspace42/hypr-cursor) · [Download for Windows](https://github.com/hyperspace42/hypr-cursor/releases/latest)
 
@@ -42,9 +42,21 @@ Under **Outline**, **Auto** uses white for dark fills, black for light fills, an
 
 Open **Motion** to start a loop. Select a control to see an example and adjust it while the animation plays. **Stretch → Others** shows one short movement and settles. Move the slider again to replay it. In After Effects this shows a layer reorder, and in Premiere Pro it shows a slip edit. Select **Preview motion** to resume after inspecting a single cursor.
 
-As you sweep across controls, shapes change faster and stretch less. Slow down and the full motion returns. The trail bends through a turn while the click position stays under the pointer. Switching tools partway through a transition in After Effects or Premiere Pro carries some of the previous movement into the next shape. These adjustments happen automatically.
+**Fluid Motion** uses your approach speed and the time since the last change of shape. At moderate speed you get the most bounce. Fast passes and repeated switches settle sooner. Use **Bounce** to set the strength. The click position stays under the pointer throughout.
+
+Try reversing direction halfway through a resize, or switching between Slip and Slide in Premiere Pro while the rails are still displaced. The new shape picks up motion from the visible one. The same applies when a pressed caret opens into a pair of dots or a window grip releases.
 
 [Compare all three profiles](https://github.com/hyperspace42/hypr-cursor/blob/main/docs/hypr-motion-profiles.mp4) along the same path at normal and quarter speed. Watch the stops and sharp turns. The numbers on the right show trail length in pixels, measured from the dot’s center.
+
+## Cursor replay
+
+1. Right-click the tray icon and choose **Cursor replay → Remember the last 10 seconds**. This starts a temporary buffer for the current session.
+2. Reproduce the transition and choose **Cursor replay → View replay…**. The player opens a snapshot. Reopen it for a fresh one.
+3. Use **Space** to pause and **←** or **→** to step through samples. Switch between a centered view and **Show path**. The small view shows the cursor at actual size.
+
+Replay samples up to 60 times a second, independently of the display refresh rate. It keeps cursor shapes, timing, click waves and relative movement in memory. Screen images, sampled colors, absolute desktop positions, typed text, key codes, app names and clipboard contents are excluded. The animation can still reveal actions such as saving or copying.
+
+Recording starts off and resets on exit. Uncheck **Remember the last 10 seconds** to discard the buffer. A snapshot already open in the player stays available until you close it. **Save HTML** writes a standalone local file you can open in a browser. Review the movement and action names before sharing.
 
 ## Typing and sleep
 
@@ -88,8 +100,9 @@ Open **Windows → Reactions** and click a card to preview it. Cards with switch
 
 - **Copy, cut, and paste.** In a text field, **Ctrl+C** splits the caret into two dots horizontally. **Ctrl+X** splits them diagonally. With **Ctrl+V**, the accent bead slides down the caret and flows back into the gradient. Pasting immediately after copying keeps both dots in motion. The **Cut** switch controls the Ctrl+X reaction. hypr Cursor never reads clipboard contents.
 - **Long press.** Hold the left button still over a dot or link for 420 ms to draw an arc. On release, the ring expands and fades over 440 ms.
+- **Repeated clicks.** Nearby ripples push the earlier waves outward and reduce their brightness where they overlap. A single click keeps its usual timing. Try alternating the left and right buttons.
 - **Resizing.** When you leave a text field for a resize handle, the ends of the caret separate into two dots. At a window corner the pair swings around its center. When Windows switches to the move pointer, the two dots split into four. Try these transitions in **Two states**.
-- **Busy** and **Working in background** follow the Windows busy indicators. The main dot stretches along your path while the accent dot trails slightly behind its orbit. Stop moving and the accent dot catches up, still rotating. Adjust the main smear with the dot's stretch and trail controls. Set stretch for other shapes to zero to remove the extra lag. The large preview shows the orbit independently of mouse movement.
+- **Busy** and **Working in background** follow the Windows busy indicators. The accent dot lags behind the moving pointer, catches up in orbit and flows back into the main dot when loading ends. Adjust the main smear with the dot's stretch and trail controls. Set stretch for other shapes to zero to remove the extra lag. The large preview shows the orbit independently of mouse movement.
 - **Dragging.** A plus beside the dot means Windows is offering to copy the item. When you move from a blocked area to a valid copy target, the slash swings out of the circle and becomes the plus. Try **Unavailable action → Drag to copy** in **Two states**. Move and create-shortcut actions keep their system pointers. If File Explorer or OneCommander hides the pointer during a drag, a plain dot remains visible.
 
 Open **Effects → General & Adobe** to customize click ripples, bounce after dragging, undo and redo (**Ctrl+Z**, **Ctrl+Y**, **Ctrl+Shift+Z**), and reactions to native Windows sliders. Enable **Follow cursor** to move both left- and right-click ripples with the pointer. By default they stay where you clicked. The Adobe pen marker stays on the anchor point.
@@ -118,7 +131,7 @@ In **Effects → Browsers**, preview or toggle each reaction. These reactions wo
 | Close a tab with Ctrl+W | Two dots meet in the center. If you close a tab while the opening animation is playing, the plus folds into a bead and arcs back to the center. |
 | Switch tabs with Ctrl+Tab or Ctrl+Shift+Tab | The bead follows the direction of the switch. Reverse direction mid-flight and it slows down, then retraces its arc. |
 | Hold Ctrl and use the wheel, +, −, or 0 | The cursor shows zooming in, zooming out, or resetting the zoom. |
-| Follow a link, press F5 or Ctrl+R, or trigger a browser loading signal | A wave travels around the dot. It’s brief if the browser provides no timing information. The animation doesn’t measure progress. |
+| Follow a link, press F5 or Ctrl+R, or trigger a browser loading signal | The arc shortens along its orbit, then the remaining bead moves into the dot. A second load during the return reopens the arc in place. The animation runs briefly if the browser provides no timing information. |
 | Leave the pointer still in full screen | When the browser hides the pointer, the dot and halo shrink into the center. This can happen outside video playback, too. |
 
 For link detection, hypr Cursor queries Windows for the role of the element under the pointer. It doesn’t read URLs or page contents. Autoscroll takes priority over browser reactions.

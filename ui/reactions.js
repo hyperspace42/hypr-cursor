@@ -148,13 +148,6 @@ function browserAccent(c,kind,elapsed,r,edge){
   const size=r*(.94-.29*ramp(stretch/1.82))*life;
   tabStroke(size);
 }
-function previewLeftRing(c,t,diameter){
-  const u=1-clamp(t),left=u*(.4+.6*u*u);
-  c.scale(1.32-1.08*left,1.32-1.14*left);
-  c.globalAlpha=.62*left;
-  c.strokeStyle=accent;c.lineWidth=2;
-  c.beginPath();c.arc(0,0,diameter*.5-1,0,Math.PI*2);c.stroke();
-}
 function drawExperiment(c,now){
   const {input,start}=experiment,kind=input.id,enabled=input.checked&&!reduce.matches;
   const elapsed=reduce.matches?0:Math.max(0,now-start),ms=elapsed%2250;
@@ -184,14 +177,14 @@ function drawExperiment(c,now){
   const cap={diameter:d,length:0,bend:0};
   if(ring){
     const inward=ms>=1125,age=ms%1125-120;
-    const start=(inward?1:-1)*1.2*d;
-    const x=reduce.matches?0:start*(1-2*smooth(clamp((age-25)/405)));
+    const at=time=>(inward?1:-1)*1.2*d*(1-2*smooth(clamp((time-25)/405)));
+    const x=reduce.matches?0:at(age);
     c.save();c.translate(x,0);halo();drawDrop(c,cap,false,cursorTint(1));c.restore();
-    const t=age/(inward?rightMs:470);
-    if(ripple.checked&&t>=0&&t<1&&(!inward||morph.checked)){
-      c.translate(followRipple.checked?x:start,0);
-      if(inward)rightRing(c,t,d,accent);
-      else previewLeftRing(c,t,ring);
+    if(ripple.checked&&age>=0&&age<615&&(!inward||morph.checked)){
+      const group=[0,145].map(start=>({start,inward,x:followRipple.checked?x:at(start),y:0,diameter:d,ink:accent}));
+      for(const wave of group){
+        c.save();c.translate(wave.x,0);drawRipple(c,wave,group,age);c.restore();
+      }
     }
   }else if(kind==='saveOn'){
     halo();

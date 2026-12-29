@@ -81,6 +81,7 @@ namespace Hypr
 
     internal sealed class Scene : IDisposable
     {
+        internal CursorHistory history;
         internal readonly Layer pointer=new Layer();
         readonly Renderer renderer=new Renderer();
         readonly Interactions state=new Interactions();
@@ -100,15 +101,11 @@ namespace Hypr
         readonly BackgroundContrast contrast=new BackgroundContrast();
         XY pickPoint;
         internal bool IsTyping(Settings s,double now) { return pointer.visible && state.IsTyping(s,now); }
-        class Ring
+        class Ring : Wave.Ripple
         {
             internal Layer layer=new Layer();
-            internal XY point;
-            internal bool inward;
-            internal string color,penBorder;
-            internal double diameter,start,scale;
         }
-        readonly Ring[] rings=new Ring[4];
+        readonly Ring[] rings=new Ring[Wave.Capacity];
         int next;
         int pointerSize=144;
         double lastScale, lastFrame;
@@ -232,19 +229,22 @@ namespace Hypr
                     StartRing(f,s,now,scale,false,pen);
                 if (s.ripple && s.context && (f.taps&2)!=0) StartRing(f,s,now,scale,true);
             }
+            if(s.followRipple)
+                foreach(Ring w in rings)
+                    if(w!=null && w.penBorder==null) { w.point=f.p; w.scale=scale; }
             foreach (Ring w in rings)
             {
                 if (w==null || w.color==null) continue;
-                if(s.followRipple && w.penBorder==null) { w.point=f.p; w.scale=scale; }
                 Layer l=w.layer;
                 l.Capture(hideFromCapture);
                 l.Begin(w.scale,76);
                 if (!s.reduced && (w.penBorder!=null ?
                     s.context && (s.aeOn || s.prOn) && s.penOn && Wave.Pen(l.bits,l.width,l.stride,w.scale,now-w.start,w.diameter,w.color,w.penBorder,s.edge) :
-                    s.ripple && Wave.Draw(l.bits,l.width,l.stride,w.scale,now-w.start,w.diameter,w.inward,w.color)))
+                    s.ripple && Wave.Draw(l.bits,l.width,l.stride,w,rings,now)))
                     l.Present(w.point,pointer.Handle);
                 else { l.Hide(); w.color=null; }
             }
+            if(history!=null)history.Sample(state.kind,state.motion,s,now,scale,f.p,rings);
             moving=changed; lastScale=scale; last=s; previous=f.p;
         }
         internal bool AnyVisible()
@@ -323,6 +323,7 @@ namespace Hypr
         }
 
         internal volatile Settings settings;
+        internal volatile CursorHistory replay;
         internal IntPtr studio;
         internal volatile int[] scrollRail;
         readonly Action<string> onError;
@@ -371,6 +372,8 @@ namespace Hypr
                             if (applied==null || s.bindings!=applied.bindings) adobe.SetBindings(s.bindings);
                             applied=s;
                             double now=watch.Elapsed.TotalMilliseconds, dt=(now-last)/1000;
+                            var historyBuffer=replay;
+                            if(historyBuffer!=null && !scene.pointer.visible)historyBuffer.Expire(now);
                             last=now;
                             if (now>=checkGuard) { visibility.CheckGuard(); checkGuard=now+1000; }
                             Input f=new Input {screenshot=mouse.ScreenshotPressed(s)};
@@ -478,7 +481,9 @@ namespace Hypr
                             {
                                 if (s.context && !shell.MissingPointer)
                                     mouse.Refine(ref f,target,f.kind=="move" && AdobeEnabled(s,mouse.AdobeApp(root)));
+                                scene.history=historyBuffer;
                                 scene.Frame(f,s,now,dt,display.scale,f.browser?root:target);
+                                scene.history=null;
                                 // SysDragImage is transparent to WindowFromPoint but can still cover the pointer.
                                 if (scene.pointer.EnsureAbove(root,f.p,now))
                                 {

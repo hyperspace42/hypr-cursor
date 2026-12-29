@@ -47,6 +47,46 @@ namespace Hypr
             if (w.failure!=null) throw w.failure;
             Wait(()=>Js(w,"return !document.querySelector('#startup').disabled")== "true","Native state");
         }
+        static void CursorReplayTest(Desktop app)
+        {
+            var history=new CursorHistory();
+            var m=new Motion();
+            var s=new Settings { excluded=new[]{"private.exe"} };
+            var rings=new[]{new Wave.Ripple {diameter=8,color="#ff8040",scale=2,start=10900}};
+            for(int i=0;i<=2640;i++)
+            {
+                double ms=i*1000.0/240;
+                var point=new XY(29876+i,21345);
+                rings[0].point=point;
+                m.Tick(s,"aeHand",point.x/2,point.y/2,false,0,0,0,ms,1.0/240);
+                m.picked=123456;
+                history.Sample("aeHand",m,s,ms,2,point,rings);
+            }
+            var frames=history.Read();
+            var last=frames.Last();
+            Check(frames.Length>=600 && frames.Length<=601 && last.time-frames[0].time<=10000 &&
+                last.dx==2 && last.dy==0 && last.rings[0].point.x==0,"bounded cursor history and relative path");
+            rings[0].color=null;
+            m.b.value.diameter=0;
+            Check(last.pose.b.value.diameter>0 && last.rings[0].color!=null && last.pose.picked==-1 &&
+                last.style.excluded==null && last.pose.point.x==0,"replay owns a private render snapshot");
+            history.Expire(22000);
+            Check(history.Read().Length==0,"expired cursor history");
+            byte[] data=CursorHistory.Page(frames.Skip(frames.Length-6).ToArray(),true);
+            Check(!System.Text.Encoding.UTF8.GetString(data).Contains("private.exe"),"no private settings in HTML");
+            using(var player=new Studio(app,data))
+            {
+                player.Show();
+                Wait(()=>player.ready || player.failure!=null,"replay ready");
+                if(player.failure!=null)throw player.failure;
+                Wait(()=>Js(player,"return images.length===6 && images.every(i=>i.naturalWidth>0)")=="true","cursor frames loaded");
+                Check(Js(player,@"play(false); jump(0); $('next').click(); $('mode').click();
+                    return !playing && travel && index===1 && !$('save').hidden && $('state').textContent==='AE · Рука'")=="true",
+                    "localized cursor replay, pause, step and path");
+                player.Close();
+            }
+        }
+
         static void StudioTest(Preferences storage,Startup startup,StreamWriter log)
         {
             using (var app=new Desktop(storage,startup,true))
@@ -73,6 +113,8 @@ namespace Hypr
                 app.Open();
                 var w=app.window;
                 Ready(w);
+                CursorReplayTest(app);
+                log.WriteLine("OK bounded cursor history, privacy, rendering and WebView replay controls");
                 var client=w.PointToScreen(new System.Drawing.Point(5,5));
                 Check(Engine.InsideStudio(w.Handle,w.Handle,new XY(client.X,client.Y)),"studio web content");
                 Check(!Engine.InsideStudio(w.Handle,w.Handle,new XY(client.X+100,client.Y-12)),"native title bar");
@@ -1473,7 +1515,7 @@ namespace Hypr
                 string testKey=@"Software\HyprCursorTest-"+Guid.NewGuid().ToString("N");
                 try
                 {
-                    Motion.SelfTest(); Wave.SelfTest(); OutlineTest(); RetargetTest(); InteractionTests.Run(); AdobeCatalog.SelfTest(); ShellCursors.SelfTest();
+                    Motion.SelfTest(); Wave.SelfTest(); WavesTests.Run(); OutlineTest(); RetargetTest(); InteractionTests.Run(); AdobeCatalog.SelfTest(); ShellCursors.SelfTest();
                     BrowserTransitions.Run(); HandoffTests.Run(); Renderer.CheckToolBridges();
                     HistorySweepTest(); WheelExitTest(); LoadingTransitionTests.Run(); ResizeTransitionTests.Run(); DragTransitionTests.Run();
                     MotionTests.Run(); ShadowTest();

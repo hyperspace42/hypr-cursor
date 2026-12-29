@@ -122,9 +122,7 @@ input[type=range]::-moz-range-thumb{border:none;background:var(--knob);border-ra
 #pointer{margin:-96px;width:192px;height:192px;display:none}
 .live-pointer,.live-pointer *{cursor:none!important}
 .live-pointer #pointer{display:block}
-.wave{width:var(--diameter);height:var(--diameter);translate:-50% -50%;border:2px solid currentColor;border-radius:50%;animation:pulse .47s cubic-bezier(.333333,.733333,.666667,.866667) forwards}
-@keyframes pulse{from{transform:scale(.24,.18);opacity:.62}to{transform:scale(1.32);opacity:0}}
-.wave.inward{width:76px;height:76px;border:0;animation:none;z-index:9998}
+.wave{width:76px;height:76px;translate:-50% -50%;z-index:9998}
 #notice{position:fixed;inset:auto 16px 16px auto;display:flex;align-items:center;gap:12px;z-index:20;padding:12px 14px;background:var(--fg);color:var(--surface);border-radius:12px;max-width:min(480px,95vw)}
 #dismiss{width:28px;height:28px}
 #playground{grid-area:stage / stage / gallery / gallery;margin:var(--gutter)}

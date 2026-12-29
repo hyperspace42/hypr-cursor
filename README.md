@@ -2,7 +2,7 @@
 
 An animated cursor for Windows 10 and 11. One dot stretches into a drop as you scroll, splits into three beads as you type and picks up the color under the After Effects eyedropper. The click stays exactly where you point.
 
-[**Download 3.0 for Windows x64**](https://github.com/hyperspace42/hypr-cursor/releases/download/v3.0.0/hypr-Cursor-3.0.0-Windows-x64.zip) · [Release notes](https://github.com/hyperspace42/hypr-cursor/releases/latest) · [User guide](docs/guide.md) · [Build and test](#build-and-test)
+[**Download 3.1 for Windows x64**](https://github.com/hyperspace42/hypr-cursor/releases/download/v3.1.0/hypr-Cursor-3.1.0-Windows-x64.zip) · [Release notes](https://github.com/hyperspace42/hypr-cursor/releases/latest) · [User guide](docs/guide.md) · [Build and test](#build-and-test)
 
 [![Watch hypr Cursor in motion. The pointer changes shape as you select text, move windows and edit in After Effects and Premiere Pro.](docs/cursor-in-motion.gif)](docs/cursor-in-motion.mp4)
 
@@ -10,7 +10,13 @@ An animated cursor for Windows 10 and 11. One dot stretches into a drop as you s
 
 Windows at 0:00 · After Effects at 0:21 · Premiere Pro at 0:30
 
-## 3.0 · Interactive Update
+## 3.1 · Fluid Motion
+
+- **Change direction mid-gesture.** Reverse a resize or switch between Slip and Slide in Premiere Pro. The next shape picks up the movement of the previous one. Quick changes settle sooner.
+- **Click in quick succession.** Overlapping waves respond to each other. When Windows finishes loading, the moving bead settles back into the dot. Browser reloads keep their familiar arc.
+- **[Replay the last 10 seconds](docs/guide.md#cursor-replay).** Enable **Cursor replay** from the tray, then slow down a transition or step through it frame by frame. Recording is off by default and stays in memory until you save or discard it.
+
+## What you can do
 
 - **Select text.** The caret compresses when you press the left mouse button and stays straight as you drag. Move selected text over a blocked target and the caret opens into a ring. Drag back and the ring narrows into the caret again.
 - **Save and move.** Press **Ctrl+S** over the dot to pull in a bead of color. Drag a window by its title bar and four dots take the weight, then spring back together on release.
@@ -20,7 +26,7 @@ Windows at 0:00 · After Effects at 0:21 · Premiere Pro at 0:30
 
 ## Get started
 
-1. Extract the [Windows x64 ZIP](https://github.com/hyperspace42/hypr-cursor/releases/latest) to a permanent folder. If you have 2.5 running, choose **Quit** from its tray menu before upgrading. Your saved settings carry over.
+1. Extract the [Windows x64 ZIP](https://github.com/hyperspace42/hypr-cursor/releases/latest) to a permanent folder. If an earlier version is running, choose **Quit** from its tray menu before replacing the file. Your saved settings carry over.
 2. Run `hypr Cursor.exe` and click its tray icon. New installs open in Russian. Choose **English** in the top bar next to the theme button.
 3. Press **Ctrl+Alt+Shift+F** to switch between hypr Cursor and your regular pointer. Change or disable the shortcut in **System**. Closing the settings window leaves the cursor running.
 

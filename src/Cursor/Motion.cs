@@ -10,6 +10,7 @@ namespace Hypr
 
     internal sealed class Springs
     {
+        internal Springs Snapshot() { return (Springs)MemberwiseClone(); }
         public double press, pop, pressure, xx, xy, yy;
         public double heft;
         public double pullX,pullY,brakeX,brakeY,recoil,lagX,lagY;
@@ -33,12 +34,24 @@ namespace Hypr
         public double toolProgress = 1;
         internal double beadExit;
         // Retarget from the visible blend when shortcuts interrupt a transition.
-        internal const int MaxSources = 16;
-        internal readonly string[] sources = new string[MaxSources];
-        internal readonly double[] weights = new double[MaxSources];
-        internal readonly double[] offsets = new double[MaxSources];
-        internal readonly double[] angles = new double[MaxSources];
-        readonly double[] weightRate = new double[MaxSources], offsetRate = new double[MaxSources];
+        internal const int MaxSources = 24;
+        internal string[] sources = new string[MaxSources];
+        internal double[] weights = new double[MaxSources];
+        internal double[] offsets = new double[MaxSources];
+        internal double[] angles = new double[MaxSources];
+        double[] weightRate = new double[MaxSources], offsetRate = new double[MaxSources];
+        internal Body Snapshot()
+        {
+            var pose=(Body)MemberwiseClone();
+            pose.value=value.Clone(); pose.goal=goal.Clone(); pose.velocity=velocity.Clone();
+            pose.sources=count==0?null:(string[])sources.Clone();
+            pose.weights=count==0?null:(double[])weights.Clone();
+            pose.offsets=count==0?null:(double[])offsets.Clone();
+            pose.angles=count==0?null:(double[])angles.Clone();
+            pose.weightRate=count==0?null:(double[])weightRate.Clone();
+            pose.offsetRate=count==0?null:(double[])offsetRate.Clone();
+            return pose;
+        }
         internal double toolScale=1, phaseSeconds;
         double coastTime;
         internal int count;
@@ -56,8 +69,8 @@ namespace Hypr
         double Lead(double t)
         {
             // A single turning point with continuous acceleration and a quiet landing.
-            double u=t*(1-.38*(1-t)),v=1-u;
-            return 1-v*v*v*(1+3*u-(4+9*Math.Sqrt(elasticity))*u*u)-Ease(t);
+            double u=t*(1-.19*(1-t)),v=1-u;
+            return 1-v*v*v*(1+3*u-(3+11*Math.Sqrt(elasticity))*u*u)-Ease(t);
         }
         double Coast(double progress)
         {
@@ -128,7 +141,7 @@ namespace Hypr
             }
             double sumRate=0;
             for(int i=0;i<n;i++)sumRate+=weightRate[i];
-            coastTime=.072;
+            coastTime=.054+.055*Math.Sqrt(elasticity)*Math.Sin(Math.PI*amount);
             string next=Renderer.MotionKey(nextEffect);
             string far=next=="aeTextEdit"?"aeHandPointSlider":next=="aeHandPointSlider"?"aeTextEdit":null;
             for(int i=0;i<n;i++)
@@ -143,7 +156,10 @@ namespace Hypr
             count=n;toolFrom=effect;
             effect=nextEffect; toolProgress=0; replay=false;
         }
-        public double started, fold, foldPeak;
+        public double started, fold, foldPeak, foldLength, foldSlope;
+        internal double arrival, cadence, switchAt, rigidity;
+        internal string lastShape;
+        internal double lastAngle;
         public bool replay, clipboard, resizing;
     }
 
@@ -157,8 +173,8 @@ namespace Hypr
         bool carrying;
         internal double relaxed, faded, deep;
         internal bool ambientOnly;
-        internal readonly BrowserMotion web=new BrowserMotion();
-        internal readonly ActionMotion actions=new ActionMotion();
+        internal BrowserMotion web=new BrowserMotion();
+        internal ActionMotion actions=new ActionMotion();
         internal Handoff handoff;
         internal double ringAt=-1e9, ringSize, ringPower, ringSweep;
         internal const double ZoomHold=320,ZoomRise=160;
@@ -386,7 +402,13 @@ namespace Hypr
             return p.flow > 0 ? "flow" : "";
         }
 
-        // Only incompatible shapes fold through the dot. A partial shape takes less time.
+        // A bounded Hermite tangent keeps a growing shape from reversing instantly.
+        static double FoldRadius(double t,double slope)
+        {
+            double left=1-t;
+            return left*(1+t*left*(1+slope));
+        }
+
         bool Fold(double d, Spring step,double dt)
         {
             Pose p = b.value, u = b.velocity;
@@ -399,12 +421,17 @@ namespace Hypr
                 amount = Math.Max(amount, Math.Sqrt(2) * p.cross / (p.diameter + p.gap * .36));
                 if(p.tail>0)amount=Math.Max(amount,p.tail*Clamp(Length(trail[2].x-point.x,trail[2].y-point.y)/d));
                 b.foldPeak=Math.Max(p.blend,Clamp(amount));
-                b.fold = amount < .075 ? .96 : 1 - Math.Sqrt(Clamp(amount));
+                b.foldLength=1.72*Math.Sqrt(Clamp(amount,.015,1));
+                double norm=p.axis*p.axis+p.cross*p.cross+p.bar*p.bar+
+                    d*d*(p.typing*p.typing+p.reaction*p.reaction+p.scrollX*p.scrollX+p.scrollY*p.scrollY);
+                double radial=p.axis*u.axis+p.cross*u.cross+p.bar*u.bar+
+                    d*d*(p.typing*u.typing+p.reaction*u.reaction+p.scrollX*u.scrollX+p.scrollY*u.scrollY);
+                b.foldSlope=Clamp(radial/Math.Max(.01,norm)*b.foldLength*dt/step.phase,-1.7,.74);
             }
             // Authored paths already ease in and out. A second easing squeezed them into a few frames.
             bool tool=p.reaction>0 && p.typing==0 && Adobe(b.effect);
-            double next=tool?Clamp(1-Clamp(p.reaction)+dt/.21):Clamp(b.fold + step.phase / 1.72);
-            double k=tool?(1-next)/p.reaction:(1-Smooth(next))/(1-Smooth(b.fold));
+            double next=tool?Clamp(1-Clamp(p.reaction)+dt/.21):Clamp(b.fold + step.phase / b.foldLength);
+            double k=tool?(1-next)/p.reaction:FoldRadius(next,b.foldSlope)/FoldRadius(b.fold,b.foldSlope);
             p.bar *= k; p.axis *= k; p.cross *= k; p.grip *= k;
             p.scrollX *= k; p.scrollY *= k; p.flow *= k; p.typing *= k; p.reaction *= k; p.tail *= k;
             // If interrupted mid-fold, resume from its inward velocity, not a dead stop.
@@ -415,6 +442,14 @@ namespace Hypr
             if (next >= 1)
             {
                 p.angle = u.angle = b.fold = 0;
+                if(!tool && !Adobe(b.nextEffect))
+                {
+                    // Pass the closing speed to the new contour without moving the click point.
+                    double carry=Math.Min(16,step.phase/dt)*.64*Math.Sqrt(b.elasticity*b.foldPeak);
+                    u.bar=carry*b.goal.bar; u.axis=carry*b.goal.axis; u.cross=carry*b.goal.cross;
+                    u.scrollX=carry*b.goal.scrollX; u.scrollY=carry*b.goal.scrollY;
+                    u.typing=carry*b.goal.typing; u.reaction=carry*b.goal.reaction;
+                }
                 return false;
             }
             step.Step(ref p.diameter, ref u.diameter, Math.Max(d, 7.15 * unit));
@@ -465,6 +500,18 @@ namespace Hypr
                 (from == "reaction" && (b.effect != b.nextEffect || b.replay));
             // Only pointer-driven shapes borrow time from a fast pass. Gesture clocks stay in real time.
             double pace=Smooth(recentTravel);
+            double rigid=b.resizing?1:0;
+            b.rigidity=soft || p.axis<=0 && p.cross<=0 ? rigid : rigid+(b.rigidity-rigid)*Math.Exp(-dt/.037);
+            // Sample the approach once. A stationary hover must finish with the same damping.
+            string shape=to=="reaction"?b.nextEffect:to=="" && g.ink>0?"link":to;
+            if(b.lastShape!=shape || b.resizing && b.lastAngle!=g.angle)
+            {
+                b.cadence=soft || b.lastShape==null?0:Smooth(Clamp(1-(now-b.switchAt)/235));
+                b.switchAt=now; b.lastShape=shape; b.lastAngle=g.angle;
+                b.arrival=recentTravel;
+                if(!soft && shape=="link" && p.tail>0 && !held && s.dotDeform>0 && g.diameter>p.diameter)
+                    u.diameter+=s.size*3.6*Math.Sqrt(b.elasticity)*b.arrival*(1-b.cadence);
+            }
             new Spring(soft?0:dt,28*(1+pace),1).Step(ref p.ink,ref u.ink,g.ink);
             if(p.ink>1){p.ink=1;u.ink=0;}
             bool parting=p.axis>0 && p.bar>0;
@@ -559,9 +606,15 @@ namespace Hypr
                 numberEdit ? new Spring(dt,Clamp(9300/s.duration,14,23),.82) :
                 lettering ? new Spring(dt,Clamp(7900/s.duration,12.5,17),.82) :
                 !soft && typing ? new Spring(dt,5100/s.duration,.86) : step;
-            if(!soft && pace>0 && p.reaction==0 && g.reaction==0 && !typing &&
+            if(!soft && p.reaction==0 && g.reaction==0 && !typing &&
                 from!="wheel" && to!="wheel" && !sweep && !lettering)
-                pen=new Spring(dt,rate*(1+1.12*pace),1-.69*Math.Pow(b.elasticity,.55)*(1-.78*pace));
+            {
+                double fast=Math.Max(pace,Smooth(b.arrival));
+                double swing=4*b.arrival*(1-b.arrival);
+                double response=(.78+.51*swing-.54*fast)*(1-.56*b.cadence);
+                pen=new Spring(dt,rate*(1+1.12*fast+.24*swing+.14*b.cadence),
+                    1-Math.Min(.74,.69*Math.Pow(b.elasticity,.55)*response));
+            }
             if(!soft && actions.ban>0 && (p.bar>0 || g.bar>0))
                 pen=new Spring(dt,Clamp(9400/s.duration,17,28),1-.39*Math.Sqrt(b.elasticity));
             if(!soft && s.weightOn && s.otherDeform>0 && (g.cross>0 && g.grip>0 ||
@@ -593,7 +646,7 @@ namespace Hypr
             }
             active |= p.ink != g.ink;
             Spring turn = !soft && b.resizing && from == "pair" ?
-                new Spring(dt, Clamp(rate * 1.95, 16, 35), 1 - .41 * Math.Sqrt(b.elasticity)) : pen;
+                new Spring(dt, Clamp(rate * 1.95, 16, 35), 1 - .41 * Math.Sqrt(b.elasticity)*(1-.6*b.cadence)) : pen;
             active |= turn.Step(ref p.angle, ref u.angle, g.angle, false);
             active |= pen.Step(ref p.axis, ref u.axis, g.axis);
             active |= pen.Step(ref p.cross, ref u.cross, g.cross);
@@ -626,7 +679,9 @@ namespace Hypr
             active |= wheel.Step(ref p.tail, ref u.tail, g.tail);
             active |= pen.Step(ref p.gap, ref u.gap, g.gap);
             active |= pen.Step(ref p.blend, ref u.blend, g.blend);
-            if(numberEdit)
+            if(!soft && b.effect=="busy" && g.reaction==0)
+                active |= new Spring(dt,Clamp(5700/s.duration,11.5,17),.84).Step(ref p.reaction,ref u.reaction,0);
+            else if(numberEdit)
                 active |= pen.Step(ref p.reaction,ref u.reaction,g.reaction);
             else if (!soft && !toolWriting && Adobe(b.effect))
             {
@@ -763,7 +818,10 @@ namespace Hypr
             gain += (goal - gain) * (1 - Math.Exp(-dt / (tempo*(goal > gain ? .055 : .042))));
             if (inertia==0 || dot==0 || (goal == 0 && gain < .002)) gain = 0;
             Follow(s.trailSize*gain,(.008+.033*inertia)*tempo,dt,vx,vy);
-            bool moving=toolDrag.Step(s,kind,down,timelineDrag,x-pressX,y-pressY,vx,dt,tempo);
+            // Release the outgoing tool while its geometry is still on screen.
+            bool exiting=toolDrag.origin!=null && kind!=toolDrag.origin && b.value.reaction>0 &&
+                (b.effect==toolDrag.origin || b.count>0);
+            bool moving=toolDrag.Step(s,exiting?toolDrag.origin:kind,down && !exiting,timelineDrag,x-pressX,y-pressY,vx,dt,tempo);
             if(!down && !moving)toolDrag.origin=null;
             bool adjust=down && (kind=="aeTrim" || Horizontal(kind) && (numberHeld || timelineDrag));
             if(soft || s.otherDeform==0) scrub=scrubSpeed=scrubRate=0;
@@ -801,7 +859,7 @@ namespace Hypr
             Spring wheel = new Spring(elapsed, Clamp(8500 / s.duration, 11, 24), Math.Max(.48, damping));
             Springs v = springValues;
             bool pickup=kind=="hold";
-            if(soft || !s.weightOn || s.otherDeform==0 || (!pickup && kind!="move" && kind!="dot"))
+            if(soft || !s.weightOn || s.otherDeform==0 || (!pickup && kind!="move" && kind!="dot" && b.value.cross<=0))
                 v.heft=speed.heft=0;
             else if(pickup!=carrying || v.heft!=0 || speed.heft!=0)
             {
@@ -814,7 +872,7 @@ namespace Hypr
                 }
                 moving |= new Spring(dt,19,1-.6*Math.Sqrt(bounce)).Step(ref v.heft,ref speed.heft,0,false);
             }
-            carrying=pickup;
+            carrying=pickup && !soft && s.weightOn && s.otherDeform>0;
             if(!soft && s.otherDeform>0 && (b.nextEffect=="busy" || b.effect=="busy" && b.value.reaction>0))
             {
                 double weight=-Clamp(s.otherDeform*.01,0,1.35)*amount/Math.Sqrt(distance*distance*amount*amount+dt*dt*460*460);
@@ -824,7 +882,7 @@ namespace Hypr
             }
             else v.lagX=v.lagY=speed.lagX=speed.lagY=0;
             if(b.beadExit>0 && kind=="dot")v.pop=speed.pop=0;
-            if(dragging && b.goal.tail!=0)v.press=speed.press=v.pop=speed.pop=0;
+            if(dragging && b.goal.tail!=0 && b.value.tail>.95)v.press=speed.press=v.pop=speed.pop=0;
             if(soft || down || dot==0 || inertia==0 || s.trailSize==0)
                 v.brakeX=v.brakeY=speed.brakeX=speed.brakeY=0;
             else

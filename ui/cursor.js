@@ -704,13 +704,27 @@ function orientWheel(b){
     :delta+Math.round(((p.wheelTurn||0)-delta)/Math.PI)*Math.PI;
   p.wheelSide=Math.cos(delta-p.wheelTurn)<0?-1:1;
 }
+function foldRadius(t,slope){
+  return (1-t)*(1+t*(1-t)*(1+slope));
+}
 function stepBody(b,step,wheel){
   const v=b.value,g=b.goal,u=b.velocity;
   if(b.handoff)advanceHandoff(b,step);
-  const rate=6800/+duration.value,pace=b===cursorBody?smooth(motion.travel):b===sample&&study?smooth(study.motion.travel):0;
+  const approach=b===cursorBody?motion.travel:b===sample&&study?study.motion.travel:0;
+  const rate=6800/+duration.value,pace=smooth(approach);
+  const rigid=b.resizing?1:0;
+  b.rigidity=!step||!v.axis&&!v.cross?rigid:rigid+((b.rigidity||0)-rigid)*Math.exp(-step[4]/rate/.037);
   integrate(v,u,g,'ink',step&&springStep(step[4]/rate,28*(1+pace),1));
   if(v.ink>1||v.ink<0){v.ink=clamp(v.ink);u.ink=0}
   const from=geometryKind(v),to=geometryKind(g);
+  const shape=to==='reaction'?b.nextEffect:!to&&g.ink?'link':to;
+  if(b.lastShape!==shape||b.resizing&&b.lastAngle!==g.angle){
+    const now=bodyClock(b);
+    b.cadence=!step||b.lastShape==null?0:smooth(clamp(1-(now-b.switchAt)/235));
+    b.switchAt=now;b.lastShape=shape;b.lastAngle=g.angle;b.arrival=approach;
+    if(step&&shape==='link'&&v.tail>0&&!(b===cursorBody&&down)&&+$('dotDeform').value&&g.diameter>v.diameter)
+      u.diameter+=+radius.value*3.6*Math.sqrt(+spring.value*.01)*b.arrival*(1-b.cadence);
+  }
   if(step&&b===cursorBody&&!v.reaction&&!v.typing&&v.tail>0&&(g.reaction&&!g.tail||g.typing)){
     const length=Math.hypot(trail[2].x-point.x,trail[2].y-point.y);
     const key=motionKey(b.nextEffect),aeTool=key!=='aeHand'&&key?.startsWith('ae');
@@ -765,10 +779,14 @@ function stepBody(b,step,wheel){
       const amount=Math.max(v.bar/(6.8*unit),v.typing,v.reaction,Math.hypot(v.scrollX,v.scrollY),v.flow,v.tail*clamp(length/d),
         v.axis/((v.diameter+v.gap)*.5),v.cross/((v.diameter+v.gap*.36)*Math.SQRT1_2));
       b.foldPeak=Math.max(v.blend,clamp(amount));
-      b.fold=amount<.075 ? .96 : 1-Math.sqrt(clamp(amount));
+      b.foldLength=1.72*Math.sqrt(clamp(amount,.015,1));
+      const norm=v.axis**2+v.cross**2+v.bar**2+d*d*(v.typing**2+v.reaction**2+v.scrollX**2+v.scrollY**2);
+      const radial=v.axis*u.axis+v.cross*u.cross+v.bar*u.bar+
+        d*d*(v.typing*u.typing+v.reaction*u.reaction+v.scrollX*u.scrollX+v.scrollY*u.scrollY);
+      b.foldSlope=clamp(radial/Math.max(.01,norm)*b.foldLength/rate,-1.7,.74);
     }
-    const next=clamp(b.fold+step[4]/1.72);
-    const k=(1-smooth(next))/(1-smooth(b.fold));
+    const next=clamp(b.fold+step[4]/b.foldLength);
+    const k=foldRadius(next,b.foldSlope)/foldRadius(b.fold,b.foldSlope);
     const pace=next>=1||!step[4]?0:Math.max(-.6*step[4],(k-1)/k)/(step[4]/rate);
     for(const key of ['bar','axis','cross','grip','scrollX','scrollY','flow','typing','reaction','tail']){
       v[key]*=k;u[key]=v[key]*pace;
@@ -781,6 +799,10 @@ function stepBody(b,step,wheel){
       return true;
     }
     v.angle=u.angle=b.fold=0;
+    if(!['grab','dragCopy'].includes(b.nextEffect)){
+      const carry=Math.min(16,rate)*.64*Math.sqrt(+spring.value*.01*b.foldPeak);
+      for(const key of ['bar','axis','cross','scrollX','scrollY','typing','reaction'])u[key]=carry*g[key];
+    }
   }
   b.fold=0;
   if(!geometryKind(v)||!step){
@@ -798,8 +820,12 @@ function stepBody(b,step,wheel){
   let pen=step&&b.effect==='busy'?springStep(step[4]/rate,clamp(10500/+duration.value,14,26),1):
     lettering?springStep(step[4]/rate,clamp(7900/+duration.value,12.5,17),.82):
     step&&writingMotion?springStep(step[4]/rate,5100/+duration.value,.86):step;
-  if(step&&pace&&!v.reaction&&!g.reaction&&!writingMotion&&from!=='wheel'&&to!=='wheel'&&!sweep&&!lettering)
-    pen=springStep(step[4]/rate,rate*(1+1.12*pace),1-.69*(+spring.value*.01)**.55*(1-.78*pace));
+  if(step&&!v.reaction&&!g.reaction&&!writingMotion&&from!=='wheel'&&to!=='wheel'&&!sweep&&!lettering){
+    const fast=Math.max(pace,smooth(b.arrival)),swing=4*b.arrival*(1-b.arrival);
+    const response=(.78+.51*swing-.54*fast)*(1-.56*b.cadence);
+    pen=springStep(step[4]/rate,rate*(1+1.12*fast+.24*swing+.14*b.cadence),
+      1-Math.min(.74,.69*(+spring.value*.01)**.55*response));
+  }
   const pickup=!!g.grip,weighted=step&&$('weightOn').checked&&+$('otherDeform').value;
   const dropping=g.tail&&!g.ink&&!g.reaction;
   if(step&&(v.ban||g.ban)&&(v.bar||g.bar))
@@ -846,7 +872,7 @@ function stepBody(b,step,wheel){
       continue;
     }
     if(key==='angle'&&step&&b.resizing&&from==='pair'){
-      const turn=springStep(step[4]/rate,clamp(rate*1.95,16,35),1-.41*Math.sqrt(+spring.value/100));
+      const turn=springStep(step[4]/rate,clamp(rate*1.95,16,35),1-.41*Math.sqrt(+spring.value/100)*(1-.6*b.cadence));
       active=integrate(v,u,g,key,turn)||active;
       continue;
     }
@@ -859,12 +885,17 @@ function stepBody(b,step,wheel){
       continue;
     }
     if(key==='heft'){
-      if(!weighted||(!g.cross&&!dropping))v.heft=u.heft=0;
+      if(!weighted||(!g.cross&&!dropping&&!v.cross))v.heft=u.heft=0;
       else if(pickup!==!!b.carrying||v.heft||u.heft){
         if(pickup!==!!b.carrying)u.heft=pickup?-15:6;
         active=integrate(v,u,g,key,weightSpring(step[4]/rate))||active;
       }
-      b.carrying=pickup;
+      b.carrying=pickup&&!!weighted;
+      continue;
+    }
+    if(step&&key==='reaction'&&b.effect==='busy'&&!g.reaction){
+      active=integrate(v,u,g,key,springStep(step[4]/rate,clamp(5700/+duration.value,11.5,17),.84))||active;
+      if(v.reaction<=0)v.reaction=u.reaction=0;
       continue;
     }
     if(direct&&!clip&&key==='reaction'){
@@ -1083,6 +1114,7 @@ function paint(c,p,resolution,cap,press,tone){
         d=Math.sqrt(stemX*stemX+yy*yy);
       }
       else if(parting){
+        tint=clamp(press)*smooth(clamp(axis/r));
         const along=Math.abs(x*cos+y*sin),side=x*sin-y*cos;
         d=Math.sqrt(side*side+(along-clamp(along,xSpan,xSpan+bar))**2);
         if(fusion>0)d=join(d,Math.sqrt(side*side+(along+xSpan)**2),fusion);
@@ -1093,7 +1125,7 @@ function paint(c,p,resolution,cap,press,tone){
         if(fusion>0)d=join(d,Math.sqrt(sum+proj),fusion);
         if(four){
           const other=Math.sqrt(Math.max(0,x*x+y*y+vx*vx+vy*vy-2*Math.abs(x*vx+y*vy)));
-          tint=grip*smooth(clamp(cross/r-.5))*smooth(clamp(.5+(d-other)/r));
+          tint=lerp(clamp(press)*smooth(clamp(axis/r)),grip*smooth(clamp(cross/r-.5))*smooth(clamp(.5+(d-other)/r)),smooth(clamp(cross/r)));
           d=join(d,other,Math.min(cross*1.3,Math.max(fusion,Math.min(axis,r)*.72)));
         }else tint=p.duplicate?p.duplicate*smooth(clamp(.5+x/r*.63)):clamp(press)*smooth(clamp(axis/r));
       }
@@ -1104,7 +1136,7 @@ function paint(c,p,resolution,cap,press,tone){
       }
       if(bar>0){
         const at=stemY/(bar+r);
-        tint=clamp(bar/r)*smooth(clamp(.34-at));
+        tint=lerp(tint,smooth(clamp(.34-at)),clamp(bar/r));
         if(p.history)tint=p.history(tint,at/.78);
       }
       if(clip){
@@ -1236,7 +1268,7 @@ function typingDots(c,r,t,kind,mini,gap,blend,xx,xy,yy,tone,now){
     }
   }
 }
-function writeTransition(c,b,r,scale,tone,xx,xy,yy){
+function writeTransition(c,b,r,scale,tone,xx,xy,yy,pinch){
   const p=b.value,full=6.8*Math.sqrt(+radius.value/6);
   const amount=p.typing+p.bar/full,t=clamp(p.typing/amount);
   const turn=lerp(t,smooth(t),.36)*Math.PI/2,nx=Math.sin(turn),ny=Math.cos(turn);
@@ -1247,7 +1279,7 @@ function writeTransition(c,b,r,scale,tone,xx,xy,yy){
   let boundX=0,boundY=0;
   // The two serifs become the outer dots. Keep the same wave phase on reversal.
   for(const [i,dot] of glyphs.entries()){
-    const tip=(i-1)*full;
+    const tip=(i-1)*full*(1-.26*pinch);
     const arrive=i===2?t*followPair(t):t;
     const end=i===2?dot.x*followPair(amount):dot.x;
     const along=lerp(tip,end,smooth(arrive))*clamp(amount);
@@ -1258,14 +1290,14 @@ function writeTransition(c,b,r,scale,tone,xx,xy,yy){
     boundX=Math.max(boundX,Math.abs(dot.x)+dot.h+dot.size);
     boundY=Math.max(boundY,Math.abs(dot.y)+dot.h+dot.size);
   }
-  const ink={...p,glyphs,nx,ny,boundX,boundY,rhythm,clock,
+  const ink={...p,pinch,glyphs,nx,ny,boundX,boundY,rhythm,clock,
     glue:.56*r*Math.sin(t*Math.PI)*clamp(amount),retire:1.65*r*smooth(clamp((t-.12)/.61))*clamp(amount)};
   c.rotate(turn);
   paint(c,ink,scale,{length:0,x:0,y:0,diameter:2*r},0,tone);
 }
-function rightRing(c,t,diameter,ink){
+function rightRing(c,t,diameter,ink,push=0){
   const close=smooth(clamp((t-.155)/.68));
-  const outer=clamp(diameter*1.75,10,25)*(1.105+.195*smooth(clamp(t/.18))-.99*close);
+  const outer=clamp(diameter*1.75,10,25)*(1.105+.195*smooth(clamp(t/.18))-.99*close-.165*push*(1-close));
   const stroke=Math.min(2.4,1.15+.075*diameter)*(.70+.38*smooth(clamp(t/.29))-.50*close);
   const opacity=.84*smooth(clamp(t/.12))*(1-smooth(clamp((t-.32)/.64)));
   if(!opacity)return;
@@ -1307,7 +1339,9 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint()){
   }
   if(kind==='busy'){
     const ink={...b.value};
-    const work=smooth(clamp(ink.background)),curl=work*(1-work),span=t*r*2.52;
+    const work=smooth(clamp(ink.background)),curl=work*(1-work);
+    const carry=fixed?0:t*(1-t)*smooth(clamp(-b.velocity.reaction*.21))*clamp(+$('otherDeform').value*.01);
+    const bead=t+carry,span=(t+.55*carry)*r*2.52;
     const orbit=span*(1-.25*curl),angle=fixed?.75:time*4.65;
     const ux=Math.sin(angle-.46*curl),uy=-Math.cos(angle-.46*curl),pivot=orbit-span*.5*(1-work);
     c.translate(pivot*Math.sin(angle)-orbit*ux,-pivot*Math.cos(angle)-orbit*uy);
@@ -1315,11 +1349,11 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint()){
     const lx=live?springValues.lagX*r*t:0,ly=live?springValues.lagY*r*t:0;
     const inward=Math.min(0,ux*lx+uy*ly);
     Object.assign(ink,{offsetX:ux*(orbit-.86*inward)+lx,lift:-(uy*(orbit-.86*inward)+ly),
-      neck:r*t*.97,bead:r*t*lerp(.93,.65,work),dye:t});
+      neck:r*bead*.97,bead:r*bead*lerp(.93,.65,work),dye:bead});
     const dx=live?trail[2].x-point.x:0,dy=live?trail[2].y-point.y:0,dist=Math.hypot(dx,dy);
     const alignment=(dx*ux+dy*uy)/Math.max(r,dist);
     const weight=smooth(clamp(ink.tail))*(1-.8*t*smooth(clamp((alignment-.24)/.76)));
-    const diameter=2*r*(1-.07*t*(1-work));
+    const diameter=2*r*(1-.07*t*(1-work)+.38*carry*smooth(clamp((.59-t)/.33)));
     paint(c,ink,scale,{length:dist*weight,x:dx/(dist||1),y:dy/(dist||1),weight,diameter},0,tone);
     return;
   }
@@ -1406,8 +1440,9 @@ function render(c,b,scale,phase,live,mini=false,track=desktop,back=c){
   const halo=1-.12*press+.14*pop-(.17-.08*breathing)*clamp(p.reaction)*+(b.effect==='sleep');
   if(!mini&&$('diskOn').checked)disc(back,0,0,halo*(1+.24*bloom)*+$('diskSize').value/2,diskColor,(1-.22*b.relaxed)*(1-b.faded)*+$('backing').value/100);
   const copy=b.effect==='dragCopy',copyAxes=live&&copy?dragStretch(v,press,p.reaction,p.ban):null;
-  const pinch=p.bar&&!p.axis&&!wheel&&!p.typing&&!p.reaction&&mirror&&!reduce.matches?
-    smooth(clamp(p.bar/(2*r)))*clamp(press-.68*pop,-.32,1.2)*Math.min(1,+$('otherDeform').value*.01):0;
+  const pinch=p.bar&&mirror&&!reduce.matches?
+    (1-smooth(clamp(2*Math.max(p.axis/r,wheel,p.typing,p.reaction))))*smooth(clamp(p.bar/(2*r)))*
+    clamp(press-.68*pop,-.32,1.2)*Math.min(1,+$('otherDeform').value*.01):0;
   if(p.ban>0){
     const caret=p.bar&&!copy?{radius:Math.max(1,r)*(1+.14*pinch),bar:p.bar*(1-.26*pinch)}:null;
     drawNoDrop(c,+radius.value*.5,+$('edge').value,p.ban,copy?clamp(p.reaction):0,false,copyAxes,caret);
@@ -1469,7 +1504,7 @@ function render(c,b,scale,phase,live,mini=false,track=desktop,back=c){
   }
   if(p.typing>0){
     if(p.bar>0){
-      writeTransition(c,b,r,scale,tone,xx,xy,yy);
+      writeTransition(c,b,r,scale,tone,xx,xy,yy,pinch);
       c.restore();return;
     }
     const lift=.12*(xx+yy);
@@ -1490,21 +1525,17 @@ function render(c,b,scale,phase,live,mini=false,track=desktop,back=c){
     c.restore();return;
   }
   let ink=pinch?{...p,pinch}:p;
-  if(b.resizing&&p.axis>0&&!p.cross){
-    const spin=b.velocity.angle**2;
-    const reach=1+.18*Math.max(0,press)+.52*Math.max(0,xx+yy)+.105*deformation*spin/(spin+64);
-    ink={...p,axis:p.axis*reach};
-  }else if(p.axis||p.cross){
-    // Move the centres, so the dots stay round even during a drag.
-    const lift=.18*(xx+yy);
-    ink={...p,axis:p.axis*(1+.18*press)};
+  if(p.axis||p.cross){
+    const spin=b.velocity.angle**2,rigid=b.rigidity||0,flex=1-rigid,lift=.18*(xx+yy);
+    const reach=1+.18*Math.max(0,press)+rigid*(.52*Math.max(0,xx+yy)+.105*deformation*spin/(spin+64));
+    ink={...p,pinch,axis:p.axis*reach};
     if(live&&motion.slider.active)ink.axis*=1+1.6*motion.slider.slider*deformation;
-    else Object.assign(ink,{xx:xx+lift+.64*pullX,xy:xy+.64*pullY,yy:yy+lift-.64*pullX});
+    else Object.assign(ink,{xx:(xx+lift+.64*pullX)*flex,xy:(xy+.64*pullY)*flex,yy:(yy+lift-.64*pullX)*flex});
   }else if(wheel){
     // Keep the diameter constant while the spine extends.
     const lift=.25*(xx+yy);
     const gather=1/(1+cap.length**2/(r*r*2.25));
-    ink={...p,rawX:p.scrollX,rawY:p.scrollY,
+    ink={...p,pinch,rawX:p.scrollX,rawY:p.scrollY,
       scrollX:gather*(p.scrollX*(1+xx+lift)+p.scrollY*xy),scrollY:gather*(p.scrollY*(1+yy+lift)+p.scrollX*xy)};
   }else if(!p.bar){
     c.transform(1+xx-.34*yy,1.34*xy,1.34*xy,1+yy-.34*xx,0,0);
@@ -1902,31 +1933,58 @@ function syncRipples(){
 }
 ripple.oninput=syncRipples;
 function positionWave(wave,e){
+  wave.x=e.clientX;wave.y=e.clientY;
   wave.style.left=e.clientX+'px';wave.style.top=e.clientY+'px';
+}
+function drawRipple(c,wave,group,now){
+  const age=now-wave.start,t=age/(wave.inward?rightMs:470);
+  if(t>=1)return false;
+  if(t<0)return true;
+  const radius=clamp(wave.diameter*1.75,10,25);
+  let push=0,overlap=0;
+  for(const other of group){
+    if(other===wave)continue;
+    const elapsed=now-other.start,u=elapsed/(other.inward?rightMs:470);
+    if(u<0||u>=.96)continue;
+    const reach=radius+clamp(other.diameter*1.75,10,25);
+    const near=1-smooth(clamp(Math.hypot(wave.x-other.x,wave.y-other.y)/reach));
+    const fade=near*(1-smooth(clamp((u-.32)/.64)));
+    const direction=age>elapsed?1:wave.inward===other.inward?-.45:.8;
+    push+=direction*fade*smooth(clamp(Math.min(age,elapsed)/95));
+    overlap+=fade*(age>elapsed?smooth(clamp(elapsed/65)):1);
+  }
+  push/=Math.sqrt(1+push*push);
+  c.save();
+  c.globalAlpha/=1+.55*overlap+.13*overlap*overlap;
+  if(wave.inward)rightRing(c,t,wave.diameter,wave.ink,push);
+  else{
+    const u=1-t,left=u*(.4+.6*u*u);
+    c.scale(1.32-1.08*left+.13*push,1.32-1.14*left+.13*push);
+    c.globalAlpha*=.62*left;
+    c.strokeStyle=wave.ink;c.lineWidth=2;
+    c.beginPath();c.arc(0,0,radius-1,0,Math.PI*2);c.stroke();
+  }
+  c.restore();
+  return true;
 }
 function clickWave(e,inward){
   if(nativePointer||!custom||!ripple.checked||reduce.matches)return;
-  const wave=document.createElement(inward?'canvas':'span');wave.className=inward?'wave inward':'wave';
+  if(waves.length>=6)waves[0].remove();
+  const wave=document.createElement('canvas');
+  Object.assign(wave,{className:'wave',inward,start:performance.now(),
+    diameter:cursorBody.value.diameter,ink:inward||mode==='link'?accent:color});
   positionWave(wave,e);
-  if(inward){
-    const start=performance.now(),diameter=cursorBody.value.diameter,ink=accent;
+  const c=wave.getContext('2d');
+  document.body.append(wave);
+  requestAnimationFrame(function tick(now){
+    if(!wave.isConnected)return;
     canvasSize(wave,76,76);
-    const c=wave.getContext('2d'),scale=wave.width/76;
+    const scale=wave.width/76;
     c.setTransform(scale,0,0,scale,wave.width/2,wave.height/2);
-    document.body.append(wave);
-    requestAnimationFrame(function tick(now){
-      const t=(now-start)/rightMs;
-      if(t>=1||!wave.isConnected){wave.remove();return}
-      c.clearRect(-38,-38,76,76);
-      rightRing(c,t,diameter,ink);
-      requestAnimationFrame(tick);
-    });
-    return;
-  }
-  wave.style.color=mode==='link'?accent:color;
-  wave.style.setProperty('--diameter',clamp(cursorBody.value.diameter*3.5,20,50)+'px');
-  document.body.append(wave);wave.onanimationend=()=>wave.remove();
-  setTimeout(()=>wave.remove(),600);
+    c.clearRect(-38,-38,76,76);
+    if(drawRipple(c,wave,waves,now))requestAnimationFrame(tick);
+    else wave.remove();
+  });
 }
 document.addEventListener('pointerup',e=>{
   if(!e.isPrimary)return;

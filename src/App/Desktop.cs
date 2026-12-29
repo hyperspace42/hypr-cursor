@@ -37,6 +37,9 @@ namespace Hypr
         readonly Timer save=new Timer { Interval=250 };
         readonly ContextMenuStrip menu=new ContextMenuStrip();
         readonly ToolStripMenuItem open,live,autostart,quit;
+        readonly ToolStripMenuItem historyMenu=new ToolStripMenuItem(),remember=new ToolStripMenuItem(),review=new ToolStripMenuItem();
+        Studio player;
+        bool preparing;
         readonly NotifyIcon tray;
         Engine engine;
         bool dirty, disposed, registered;
@@ -56,7 +59,13 @@ namespace Hypr
             live=new ToolStripMenuItem("",null,(a,b)=>Toggle());
             autostart=new ToolStripMenuItem("",null,(a,b)=>SetStartup(!autostart.Checked));
             quit=new ToolStripMenuItem("",null,(a,b)=>ExitThread());
-            menu.Items.AddRange(new ToolStripItem[]{open,live,autostart,new ToolStripSeparator(),quit});
+            remember.Click+=(a,b)=>{
+                if(engine==null)return;
+                engine.replay=engine.replay==null?new CursorHistory():null;
+            };
+            review.Click+=(a,b)=>ShowHistory();
+            historyMenu.DropDownItems.AddRange(new ToolStripItem[]{remember,review});
+            menu.Items.AddRange(new ToolStripItem[]{open,live,autostart,historyMenu,new ToolStripSeparator(),quit});
             TranslateMenu();
             menu.Opening+=(a,b)=>RefreshMenu();
             RefreshMenu();
@@ -165,11 +174,17 @@ namespace Hypr
             open.Text=settings.T("Open settings","Открыть настройки");
             live.Text=settings.T("Custom cursor","Живой курсор");
             autostart.Text=settings.T("Start with Windows","Запускать с Windows");
+            historyMenu.Text=settings.T("Cursor replay","Повтор курсора");
+            remember.Text=settings.T("Remember the last 10 seconds","Запоминать последние 10 секунд");
+            review.Text=settings.T("View replay…","Открыть повтор…");
             quit.Text=settings.T("Quit","Выйти");
         }
         void RefreshMenu()
         {
             live.Checked=settings.enabled;
+            historyMenu.Enabled=engine!=null;
+            remember.Checked=engine!=null && engine.replay!=null;
+            review.Enabled=remember.Checked && !preparing;
             try { autostart.Checked=startup.Active; }
             catch (Exception ex) { error=settings.T("Could not read startup settings. ","Не удалось прочитать настройки автозапуска. ")+ex.Message; }
         }
@@ -195,6 +210,30 @@ namespace Hypr
             try { if (!disposed) dispatcher.BeginInvoke(callback); }
             catch (InvalidOperationException) { if (!disposed) throw; }
         }
+        async void ShowHistory()
+        {
+            var history=engine==null?null:engine.replay;
+            if(history==null || preparing)return;
+            var samples=history.Read();
+            if(samples.Length<2)
+            {
+                tray.ShowBalloonTip(2000,Startup.Name,settings.T("Move the pointer and try again.","Подвигайте курсор и откройте повтор ещё раз."),ToolTipIcon.Info);
+                return;
+            }
+            preparing=true;
+            try
+            {
+                bool ru=settings.language=="ru";
+                byte[] page=await System.Threading.Tasks.Task.Run(()=>CursorHistory.Page(samples,ru));
+                if(disposed || engine==null || engine.replay!=history)return;
+                if(player!=null)player.Close();
+                player=new Studio(this,page);
+                player.FormClosed+=(s,e)=>player=null;
+                player.Show();
+            }
+            catch(Exception e) { if(!disposed)Fail(e.Message); }
+            finally { preparing=false; }
+        }
         internal void RequestOpen() { Post(Open); }
         internal void Open()
         {
@@ -219,6 +258,7 @@ namespace Hypr
                 updateTimer.Dispose();
                 SetHotkey(false);
                 if (engine!=null) engine.Dispose();
+                if (player!=null) player.Close();
                 if (window!=null) window.Close();
                 Flush();
                 tray.Dispose(); menu.Dispose(); save.Dispose(); icon.Dispose(); dispatcher.Dispose();

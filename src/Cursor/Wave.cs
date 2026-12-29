@@ -15,11 +15,27 @@ namespace Hypr
         static double Smooth(double x) { x = Clamp(x); return x * x * (3 - 2 * x); }
 
         internal const double RightMs = 430;
-        internal static void Inward(double t,double diameter,out double outer,out double stroke,out double alpha)
+        internal const int Capacity = 6;
+        internal class Ripple
+        {
+            internal XY point;
+            internal bool inward;
+            internal string color,penBorder;
+            internal double diameter,start,scale;
+
+            internal Ripple Snapshot(XY center)
+            {
+                return new Ripple { point=new XY(point.x-center.x,point.y-center.y), inward=inward,
+                    color=color, penBorder=penBorder, diameter=diameter, start=start, scale=scale };
+            }
+        }
+
+        static double Radius(double diameter) { return Math.Min(25,Math.Max(10,diameter*1.75)); }
+        internal static void Inward(double t,double diameter,out double outer,out double stroke,out double alpha,double push=0)
         {
             // Settle the outline before the last transparent frames to avoid subpixel flashes.
             double close=Smooth((t-.155)/.68);
-            outer=Math.Min(25,Math.Max(10,diameter*1.75))*(1.105+.195*Smooth(t/.18)-.99*close);
+            outer=Radius(diameter)*(1.105+.195*Smooth(t/.18)-.99*close-.165*push*(1-close));
             stroke=Math.Min(2.4,1.15+.075*diameter)*(.70+.38*Smooth(t/.29)-.50*close);
             alpha=.84*Smooth(t/.12)*(1-Smooth((t-.32)/.64));
         }
@@ -66,8 +82,30 @@ namespace Hypr
             return true;
         }
 
+        internal static bool Draw(IntPtr bits,int width,int stride,Ripple wave,Ripple[] group,double now)
+        {
+            double age=now-wave.start, push=0, overlap=0;
+            if(age<0)return false;
+            foreach(Ripple other in group)
+            {
+                if(other==null || other==wave || other.color==null || other.penBorder!=null)continue;
+                double elapsed=now-other.start, t=elapsed/(other.inward?RightMs:470);
+                if(t<0 || t>=.96)continue;
+                double dx=(double)other.point.x-wave.point.x, dy=(double)other.point.y-wave.point.y;
+                double reach=Radius(wave.diameter)*wave.scale+Radius(other.diameter)*other.scale;
+                double near=1-Smooth(Math.Sqrt(dx*dx+dy*dy)/reach);
+                double fade=near*(1-Smooth((t-.32)/.64));
+                // A new crest nudges the older one ahead. Opposing crests pass through each other.
+                double direction=age>elapsed?1:wave.inward==other.inward?-.45:.8;
+                push+=direction*fade*Smooth(Math.Min(age,elapsed)/95);
+                overlap+=fade*(age>elapsed?Smooth(elapsed/65):1);
+            }
+            return Draw(bits,width,stride,wave.scale,age,wave.diameter,wave.inward,wave.color,
+                push/Math.Sqrt(1+push*push),1/(1+.55*overlap+.13*overlap*overlap));
+        }
+
         public static unsafe bool Draw(IntPtr bits, int width, int stride, double scale, double ageMs,
-                                       double diameter, bool inward, string color)
+                                       double diameter, bool inward, string color,double push=0,double opacity=1)
         {
             double t = ageMs / (inward ? RightMs : 470);
             int rgb;
@@ -78,20 +116,21 @@ namespace Hypr
             double xScale, yScale, alpha, r, stroke;
             if (!inward)
             {
-                r = Math.Min(50, Math.Max(20, diameter * 3.5)) * .5;
+                r = Radius(diameter);
                 stroke = 2;
                 double left=Remaining(t);
-                xScale=1.32-1.08*left;
-                yScale=1.32-1.14*left;
+                xScale=1.32-1.08*left+.13*push;
+                yScale=1.32-1.14*left+.13*push;
                 alpha=.62*left;
             }
             else
             {
                 xScale = yScale = 1;
-                Inward(t,diameter,out r,out stroke,out alpha);
+                Inward(t,diameter,out r,out stroke,out alpha,push);
                 if (alpha<=0) return true;
             }
 
+            alpha*=opacity;
             double mid = width * .5, sx = scale * xScale, sy = scale * yScale;
             double unit = 2 * sx * sy / (sx + sy);
             int from = Math.Max(0, (int)Math.Floor(mid - r * sx - 1));

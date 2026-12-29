@@ -77,7 +77,7 @@ namespace Hypr
                 if(AdvanceTool(b,560,.82*full)!=1)
                     throw new InvalidOperationException("Rapid tool switch did not speed up "+sequence[2]);
             }
-            var renderer=new Renderer{p=new Pose(),body=new Body(),motion=new Motion()};
+            var renderer=new Renderer{p=new Pose(),body=new Body(),motion=new Motion(),settings=new Settings()};
             foreach(var pair in drawings)
             {
                 if(!pair.Key.StartsWith("ae",StringComparison.Ordinal))continue;

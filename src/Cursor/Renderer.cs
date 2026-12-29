@@ -293,6 +293,12 @@ namespace Hypr
         // Catch up before pan (.75) and typing (.8) can hand off to their exit paths.
         static double FollowPair(double t) { return .2+.8*Smooth(t/.74); }
 
+        // A switch can start before either the caret or the numeric tool has fully opened.
+        double CaretShare()
+        {
+            return p.bar/(p.bar+Clamp(p.reaction)*6.8*Math.Sqrt(settings.size/6));
+        }
+
         double CaretStem(ref double radius)
         {
             double pinch=ink.selection*Math.Min(1,settings.otherDeform*.01);
@@ -459,6 +465,7 @@ namespace Hypr
                             if (!two) d = Norm(stemX, Math.Max(0, Math.Abs(stemY) - bar));
                             else if(parting)
                             {
+                                tint=pairTint;
                                 double along=Math.Abs(x*cos+y*sin), side=x*sin-y*cos;
                                 d=Norm(side,along-Clamp(along,xSpan,xSpan+bar));
                                 if(fusion>0)d=Join(d,Norm(side,along+xSpan),fusion);
@@ -471,7 +478,7 @@ namespace Hypr
                                 if (four)
                                 {
                                     double other = Math.Sqrt(Math.Max(0, x * x + y * y + v2 - 2 * Math.Abs(x * vx + y * vy)));
-                                    tint = gripTint * Smooth(.5 + (d - other) / r);
+                                    tint = Lerp(pairTint,gripTint * Smooth(.5 + (d - other) / r),Smooth(cross/r));
                                     d = Join(d, other, seam);
                                 }
                                 else tint = ink.duplicate != 0 ? ink.duplicate * Smooth(.5 + x / r * .63) : pairTint;
@@ -485,7 +492,7 @@ namespace Hypr
                             if (bar > 0)
                             {
                                 double at=stemY/(bar+r);
-                                tint=Clamp(bar/r)*Smooth(.34-at);
+                                tint=Lerp(tint,Smooth(.34-at),Clamp(bar/r));
                                 if(ink.history.amount>0)tint=ink.history.Tint(tint,at/.78);
                             }
                             if (ink.clip>0)
@@ -623,7 +630,7 @@ namespace Hypr
             for (int i = 0; i < 3; i++)
             {
                 Glyph dot = glyphs[i];
-                double tip = (i - 1) * full;
+                double tip = (i - 1) * full * (1-.26*ink.selection*Math.Min(1,settings.otherDeform*.01));
                 double arrive=i==2 ? t*FollowPair(t) : t;
                 double end=i==2 ? dot.x*FollowPair(amount) : dot.x;
                 double along = Lerp(tip, end, Smooth(arrive)) * Clamp(amount);
@@ -679,7 +686,10 @@ namespace Hypr
             {
                 // Keep the drop in screen space while the orbit and the satellite's lag move independently.
                 double work=Smooth(p.background), curl=work*(1-work);
-                double span=t*r*2.52, orbit=span*(1-.25*curl), angle=reduced?.75:time*4.65;
+                // The satellite retains its volume as it falls in. Its velocity survives a change of target.
+                double carry=reduced?0:t*(1-t)*Smooth(-body.velocity.reaction*.21)*Clamp(settings.otherDeform*.01);
+                double bead=t+carry;
+                double span=(t+.55*carry)*r*2.52, orbit=span*(1-.25*curl), angle=reduced?.75:time*4.65;
                 double ux=Math.Sin(angle-.46*curl),uy=-Math.Cos(angle-.46*curl);
                 double pivot=orbit-span*.5*(1-work);
                 tr.Translate(pivot*Math.Sin(angle)-orbit*ux,-pivot*Math.Cos(angle)-orbit*uy);
@@ -688,14 +698,14 @@ namespace Hypr
                 ink.offsetX=ux*(orbit-.86*inward)+lx;
                 ink.lift=-(uy*(orbit-.86*inward)+ly);
                 ink.boundX=Math.Abs(ink.offsetX)+r;
-                ink.neck=r*t*.97;
-                ink.bead=r*t*Lerp(.93,.65,work);
-                ink.dye=t;
+                ink.neck=r*bead*.97;
+                ink.bead=r*bead*Lerp(.93,.65,work);
+                ink.dye=bead;
                 Vec end=motion.trail[2];
                 double dx=end.x-motion.point.x,dy=end.y-motion.point.y;
                 double alignment=(dx*ux+dy*uy)/Math.Max(r,Norm(dx,dy));
                 Smear(Smooth(p.tail)*(1-.8*t*Smooth((alignment-.24)/.76)),pressScale);
-                Paint(2*r*(1-.07*t*(1-work)));
+                Paint(2*r*(1-.07*t*(1-work)+.38*carry*Smooth((.59-t)/.33)));
             }
             else if (body.clipboard)
             {
@@ -826,8 +836,11 @@ namespace Hypr
                 covered=new Tile {left=width,top=height};
             }
             if(m.web.action!=WebAction.None && BrowserAccent(m.web,s.size*.5))return;
-            if(p.bar>0 && p.axis==0 && wheel==0 && p.typing==0 && p.reaction<=0 && !s.reduced)
-                ink.selection=Smooth(p.bar/(2*r))*Clamp(press-.68*pop,-.32,1.2);
+            if(p.bar>0 && !s.reduced)
+            {
+                double overlap=Math.Max(Math.Max(p.axis/r,wheel),Math.Max(p.typing,p.reaction));
+                ink.selection=(1-Smooth(2*overlap))*Smooth(p.bar/(2*r))*Clamp(press-.68*pop,-.32,1.2);
+            }
             if(ActionAccent(m.actions,s.size*.5))return;
             double ringProgress=(now-m.ringAt)/440;
             if (ringProgress>=0 && ringProgress<1)
@@ -891,6 +904,7 @@ namespace Hypr
                 else if(Motion.Adobe(body.effect))
                 {
                     double flex=.68;
+                    if(p.bar>0 && Motion.NumberTool(body.effect))flex*=1-Smooth(CaretShare());
                     if(p.typing>0)flex*=1-Smooth(p.typing/(p.typing+p.reaction));
                     xx*=flex;xy*=flex;yy*=flex;
                     if(body.effect=="aeLayerMove" || body.effect=="prCursorID-5" ||
@@ -920,22 +934,19 @@ namespace Hypr
                 else DrawCurve(ink.trail,diameter*.5,edge);
                 return;
             }
-            if (body.resizing && p.axis > 0 && p.cross == 0)
+            if (p.axis != 0 || p.cross != 0)
             {
-                // Let the beads drift out as they swing, without shearing their common axis.
-                double spin = body.velocity.angle * body.velocity.angle;
-                ink.axis *= 1 + .18 * Math.Max(0, press) + .52 * Math.Max(0, xx + yy)
-                    + .105 * deformation * spin / (spin + 64);
-            }
-            else if (p.axis != 0 || p.cross != 0)
-            {
+                // Ease from an aligned resize pair into freely moving beads.
+                double rigid=body.rigidity, spin=body.velocity.angle*body.velocity.angle;
                 double lift = .18 * (xx + yy);
-                ink.axis *= 1 + .18 * press;
+                ink.axis *= 1 + .18 * Math.Max(0,press) + rigid*(.52*Math.Max(0,xx+yy)+.105*deformation*spin/(spin+64));
                 if(m.actions.onTrack)
                     ink.axis*=1+1.6*m.actions.slider*deformation;
                 else
                 {
-                    ink.xx = xx + lift+pullX*.64; ink.xy = xy+pullY*.64; ink.yy = yy + lift-pullX*.64;
+                    ink.xx = (xx+lift+pullX*.64)*(1-rigid);
+                    ink.xy = (xy+pullY*.64)*(1-rigid);
+                    ink.yy = (yy+lift-pullX*.64)*(1-rigid);
                     if(p.cross>0)
                     {
                         double heft=v.heft*Math.Min(1,deformation);

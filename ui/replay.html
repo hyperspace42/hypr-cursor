@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="__LOCALE__">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>hypr Cursor · Replay</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#131315;color:#faf8f8;font:14px "Segoe UI",sans-serif;--red:#ff796b;--muted:#aeaeb9;display:grid;grid-template-rows:auto minmax(200px,1fr) auto;gap:16px;padding:24px clamp(16px,3vw,34px);height:100dvh;min-height:450px;user-select:none}
+header,footer,.group,.stats,.row{display:flex;align-items:center;gap:10px}header,.row,footer{justify-content:space-between}
+h1{font-size:21px;letter-spacing:-.7px;margin:0;font-weight:650}svg{width:18px;height:18px;display:block}
+small,time{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}strong{font-variant-numeric:tabular-nums;font-weight:600}
+button{color:inherit;background:#262629;border:0;border-radius:10px;display:flex;align-items:center;justify-content:center;gap:8px;min-width:36px;height:36px;padding:0 12px;font:600 13px "Segoe UI",sans-serif;cursor:pointer}
+button:hover{background:#39393d}button:focus-visible,input:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+main{position:relative;background:#1c1c20;border-radius:20px;overflow:hidden;border:1px solid #2b2b30}
+#stage{width:100%;height:100%;display:block}
+#state{position:absolute;top:20px;left:22px;right:156px;font-size:19px;font-weight:600;letter-spacing:-.4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#state:before{content:"";display:inline-block;width:8px;height:8px;border-radius:8px;background:var(--red);margin:0 9px 3px 0}
+#frame{position:absolute;bottom:18px;left:22px}#mode{position:absolute;right:16px;top:14px}
+#normal{position:absolute;right:22px;bottom:16px;display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
+#actual{width:64px;height:64px}
+#bar{position:relative;height:34px;margin:8px 7px 18px;display:flex;align-items:center}
+#tracks{display:flex;width:100%;height:17px;border-radius:5px;overflow:hidden}
+#tracks i{box-shadow:inset -2px 0 #131315;background:#49494e}#tracks i:nth-child(even){background:#676771}
+#tracks i.active{background:#ff796b}
+#seek{position:absolute;inset:0 -7px;margin:0;width:calc(100% + 14px);cursor:pointer;appearance:none;background:transparent}
+#seek::-webkit-slider-thumb{appearance:none;width:14px;height:31px;border:3px solid #131315;border-radius:7px;background:#fff}
+#seek::-moz-range-thumb{width:9px;height:25px;border:3px solid #131315;border-radius:7px;background:#fff}
+#play{background:var(--red);color:#281514;width:46px;height:40px;border-radius:13px}
+#play:hover{background:#ff9386}
+.stats{gap:4px;padding:3px;background:#222225;border-radius:12px}.stats button{background:transparent;color:var(--muted);min-width:42px;height:32px}
+.stats [aria-pressed=true]{background:#faf4ef;color:#19191d}
+[hidden]{display:none!important}@media(max-width:670px){footer small,header small{display:none}body{gap:10px;padding:14px}.stats button{min-width:32px;padding:0 7px}}
+@media(max-width:480px){#state{font-size:15px;top:13px;left:14px;right:12px}#mode{font-size:12px;top:42px;left:12px;right:auto;height:30px}#frame{bottom:12px;left:14px}#normal{right:12px;bottom:0}}
+@media(max-height:460px){body{min-height:390px;padding-block:10px;gap:8px}}
+</style>
+<header>
+ <div class="group"><svg viewBox="0 0 24 24" style="width:28px;height:28px"><path d="M12 3a9 9 0 1 0 9 9" stroke="#ff796b" stroke-width="4.7" fill="none" stroke-linecap="round"/><circle fill="#a396ff" cx="19" cy="5" r="3.3"/></svg><h1 id="title"></h1></div>
+ <div class="group"><small>hypr Cursor · 3.1</small><button id="save" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span id="exportLabel"></span></button></div>
+</header>
+<main><canvas id="stage"></canvas><div id="state"></div><small id="frame"></small><button id="mode"></button><div id="normal">1 : 1<canvas id="actual"></canvas></div></main>
+<section>
+ <div class="row"><strong id="elapsed"></strong><time id="duration"></time></div>
+ <div id="bar"><div id="tracks"></div><input id="seek" type="range" min="0" value="0" step="1"></div>
+ <footer>
+  <div class="group"><button id="prev"><svg viewBox="0 0 20 20" fill="currentColor"><path d="M3 3h2v14H3zM16 3 6 10l10 7z"/></svg></button><button id="play"><svg viewBox="0 0 20 20" fill="currentColor"><path id="symbol"/></svg></button><button id="next"><svg viewBox="0 0 20 20" fill="currentColor"><path d="M15 3h2v14h-2zM4 3l10 7-10 7z"/></svg></button></div>
+  <small id="hint"></small>
+  <div class="stats"><button data-rate=".25">¼×</button><button data-rate=".5">½×</button><button data-rate="1" aria-pressed="true">1×</button></div>
+ </footer>
+</section>
+<script>
+'use strict';
+const shots=[__FRAMES__],$=id=>document.getElementById(id);
+const ru=document.documentElement.lang==='ru',tr=(a,b)=>ru?b:a;
+const times=shots.map(s=>s[0]),end=times.at(-1),seek=$('seek');
+const labels={
+  text:tr('Text','Текст'),dot:tr('Dot','Точка'),typing:tr('Typing','Набор'),link:tr('Link','Ссылка'),
+  busy:tr('Busy','Ожидание'),working:tr('Background','Фоновая загрузка'),forbidden:tr('Unavailable','Запрет'),
+  hold:tr('Window grip','Захват окна'),resize:tr('Resize','Размер'),move:tr('Move','Перемещение'),
+  scrollX:tr('Horizontal scroll','Прокрутка по X'),scrollY:tr('Vertical scroll','Прокрутка по Y'),
+  grab:tr('Hand','Рука'),grabbing:tr('Grab','Захват'),slider:tr('Slider','Ползунок'),sleep:tr('Sleep','Сон'),
+  middle:tr('Middle click','Средняя кнопка'),pan:tr('Auto-scroll','Автопрокрутка'),longPress:tr('Long press','Удержание'),
+  copy:tr('Copy','Копирование'),cut:tr('Cut','Вырезание'),paste:tr('Paste','Вставка'),
+  Undo:tr('Undo','Отмена'),Redo:tr('Redo','Повтор'),Save:tr('Save','Сохранение'),
+  Open:tr('New tab','Новая вкладка'),Close:tr('Close tab','Закрытие вкладки'),Next:tr('Next tab','Следующая вкладка'),
+  Previous:tr('Previous tab','Предыдущая вкладка'),Load:tr('Loading','Загрузка'),Complete:tr('Loaded','Загружено'),
+  ZoomIn:tr('Zoom in','Приближение'),ZoomOut:tr('Zoom out','Отдаление'),ZoomReset:tr('Reset zoom','Сброс масштаба')
+};
+const nameOf=key=>labels[key.replace(/^web · /,'')]||key;
+const stamp=t=>Math.floor(t/60000)+':'+String(Math.floor(t/1000)%60).padStart(2,'0')+'.'+String(Math.floor(t%1000)).padStart(3,'0');
+$('title').textContent=tr('Cursor replay','Повтор курсора');
+$('hint').textContent=tr('Space to pause   ·   ← → step','Пробел — пауза   ·   ← → по кадрам');
+$('duration').textContent=stamp(end);
+for(const [id,en,ru] of [['prev','Previous frame','Предыдущий кадр'],['next','Next frame','Следующий кадр'],['seek','Time','Время']])$(id).setAttribute('aria-label',tr(en,ru));
+const native=location.hostname==='hypr.local'&&window.chrome?.webview;
+if(native){
+  $('save').hidden=false;$('exportLabel').textContent=tr('Save HTML','Сохранить HTML');
+  $('save').onclick=()=>native.postMessage({type:'exportReplay'});
+  native.postMessage({type:'ready'});
+}
+let t=0,index=0,speed=1,last=0,playing=false,travel=false,animation=0;
+const segments=[],images=[],points=[];
+let x=0,y=0,left=0,right=0,topY=0,bottom=0;
+shots.forEach(([at,key,dx,dy,size,src],i)=>{
+  if(i){x+=dx;y+=dy}
+  points.push([x,y]);left=Math.min(left,x);right=Math.max(right,x);topY=Math.min(topY,y);bottom=Math.max(bottom,y);
+  const im=new Image();im.onload=()=>{if(index===i)draw()};im.src='data:image/png;base64,'+src;images.push(im);
+  if(!i||key!==shots[i-1][1]){
+    const el=document.createElement('i');el.title=nameOf(key);$('tracks').append(el);
+    segments.push({el,at});
+  }
+});
+segments.forEach(({el,at},i)=>el.style.flex=String(Math.max(1,(segments[i+1]?.at??end)-at)));
+seek.max=end;
+function context(id){
+  const c=$(id),d=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+  if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
+  const ctx=c.getContext('2d');ctx.setTransform(d,0,0,d,w/2*d,h/2*d);ctx.clearRect(-w/2,-h/2,w,h);
+  return [ctx,w,h];
+}
+function draw(){
+  const [c,w,h]=context('stage'),[a]=context('actual'),im=images[index],s=shots[index];
+  const k=Math.min(1,Math.max(1,w-165)/Math.max(1,right-left),Math.max(1,h-165)/Math.max(1,bottom-topY));
+  const xy=i=>[(points[i][0]-(right+left)/2)*k,(points[i][1]-(topY+bottom)/2)*k];
+  if(travel){
+    c.beginPath();for(let i=0;i<points.length;i++)c.lineTo(...xy(i));
+    c.strokeStyle='#48474e';c.lineWidth=1.5;c.stroke();c.translate(...xy(index));
+  }
+  const size=s[4]*(travel?2:Math.min(7,h/50,w/80));
+  if(im?.naturalWidth){
+    c.drawImage(im,-size/2,-size/2,size,size);
+    a.drawImage(im,-s[4]/2,-s[4]/2,s[4],s[4]);
+  }
+  $('mode').textContent=travel?tr('Center cursor','По центру'):tr('Show path','Показать путь');
+  $('frame').textContent=tr('Frame ','Кадр ')+(index+1)+' / '+shots.length;
+  $('state').title=$('state').textContent=nameOf(s[1]);
+  segments.forEach(({el,at},i)=>el.classList.toggle('active',at<=t&&(segments[i+1]?.at??Infinity)>t));
+  $('elapsed').textContent=stamp(t);seek.value=t;
+}
+function jump(time){
+  t=Math.min(end,Math.max(0,time));
+  while(index>0&&times[index]>t)index--;
+  while(index+1<shots.length&&times[index+1]<=t)index++;
+  draw();
+}
+function tick(now){
+  if(last){const next=t+(now-last)*speed;jump(next>end?0:next)}
+  last=now;animation=requestAnimationFrame(tick);
+}
+function play(on){
+  playing=on;last=0;cancelAnimationFrame(animation);
+  $('symbol').setAttribute('d',on?'M4 3h4v14H4zm8 0h4v14h-4z':'M5 2l12 8L5 18z');
+  $('play').setAttribute('aria-label',on?tr('Pause','Пауза'):tr('Play','Смотреть'));
+  if(on)animation=requestAnimationFrame(tick);
+}
+function step(n){play(false);jump(times[Math.max(0,Math.min(shots.length-1,index+n))])}
+$('play').onclick=()=>play(!playing);$('mode').onclick=()=>{travel=!travel;draw()};
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+seek.oninput=()=>{play(false);jump(+seek.value)};
+for(const button of document.querySelectorAll('[data-rate]'))button.onclick=()=>{
+  speed=+button.dataset.rate;
+  for(const item of document.querySelectorAll('[data-rate]'))item.setAttribute('aria-pressed',String(item===button));
+};
+window.onkeydown=e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey)return;
+  if(e.code==='Space')play(!playing);
+  else if(e.key==='ArrowRight'||e.key==='ArrowLeft')step(e.key==='ArrowRight'?1:-1);
+  else return;
+  e.preventDefault();
+};
+window.onresize=draw;draw();play(!matchMedia('(prefers-reduced-motion: reduce)').matches);
+</script>
+</html>

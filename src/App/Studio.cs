@@ -14,6 +14,7 @@ namespace Hypr
         const string Home="https://hypr.local/";
         internal readonly WebView2 web=new WebView2 { Dock=DockStyle.Fill, DefaultBackgroundColor=Color.FromArgb(245,227,220) };
         readonly Desktop app;
+        readonly byte[] replayPage;
         internal bool ready;
         internal int[] scrollRail;
         internal Exception failure;
@@ -37,9 +38,10 @@ namespace Hypr
             }
         }
 
-        internal Studio(Desktop owner)
+        internal Studio(Desktop owner,byte[] replay=null)
         {
             app=owner;
+            replayPage=replay;
             captureTimer.Tick+=(a,b)=>{ Binding(capture,"expired"); CancelCapture(); };
             FormClosed+=(a,b)=>{ CancelCapture(); captureTimer.Dispose(); loading.Dispose(); };
             Icon=app.icon; Text=Startup.Name;
@@ -50,6 +52,12 @@ namespace Hypr
             double dpi=Display.Scale(Display.At(new XY(position.X,position.Y)),1);
             MinimumSize=Minimum(bounds,dpi);
             Size=new Size(Math.Min(bounds.Width,(int)(1320*dpi)),Math.Min(bounds.Height,(int)(875*dpi)));
+            if(replay!=null)
+            {
+                Text+=" · "+app.settings.T("Cursor replay","Повтор курсора");
+                Size=new Size(Math.Min(bounds.Width,(int)(940*dpi)),Math.Min(bounds.Height,(int)(640*dpi)));
+                BackColor=web.DefaultBackgroundColor=Color.FromArgb(19,19,21);
+            }
             StartPosition=FormStartPosition.Manual;
             Location=new Point(bounds.X+(bounds.Width-Width)/2,bounds.Y+(bounds.Height-Height)/2);
             if (owner.test) { ShowInTaskbar=false; Location=new Point(-27000,-27000); Opacity=0; }
@@ -116,7 +124,7 @@ namespace Hypr
                 core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
                 core.WebResourceRequested+=(s,e)=>{
                     if (e.Request.Uri==Home)
-                        e.Response=env.CreateWebResourceResponse(new MemoryStream(Program.Resource("studio")),200,"OK",
+                        e.Response=env.CreateWebResourceResponse(new MemoryStream(replayPage??Program.Resource("studio")),200,"OK",
                             "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:");
                     else e.Response=env.CreateWebResourceResponse(null,404,"Not found","");
                 };
@@ -128,6 +136,14 @@ namespace Hypr
         internal void Basic(Exception error)
         {
             if (IsDisposed || refreshBasic!=null) return;
+            if(replayPage!=null)
+            {
+                loading.Stop();
+                if(!app.test && MessageBox.Show(this,app.settings.T("Preview unavailable. Save the replay as HTML?",
+                    "Просмотр недоступен. Сохранить повтор как HTML?"),Text,MessageBoxButtons.YesNo)==DialogResult.Yes)SaveReplay();
+                Close();
+                return;
+            }
             loading.Stop();
             ready=false; failure=error;
             CancelCapture();
@@ -227,12 +243,25 @@ namespace Hypr
         {
             if (ready && !IsDisposed) web.CoreWebView2.PostWebMessageAsJson(json);
         }
+        void SaveReplay()
+        {
+            using(var dlg=new SaveFileDialog { Filter="HTML|*.html",FileName="hypr-replay.html" })
+                if(dlg.ShowDialog(this)==DialogResult.OK)
+                    try { File.WriteAllBytes(dlg.FileName,replayPage); }
+                    catch(Exception ex) { app.Fail(ex.Message); }
+        }
         void MessageFromPage(object sender,CoreWebView2WebMessageReceivedEventArgs e)
         {
             if (e.Source!=Home || IsDisposed || refreshBasic!=null) return;
             try
             {
                 Request message=app.prefs.json.Deserialize<Request>(e.WebMessageAsJson);
+                if(replayPage!=null)
+                {
+                    if(message.type=="ready"){loading.Stop();ready=true;}
+                    if(ready && message.type=="exportReplay" && !app.test)BeginInvoke(new Action(SaveReplay));
+                    return;
+                }
                 switch (message.type)
                 {
                     case "ready": loading.Stop(); ready=true; app.Send(); break;

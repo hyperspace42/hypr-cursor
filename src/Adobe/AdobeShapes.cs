@@ -149,7 +149,7 @@ namespace Hypr
         readonly StrokePose[] strokes=new StrokePose[1+maxMarks*(Body.MaxSources+1)];
 
         // Recover the path from the visible blend so reversing or interrupting a turn keeps its pose.
-        int BridgeStrokes(int last,int count,double t,double pressure,double wheel)
+        int BridgeStrokes(int last,int count,double t,double pressure,double wheel,double travel=0)
         {
             for(int i=0;i<=last;i++)
             {
@@ -213,10 +213,13 @@ namespace Hypr
                     roll=1-(1-u)*(1-u)*(1-u)*(1+3*u-(4+8*spring)*u*u);
                 }
                 // Ctrl can briefly select Ripple before Rolling Trim. Keep its badge on its own track.
+                // Slip and Slide share rails. Keep one at full width while the paths overlap.
+                bool railsMatch=path.from=="prSlip";
+                double retain=railsMatch?1-Smooth(2*amount-1):1-amount;
                 int kept=1;
                 for(int k=1;k<count;k++)
                 {
-                    if(!strokes[k].badge || shape.trim==null)strokes[k].w*=1-amount;
+                    if(!strokes[k].badge || shape.trim==null)strokes[k].w*=retain;
                     if(strokes[k].w>0)strokes[kept++]=strokes[k];
                 }
                 count=kept;
@@ -259,9 +262,22 @@ namespace Hypr
                     }
                     else if(m.w>0)
                     {
-                        if(path.from=="aeHandPointSlider" && mix>.72)
-                            m.w*=1+.26*Clamp(Math.Sign(m.a)*motion.scrub)*Smooth((mix-.72)/.28)*pressure;
-                        m.w*=amount;
+                        // Carry a displaced rail into the path before the tool takes over.
+                        if(railsMatch)
+                        {
+                            if(pressure>0)StretchDrag(ref m,false,1-mix);
+                            if(motion.toolDrag.origin=="prSlide")
+                            {
+                                m.x+=1.38*Math.Max(0,travel);
+                                m.a+=1.38*Math.Min(0,travel);
+                            }
+                            else ShiftBead(ref m,travel,true);
+                        }
+                        if(path.from=="aeHandPointSlider" || path.from=="aeResizeHorizontal")
+                            ShiftBead(ref m,travel,false);
+                        double dots=path.from=="aeHandPointSlider"?mix:path.from=="aeResizeHorizontal"?1-mix:0;
+                        if(dots>.72)m.w*=1+.26*Clamp(Math.Sign(m.a)*motion.scrub)*Smooth((dots-.72)/.28)*pressure;
+                        m.w*=railsMatch?Smooth(2*amount):amount;
                         strokes[count++]=m;
                     }
                 }
@@ -305,10 +321,10 @@ namespace Hypr
         }
 
         // Transfer the strain suppressed on contact to the rails, leaving the hotspot round.
-        void StretchDrag(ref StrokePose bar,bool plus)
+        void StretchDrag(ref StrokePose bar,bool plus,double share=1)
         {
             var v=motion.springValues;
-            double k=.68*settings.otherDeform*.01*Smooth(2*v.press)*Clamp(p.reaction)*(1-Smooth(motion.actions.ban));
+            double k=share*.68*settings.otherDeform*.01*Smooth(2*v.press)*Clamp(p.reaction)*(1-Smooth(motion.actions.ban));
             double x=k*(v.xx-.34*v.yy),y=k*(v.yy-.34*v.xx);
             if(plus)
             {
@@ -320,6 +336,14 @@ namespace Hypr
             {
                 bar.x*=1+x;bar.a*=1+x;bar.y*=1+y;bar.b*=1+y;
             }
+        }
+
+        static void ShiftBead(ref StrokePose stroke,double travel,bool slip)
+        {
+            double side=Math.Sign(stroke.a),lead=Clamp(side*travel);
+            stroke.x+=side*lead;
+            stroke.a+=side*lead;
+            if(slip)stroke.w*=1+.34*lead;
         }
 
         void AdobeShape(string kind,double r,double t)
@@ -352,7 +376,7 @@ namespace Hypr
                 }
             }
             // Use the visible shares, including interrupted drags, rather than restarting a clip.
-            double edit=number>0 && p.bar>0 ? number*Clamp(p.bar/(6.8*Math.Sqrt(settings.size/6))) : 0;
+            double edit=number>0 && p.bar>0 ? number*CaretShare() : 0;
             double drag=number-slider, pinch=4*slider*drag*Smooth(t+edit)*(1-edit);
             double closing=body.beadExit>=1 ? 1 : Smooth((body.beadExit-t)/(1-body.beadExit));
             closing*=Smooth(drag+trim)*(1-Smooth(edit));
@@ -368,7 +392,13 @@ namespace Hypr
             double targetAngle=ToolAngle(body,kind);
             var gesture=motion.toolDrag;
             double tx=gesture.tangentX,ty=gesture.tangentY;
-            double visible=Smooth((amount-.35)/.65)*Smooth(t);
+            double active=amount;
+            if(gesture.origin!=null && gesture.origin!=kind)
+            {
+                active=0;
+                for(int i=0;i<last;i++)if(body.sources[i]==gesture.origin)active+=shares[i];
+            }
+            double visible=Smooth((active-.35)/.65)*Smooth(t);
             double travel=gesture.travel*visible;
             bool stemFirst=false;
             int count=1;
@@ -475,12 +505,7 @@ namespace Hypr
                             stroke.b-=1.38*Math.Min(0,travel);
                         }
                         else if(shape.motion=="aeSlip" || shape.motion=="aeTrim" || shape.motion=="aeResizeHorizontal")
-                        {
-                            double side=Math.Sign(stroke.a),lead=Clamp(side*travel);
-                            stroke.x+=side*lead;
-                            stroke.a+=side*lead;
-                            if(shape.motion=="aeSlip")stroke.w*=1+.34*lead;
-                        }
+                            ShiftBead(ref stroke,travel,shape.motion=="aeSlip");
                     }
                     if(!badge && shape.family=="orbit" && k==0)
                     {
@@ -498,7 +523,7 @@ namespace Hypr
                     if(stroke.w>0 || typing>0)strokes[count++]=stroke;
                 }
             }
-            if(last>0)count=BridgeStrokes(last,count,t,pressure,.7*Clamp(motion.springValues.pressure));
+            if(last>0)count=BridgeStrokes(last,count,t,pressure,.7*Clamp(motion.springValues.pressure),travel);
             if((tx!=0 || ty!=0) && visible>0)
             {
                 double weight=visible*Norm(tx,ty),x=3.45*visible*tx,y=3.45*visible*ty;
@@ -528,7 +553,7 @@ namespace Hypr
             strokes[0].w+=.135*tension;
             if(edit>0)
             {
-                double stem=number*p.bar/r;
+                double stem=number*CaretStem(ref r)/r;
                 // Let the shoulders load the centre, then release the mass along the caret.
                 double stretch=stem*(1-edit)*spring*(2.1*edit-.48);
                 strokes[0].y=strokes[0].y*(1-edit)-stem-stretch;

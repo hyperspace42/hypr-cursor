@@ -89,7 +89,10 @@ function advanceTrail(dt,soft,bounce,{motion,point,trail,springValues,speed},cur
   if(down&&!motion.held){motion.pressX=point.x;motion.pressY=point.y}
   motion.held=down;
   motion.dragging=down&&(motion.dragging||Math.hypot(point.x-motion.pressX,point.y-motion.pressY)>4);
-  if(motion.dragging&&cursorBody.goal.tail)target.press=springValues.press=speed.press=springValues.pop=speed.pop=0;
+  if(motion.dragging&&cursorBody.goal.tail){
+    target.press=0;
+    if(cursorBody.value.tail>.95)springValues.press=speed.press=springValues.pop=speed.pop=0;
+  }
   if(soft||down||!cursorBody.goal.tail||!$('releaseOn').checked)springValues.recoil=speed.recoil=0;
   else if(springValues.recoil||speed.recoil)target.recoil=0;
   if(soft||down||!deform||!inertia||!maxLength)
