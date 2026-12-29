@@ -116,13 +116,6 @@
     </div>
     <div class="panel" id="motionPanel" hidden>
       <button class="action" id="tryMotion">Показать движение</button>
-      <div id="motionTrial" hidden>
-        <label for="trialScene">Только в предпросмотре</label>
-        <select id="trialScene"></select>
-        <div id="trialVersion" role="group" aria-label="Вариант перехода">
-          <button aria-pressed="false">Было</button><button aria-pressed="true">Стало</button>
-        </div>
-      </div>
     <label class="toggle"><span>Морфинг<small>Менять форму при наведении</small></span><input id="context" role="switch" type="checkbox" checked></label>
       <div id="feelLine"><label class="setting" for="feel">Характер движения
         <select id="feel"><option value="soft">Мягкий</option><option value="elastic" selected>Упругий</option><option value="precise">Собранный</option></select></label>
@@ -171,7 +164,7 @@
     </div>
     <div class="panel" id="effectsPanel" hidden>
       <div id="effectGroups" role="group" aria-label="Группа эффектов">
-        <button id="commonGroup" aria-controls="commonEffects" aria-pressed="true" aria-label="Общие и After Effects">Общие и <span class="appBadge" aria-hidden="true">Ae</span></button>
+        <button id="commonGroup" aria-controls="commonEffects" aria-pressed="true">Общие и Adobe</button>
         <button id="browserGroup" aria-controls="browserEffects" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/><circle cx="19" cy="6" r="3.3" fill="var(--punch)" stroke="none"/></svg>Браузеры
         </button>
@@ -183,7 +176,7 @@
         <label class="toggle"><span>Отмена и повтор<small>Ctrl + Z · Ctrl + Y · Ctrl + Shift + Z</small></span><input id="historyOn" type="checkbox" role="switch" checked></label>
         <button id="forbidden" class="toggle" title="Показать анимацию запрета"><span>Недоступное действие<small>Когда Windows показывает запрет</small></span><small>Всегда</small></button>
         <label class="toggle"><span>Ползунки<small>Растяжение вдоль шкалы</small></span><input id="sliderOn" type="checkbox" role="switch" checked></label>
-        <div id="aeEffectsTitle" role="heading" aria-level="3"><span class="appBadge" aria-hidden="true">Ae</span>After Effects</div>
+        <div id="aeEffectsTitle" role="heading" aria-level="3">After Effects &amp; Premiere Pro</div>
         <label class="toggle"><span>Пипетка<small>Показывает цвет под курсором</small></span><input id="pickOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Перо<small>Точка отмечает новую вершину</small></span><input id="penOn" type="checkbox" role="switch" checked></label>
       </div>

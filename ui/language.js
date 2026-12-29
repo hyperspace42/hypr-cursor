@@ -40,7 +40,6 @@ function installLanguages(){
     if($('customOutline').parentNode.title)setOutline(outline);
     setTheme(root.classList.contains('light'));
     if(app)openTools(true);
-    if(study&&app)trialOptions();
     settings();fit();
   };
 }

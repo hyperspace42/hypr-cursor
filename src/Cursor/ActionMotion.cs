@@ -119,7 +119,7 @@ namespace Hypr
                 gesture=EditGesture.None;
             if(!blocked && !f.left && !f.middle && f.taps==0 && Enabled(f.gesture,s))
             {
-                bool inside=f.kind=="text" || Motion.AdobeText(f.kind) || NumberCursor(f.kind);
+                bool inside=f.kind=="text" || Motion.AdobeText(f.kind) || Motion.NumberTool(f.kind);
                 bool repeat=gesture!=EditGesture.None && inline==inside;
                 Pose prior=repeat?At(now):new Pose {angle=-Math.PI*.5,orbit=1.12};
                 Pose last=repeat?At(now-1):prior;
@@ -131,10 +131,6 @@ namespace Hypr
             return gesture!=EditGesture.None || oldBan!=ban || oldSlider!=slider;
         }
 
-        internal static bool NumberCursor(string kind)
-        {
-            return Motion.NumberTool(kind) || kind=="prHandPointSlider" || kind=="prResizeHorizontal";
-        }
     }
 
     internal sealed unsafe partial class Renderer
@@ -159,6 +155,8 @@ namespace Hypr
                 core.Add(marks[0],p.reaction,press,1,0,settings.spring,0);
                 line.Add(marks[1],phase,press,1,0,settings.spring,0);
                 upright.Add(marks[2],phase,press,1,0,settings.spring,0);
+                StretchDrag(ref line,!layer);
+                StretchDrag(ref upright,!layer);
                 double k=Clamp(amount),travel=1-k,join=Smooth(p.reaction/.16);
                 outer+=r*(core.w-1)*travel;
                 edge=Lerp(edge,Math.Min(settings.edge,.44*r*core.w),travel);

@@ -152,6 +152,13 @@ namespace Hypr
                         for(let i=0;i<36;i++)advanceStudy(study,1/144,.45);
                         draw(zoom,true,performance.now());
                         if(id==='stretch' && !study.motion.gain)return false;
+                        if(id==='otherDeform'){
+                            if(!study.travel||alarms.has(demoTimer))return false;
+                            for(let i=0;i<150;i++)advanceStudy(study,1/144,.45);
+                            if(!study.still||study.point.x||study.point.y||study.springValues.xx)return false;
+                            el.dispatchEvent(new Event('input',{bubbles:true}));
+                            if(study.still)return false;
+                        }
                     }
                     if(JSON.stringify(desktop)!==original)return false;
                     $('demo').click();
@@ -165,24 +172,28 @@ namespace Hypr
                     const saved=JSON.stringify(hyprStudio.snapshot());
                     for(const code of ['ae','pr']){
                         $(code+'Mode').click();
-                        if(!study?.tools || $('motionTrial').hidden)return false;
-                        for(const [index,[a,b]] of trials[code].entries()){
-                            $('trialScene').selectedIndex=index;
-                            $('trialScene').dispatchEvent(new Event('change'));
+                        if(!study?.tools || $('motionTrial'))return false;
+                        if(code==='pr'){
+                            for(const side of ['prRippleHead','prRippleTail','prIn','prOut'])
+                                for(const t of [.1,.45,.9])
+                                    drawAdobe(zoom.getContext('2d'),'prRollingTrim',4,accent,color,1,1,.72,.8,side,t);
+                        }
+                        for(const target of motionSequence(study.control).slice(1)){
                             toolStart=previewClock()-2000;entryStart=toolStart;
                             cancelPreview(demoTimer);demoTimer.run();
-                            const timer=demoTimer;
-                            versions[0].click();
-                            if(trialPose(toolStart+150))return false;
-                            versions[1].click();
-                            if(toolKind()!==b||trialPose(toolStart+150)?.a!==a||demoTimer!==timer)return false;
-                            draw(zoom,true,performance.now());
+                            if(toolKind()!==target)return false;
+                            draw(zoom,true,performance.now()+transitionMs*.55);
                         }
-                        trialIndex[code]=0;
+                        focusMotion($('otherDeform'));
+                        if(toolKind()!==(code==='ae'?'aeLayerMove':'prSlip')||alarms.has(demoTimer))return false;
+                        for(let i=0;i<160;i++)advanceStudy(study,1/144,.45);
+                        if(!study.still)return false;
+                        focusMotion($('spring'));
+                        if(!alarms.has(demoTimer))return false;
                     }
                     $('previewMode').click();
                     document.querySelector('[aria-controls=formPanel]').click();
-                    return !study && JSON.stringify(hyprStudio.snapshot())===saved")=="true","Adobe motion comparison stays in preview");
+                    return !study && JSON.stringify(hyprStudio.snapshot())===saved")=="true","Adobe preview cycles through the live tools");
                 Js(w,@"const q=id=>document.getElementById(id);
                     document.querySelector('[aria-controls=systemPage]').click();
                     q('recordHotkey').click();
@@ -209,6 +220,27 @@ namespace Hypr
                             nativePointer && !root.classList.contains('live-pointer');")=="true","independent capture controls, pointer and undo");
                     Wait(()=>app.settings.hideVideo && !app.settings.hideScreenshots && app.settings.size==13,"save video only");
                 }
+                Check(Js(w,@"$('testMode').click();
+                    const roll=id=>$(id).firstElementChild.dispatchEvent(new WheelEvent('wheel',
+                        {bubbles:true,cancelable:true,deltaY:120}));
+                    roll('rollX');
+                    const x=wheelMode==='scrollX' && $('rollX').scrollLeft>0;
+                    roll('rollY');
+                    const y=wheelMode==='scrollY';
+                    clearWheel();evaluate();
+                    return x && y;")=="true","test rail redirects only the horizontal samples");
+                Wait(()=>w.scrollRail!=null,"native test rail bounds");
+                foreach(string id in new[]{"rollX","rollY"})
+                {
+                    var xy=app.prefs.json.Deserialize<int[]>(Js(w,"const r=$('"+id+"').getBoundingClientRect();"+
+                        "return [r.left+r.width/2,r.top+r.height/2].map(n=>Math.round(n*devicePixelRatio))"));
+                    var center=w.web.PointToScreen(new System.Drawing.Point(xy[0],xy[1]));
+                    var p=new XY(center.X,center.Y);
+                    Check(Engine.OnScrollRail(w.Handle,w.Handle,p,w.scrollRail)==(id=="rollX") &&
+                        !Engine.OnScrollRail(w.Handle,IntPtr.Zero,p,w.scrollRail),"native wheel over "+id);
+                }
+                Js(w,"$('previewMode').click()");
+                Wait(()=>w.scrollRail==null,"hidden test rail");
                 Check(Js(w,@"const q=id=>document.getElementById(id);
                     for(const app of ['pr','ae']){
                         q(app+'Mode').click();
@@ -285,6 +317,10 @@ namespace Hypr
                         if(sample.goal.grip||sample.holdAt!=null)return false;
                     }
                     return true;")=="true","replay grab and release on each hold card click");
+                Check(Js(w,@"const at=t=>typingLayout(4,t,0,0,3,0,0,0,0);
+                    const [left,center,right]=at(.35), settled=at(.8);
+                    return center.x===0 && right.x>0 && right.x < -left.x &&
+                        settled[0].x===-settled[2].x && followPair(.75)===1;")=="true","stagger finishes before handoff");
                 Check(Js(w,@"for(const style of [1,2]){
                     let peak=0;
                     for(let i=0;i<=120;i++){
@@ -636,7 +672,7 @@ namespace Hypr
                     list.Text="Таймлайн: Test";
                     Check(input.Timeline(list.Handle,host.Handle) && !input.Timeline(pane.Handle,host.Handle),"Premiere timeline only");
                     Check(input.Timeline(list.Handle,host.Handle,ae:true),"localized AE timeline");
-                    var marker=new Input {kind="aeResizeHorizontal",left=true,timelineDrag=true};
+                    var marker=new Input {kind="aeResizeHorizontal",timelineDrag=true};
                     input.CheckTimelineDrag(ref marker,list.Handle,host.Handle);
                     Check(marker.timelineDrag,"named AE handle on the timeline");
                     input.CheckTimelineDrag(ref marker,pane.Handle,host.Handle);
@@ -1060,7 +1096,7 @@ namespace Hypr
                         Check(stroke,"AE eyedropper visible by 150 ms");
                     }
                     if(ms==160)Check(motion.b.mix>.35 && motion.b.mix<1,"tool visible mid-transition "+pair[1]);
-                    if(ms==(pair[1].StartsWith("ae",StringComparison.Ordinal)?220:260))
+                    if(ms==(Renderer.MotionKey(pair[1]).StartsWith("ae",StringComparison.Ordinal)?220:260))
                         Check((motion.b.toolFrom==null)==Renderer.Related(pair[0],pair[1]),
                         "faster transition within a tool family "+pair[1]);
                 }

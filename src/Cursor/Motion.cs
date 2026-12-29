@@ -54,8 +54,9 @@ namespace Hypr
         }
         double Lead(double t)
         {
-            double rise=Ease(Math.Min(1,t/.69)),settle=Ease(Math.Max(0,(t-.69)/.31));
-            return rise*(1+.12*Math.Sqrt(elasticity)*(1-settle))-Ease(t);
+            // A single turning point with continuous acceleration and a quiet landing.
+            double u=t*(1-.38*(1-t)),v=1-u;
+            return 1-v*v*v*(1+3*u-(4+9*Math.Sqrt(elasticity))*u*u)-Ease(t);
         }
         double Coast(double progress)
         {
@@ -127,9 +128,13 @@ namespace Hypr
             double sumRate=0;
             for(int i=0;i<n;i++)sumRate+=weightRate[i];
             coastTime=.072;
+            string next=Renderer.MotionKey(nextEffect);
+            string far=next=="aeTextEdit"?"aeHandPointSlider":next=="aeHandPointSlider"?"aeTextEdit":null;
             for(int i=0;i<n;i++)
             {
                 weights[i]/=total;
+                // Crossing both segments needs more travel time than a short reversal.
+                if(far!=null && Renderer.MotionKey(sources[i])==far)toolScale+=(1.62-toolScale)*weights[i];
                 weightRate[i]=(weightRate[i]-weights[i]*sumRate)/total;
                 // Peak drift is 4/27 of the coast time. Keep every share nonnegative.
                 if(weightRate[i]<0)coastTime=Math.Min(coastTime,-6*weights[i]/weightRate[i]);
@@ -315,9 +320,11 @@ namespace Hypr
             return kind=="aeTextEdit" || kind=="prTextEdit" || kind=="aeVerticalText" || kind=="prVerticalText" ||
                 kind=="aeHorizontalText" || kind=="prHorizontalText" || kind=="aeVerticalTextBox" || kind=="prVerticalTextBox";
         }
+        internal static bool Slider(string kind) { return kind=="aeHandPointSlider" || kind=="prHandPointSlider"; }
+        internal static bool Horizontal(string kind) { return kind=="aeResizeHorizontal" || kind=="prResizeHorizontal"; }
         internal static bool NumberTool(string kind)
         {
-            return kind=="aeHandPointSlider" || kind=="aeResizeHorizontal";
+            return Slider(kind) || Horizontal(kind);
         }
 
         void Aim(Settings s, string kind, double angle, double sx, double sy)
@@ -432,8 +439,8 @@ namespace Hypr
         {
             Pose p = b.value, u = b.velocity, g = b.goal;
             string from = Geometry(p), to = Geometry(g);
-            double toolDt=now<undoUntil && (b.effect.StartsWith("ae",StringComparison.Ordinal) ||
-                b.nextEffect.StartsWith("ae",StringComparison.Ordinal)) ? dt*1.2 : dt;
+            double toolDt=now<undoUntil && (Renderer.MotionKey(b.effect).StartsWith("ae",StringComparison.Ordinal) ||
+                Renderer.MotionKey(b.nextEffect).StartsWith("ae",StringComparison.Ordinal)) ? dt*1.2 : dt;
             bool soft = step.phase == 0;
             bool zooming=Zoom(b.nextEffect);
             // Both wheel actions use one stroke. Keep the last scroll axis until zoom fully takes over.
@@ -461,7 +468,8 @@ namespace Hypr
                 // Retract an existing trail before the first separate strokes replace it.
                 double length=Length(trail[2].x-point.x,trail[2].y-point.y);
                 u.tail=0;
-                bool aeTool=b.nextEffect!="aeHand" && b.nextEffect.StartsWith("ae",StringComparison.Ordinal);
+                string key=Renderer.MotionKey(b.nextEffect);
+                bool aeTool=key!="aeHand" && key.StartsWith("ae",StringComparison.Ordinal);
                 p.tail=Clamp(p.tail-dt/(zooming ? .022 : aeTool ? .032 : Math.Min(.12,.055+.002*length)));
                 if(length*Smooth(p.tail)>.15)return true;
                 p.tail=0;
@@ -605,8 +613,9 @@ namespace Hypr
                 double travel=Zoom(b.effect) ? dt*1000/ZoomRise
                     : toolDt/(g.reaction==0?Clamp(s.duration*.00063,.26,.59):Clamp(s.duration*.00079,.28,.74));
                 // The Windows grab cursor also uses aeHand.
-                if(!Zoom(b.effect) && b.effect!="aeHand")
-                    travel*=b.effect=="aeHandPointSlider" ? 1.55 : b.effect.StartsWith("ae",StringComparison.Ordinal) ? 1.44 : 1.22;
+                string key=Renderer.MotionKey(b.effect);
+                if(!Zoom(b.effect) && key!="aeHand")
+                    travel*=key=="aeHandPointSlider" ? 1.55 : key.StartsWith("ae",StringComparison.Ordinal) ? 1.44 : 1.22;
                 p.reaction=Clamp(p.reaction+Clamp(g.reaction-p.reaction,-travel,travel));
                 u.reaction=0; active|=p.reaction!=g.reaction;
             }
@@ -687,7 +696,7 @@ namespace Hypr
             if (s.reduced || !s.context || !s.enabled || !s.longPressOn) ringAt=-1e9;
             kind = handoff.Update(b, s, kind, sx, sy, now, dt);
             // Only confirmed timeline drags and numeric presses can arm the shared horizontal pointer.
-            numberHeld=down && NumberTool(kind) && (numberHeld || kind=="aeHandPointSlider" || b.nextEffect=="aeHandPointSlider");
+            numberHeld=down && NumberTool(kind) && (numberHeld || Slider(kind) || Slider(b.nextEffect));
             Aim(s, kind, angle, sx, sy);
             bool soft = s.reduced || !s.enabled;
             // Hold the sampled stagger under the no-drop morph. At full closure both rails coincide.
@@ -710,7 +719,7 @@ namespace Hypr
             }
             // Keep the closing track through a reversal until both paths meet again.
             if(soft || b.value.reaction<=0 || b.value.reaction>=1)b.beadExit=0;
-            if(!soft && kind=="dot" && (b.effect=="aeResizeHorizontal" || b.effect=="aeTrim") && b.beadExit==0)
+            if(!soft && kind=="dot" && (Horizontal(b.effect) || b.effect=="aeTrim") && b.beadExit==0)
                 b.beadExit=Clamp(b.value.reaction);
             double bounce = Clamp(s.spring / 100), inertia = soft ? 0 : Clamp(s.stretch / 100);
             double tempo=s.feel=="soft"?1.32:s.feel=="precise"?.67:1;
@@ -729,7 +738,7 @@ namespace Hypr
             if (inertia==0 || dot==0 || (goal == 0 && gain < .002)) gain = 0;
             Follow(s.trailSize*gain,(.008+.033*inertia)*tempo,dt,vx,vy);
             bool moving=false;
-            bool adjust=down && (kind=="aeTrim" || kind=="aeResizeHorizontal" && (numberHeld || timelineDrag));
+            bool adjust=down && (kind=="aeTrim" || Horizontal(kind) && (numberHeld || timelineDrag));
             if(soft || s.otherDeform==0) scrub=scrubSpeed=scrubRate=0;
             else if(adjust || scrubSpeed!=0 || scrub!=0 || scrubRate!=0)
             {

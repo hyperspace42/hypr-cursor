@@ -52,7 +52,7 @@ prSelect|Точка|Навигация|Select,DirectSelect,Move,MoveCrossArrow,U
 prObjectLassoSelection|Лассо|Навигация|ObjectLassoSelection,ObjectLassoSelectionAdd,ObjectLassoSelectionSubstract|lasso|
 prNo|Действие недоступно|Навигация|No,DirectSelectNo,MoveCopyNo,CursorID-4|no|
 prHand|Рука|Навигация|Hand,CursorID-13|hand|
-prFist|Захват|Навигация|Fist,CursorID-14,FistAdd|fist|
+prFist|Захват|Навигация|Fist,CursorID-14|fist|
 prFistNo|Захват недоступен|Навигация|FistNo,CursorID-28|fist|no
 prHandPoint|Ссылка|Навигация|HandPoint,CursorID-17|link|
 prHandPointSlider|Регулировка|Навигация|HandPointSlider,CursorID-18|slider|
@@ -74,7 +74,7 @@ prHorizontalText|Текст в рамке|Текст и цвет|HorizontalText|
 prVerticalTextBox|Вертикальный текст в рамке|Текст и цвет|VerticalTextBox|textV|
 prPick|Пипетка|Текст и цвет|Eyedropper,EyedropperFat,EyedropperBlack,AreaSample|pick|
 prAnchor|Опорная точка|Положение|PanBehindTool,PanBehindToolAlt|anchor|
-prCursorID-20|Копирование|Положение|CursorID-20,MoveCopy|layers|copy
+prCursorID-20|Копирование|Положение|CursorID-20,MoveCopy|layers|plus
 prResizeHorizontal|Размер по горизонтали|Размер и поворот|ResizeHorizontal,ScaleHorizontal,CursorID-15,SplitterHorizontal,SplitterHorizontalBig,CursorID-10|horizontal|
 prResizeVertical|Размер по вертикали|Размер и поворот|ResizeVertical,ScaleVertical,CursorID-16,SplitterVertical,SplitterVerticalBig,CursorID-11,SelectVerticalAdjust,PenVerticalAdjust|vertical|
 prScaleTLBR|Размер по диагонали ↘|Размер и поворот|ScaleTLBR,CursorID-24|diagonal|
@@ -94,8 +94,8 @@ prSlideNA|Скольжение недоступно|Монтаж|SlideNA|slide|n
 prRippleHead|Начало со сдвигом|Монтаж|RippleHead|trimIn|double
 prRippleTail|Конец со сдвигом|Монтаж|RippleTail|trimOut|double
 prRippleNA|Сдвиг границы недоступен|Монтаж|RippleNA|trimRipple|no
-prRollingTrim|Совмещённая подрезка|Монтаж|RollingTrim|roll|
-prRollingTrimNA|Совмещённая подрезка недоступна|Монтаж|RollingTrimNA|roll|no
+prRollingTrim|Совмещённая подрезка|Монтаж|RollingTrim|trimRoll|
+prRollingTrimNA|Совмещённая подрезка недоступна|Монтаж|RollingTrimNA|trimRoll|no
 prRateHead|Скорость от начала|Монтаж|RateHead|trimIn|ring
 prRateTail|Скорость от конца|Монтаж|RateTail|trimOut|ring
 prRateNA|Смена скорости недоступна|Монтаж|RateNA|trimRate|no
@@ -104,10 +104,10 @@ prRemixToolNA|Ремикс недоступен|Монтаж|RemixToolNA|audio|n
 prAIGenTrimHead|Продлить начало|Монтаж|AIGenTrimHead|trimIn|plus
 prAIGenTrimTail|Продлить конец|Монтаж|AIGenTrimTail|trimOut|plus
 prAIGenExtendVideoOrAudioNA|Продление недоступно|Монтаж|AIGenExtendVideoOrAudioNA|trimExtend|no
-prUIFInsert|Вставить|Монтаж|UIFInsert,InsertLimitedShift|insert|plus
-prCursorID-5|Добавить клип|Монтаж|CursorID-5,CursorID-202,DirectSelectAdd|dot|plus
+prUIFInsert|Вставить|Монтаж|UIFInsert,InsertLimitedShift|insert|
+prCursorID-5|Добавить клип|Монтаж|CursorID-5,CursorID-202,DirectSelectAdd,FistAdd|dot|plus
 prLift|Поднять сегмент|Монтаж|Lift|lift|
-prExtract|Извлечь сегмент|Монтаж|Extract|lift|minus
+prExtract|Извлечь сегмент|Монтаж|Extract|extract|
 prHoldFrameSegment|Стоп-кадр|Монтаж|HoldFrameSegment|pause|
 prReverseSegment|Обратный ход|Монтаж|ReverseSegment|swap|
 prRearrangeLeft|Переставить влево|Монтаж|RearrangeLeft|left|move
@@ -120,6 +120,6 @@ pr3DRotate|Поворот в 3D|Камера и 3D|3DRotate,CursorID-12,CursorID
 prPrecise|Точное наведение|Камера и 3D|Precise,PrecisePath,CursorID-29|target|
 prLight5|Свет|Камера и 3D|Light5,Light1,Light2,Light3,Light4|light|5
 prCursorID-2|Ожидание|Интерфейс|CursorID-2|clock|
-prCursorID-6|Создать ярлык|Интерфейс|CursorID-6|link|ring
+prCursorID-6|Создать ярлык|Интерфейс|CursorID-6|link|plus
 prCursorID-26|К следующей границе|Интерфейс|CursorID-26|right|tick
 prCursorID-27|К предыдущей границе|Интерфейс|CursorID-27|left|tick

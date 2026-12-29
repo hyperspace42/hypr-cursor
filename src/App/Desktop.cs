@@ -118,7 +118,9 @@ namespace Hypr
         }
         internal void SetWindow(IntPtr handle)
         {
-            if (engine!=null) System.Threading.Interlocked.Exchange(ref engine.studio,handle);
+            if (engine==null) return;
+            engine.scrollRail=handle==IntPtr.Zero || window==null ? null : window.scrollRail;
+            System.Threading.Interlocked.Exchange(ref engine.studio,handle);
         }
         internal void Apply(Settings value)
         {

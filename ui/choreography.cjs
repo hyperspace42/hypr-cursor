@@ -5,14 +5,33 @@ const ease=(t,a=0,b=1)=>{const u=Math.max(0,Math.min(1,(t-a)/(b-a)));return u*u*
 const mix=(a,b,t)=>a+(b-a)*t;
 const keys=20;
 const grip={orbit:1.92,sweep:.565,w:.4};
+// Separate pieces leave in sequence. Connected strokes and pressure stay on one clock.
+function stagger(f,i,t){
+  if(!i)return t;
+  let delay;
+  switch(f){
+    case 'hand':case 'resize':delay=.18;break;
+    case 'anchor':case 'marquee':case 'target':case 'move':case 'starch':delay=.114*i;break;
+    case 'light':delay=.091*i;break;
+    case 'axis':delay=.154*i;break;
+    case 'layers':case 'dolly':case 'slip':case 'slide':case 'pause':case 'audio':
+    case 'fade':case 'swap':case 'plane':case 'feather':case 'object':case 'node':case 'cylinder':
+      delay=.255;break;
+    default:return t;
+  }
+  return Math.max(0,(t-delay)/(1-delay));
+}
 function pose(shape,m,i,t,press){
   const {family:f,split,badge}=shape;
+  if(!m.core&&i<split)t=stagger(f,i,t);
   const u=(a,b)=>ease(t,a,b);
-  // Carry a little speed out of the dot, brake at the turning point, then settle once.
+  // Stretch and settle on a single curve, with no change of acceleration at the peak.
   function reach(start,peak,extra=.065){
-    if(t>=peak)return 1+extra*(1-u(peak,1));
-    const z=Math.max(0,(t-start)/(peak-start));
-    return (1+extra)*z*(.4+z*(2.2-1.6*z));
+    const t0=Math.max(0,(t-start)/(1-start)),p=(peak-start)/(1-start);
+    const k=4+80*extra;
+    const shift=Math.max(-.88,Math.min(.88,(.4+2.4/k-p)/(p*(1-p))));
+    const z=t0*(1+shift*(1-t0));
+    return 1-(1-z)**3*(1+3*z-k*z*z);
   }
   let {x,y,a,b,w,mid,orbit,sweep}=m;
   const side=i%2?1:-1;
@@ -46,10 +65,20 @@ function pose(shape,m,i,t,press){
     travel(shape.x*flight-arc,shape.y*flight+arc);
     trace(i===split?reach(.22,.62,.105):reach(.31,.73,.11),.5);
     w*=u(0,.18)*(1+.68*(1-u(.16,.56))-.07*sin(pi*u(.46,.79)));
+  }else if(i>=split&&badge==='stack'){
+    // The top layer peels away from the dot. Its twin slides out from underneath it.
+    const lower=i>split,delay=lower?.35:0;
+    const open=reach(delay,lower?.84:.62,.083),lift=reach(0,.66,.058);
+    const load=sin(pi*u(delay,lower?.93:.74));
+    const cx=shape.x*lift+(lower?-.38:.18)*load;
+    const cy=(shape.y-.92)*lift+(lower?1.84*open:-.32*load);
+    const span=(a-x)*.5*open*(1-.18*load);
+    x=cx-span;a=cx+span;y=b=cy;
+    w*=u(delay,delay+.27)*(1+.22*load);
   }else if(i>=split){
     // Modifiers have their own clock. A slash follows its circle, a plus keeps its horizontal.
-    const stack=badge==='stack',delay=(i-split)*(stack?.35:badge==='no'?.29:.09);
-    const q=reach(delay,.7+delay*(stack?.4:.7),.089);
+    const delay=(i-split)*(badge==='no'?.29:['double','move','more'].includes(badge)?.23:.09);
+    const q=reach(delay,.7+delay*.7,.089);
     const distance=Math.hypot(shape.x,shape.y);
     const offset=f==='dot'||f==='link'?distance-1.6:badge==='no'||badge==='ring'?.46:.78;
     const pull=offset*(reach(0,.70,.09)-1)/distance;
@@ -73,9 +102,8 @@ function pose(shape,m,i,t,press){
     }else trace(q,badge==='plus'||badge==='minus'||badge==='cross'?.5:0);
   }else if(orbit){
     // Both ends unwind together; the moving bead stays attached to the leading end.
-    const delay=f==='marquee'?i*.075:0;
-    w*=u(delay,delay+.39);
-    const q=u(delay,.88+delay*.35);
+    w*=u(0,.39);
+    const q=u(0,.88);
     if(f==='hand'){
       // Separate two beads from the fixed dot, then wrap them around it on press.
       orbit=mix(.72,mix(orbit,grip.orbit,press),reach(0,.64,.06));
@@ -95,10 +123,9 @@ function pose(shape,m,i,t,press){
       orbit=rim(orbit);mid+=.42*(1-q);sweep*=q;
     }else{
       const s=f==='marquee'||f==='anchor'?1:side;
-      mid+=s*(f==='roll'?.56:.31)*(1-reach(delay,.76+delay*.5));
+      mid+=s*.31*(1-reach(0,.76));
       sweep*=q;
-      orbit=mix(.42,orbit,reach(delay,.69+delay*.65))-.23*press;
-      if(f==='roll')sweep+=.08*press;
+      orbit=mix(.42,orbit,reach(0,.69))-.23*press;
       if(f==='anchor')sweep+=.025*press;
       if(f==='object'||f==='node')sweep+=.12*press;
     }
@@ -110,7 +137,7 @@ function pose(shape,m,i,t,press){
     if(f==='pick'){
       const q=reach(0,.72,.058)-.14*press;
       point(x*q,y*q);
-    }else if(f==='text'||f==='textV'||f==='roll'||f==='trim'||f==='audio'||f==='sphere'){
+    }else if(f==='text'||f==='textV'||f==='trim'||f==='audio'||f==='sphere'){
       trace(reach(0,.67)+(f==='trim'?.1:f==='audio'?.14:-.12)*press,.5);
     }else if(f==='pin'){
       trace(reach(0,.69)-.16*press);
@@ -193,27 +220,24 @@ function pose(shape,m,i,t,press){
         break;
       }
       case 'resize':case 'layers':case 'dolly':case 'handle':{
-        const d=f==='layers'?i*.105:f==='dolly'?(1-i)*.115:0;
-        w=m.w*u(d,d+.39);
         if(f==='handle'){
           const q=reach(0,.7),span=q+.095*press;
           if(i===0)trace(span,.5);else point(x*span,y*span);
           rotate(.24*(1-q));
         }else{
           const offset=(f==='resize'?.145:-.135)*press;
-          unfold(d,.65+d,.06);
+          unfold(0,.65,.06);
           travel((m.x+m.a)*.5*offset,(m.y+m.b)*.5*offset);
-          rotate((f==='layers'?.24:.11)*(1-reach(d,.72+d)));
+          rotate((f==='layers'?.24:.11)*(1-reach(0,.72)));
         }
         break;
       }
       case 'axis':case 'target':case 'move':case 'starch':case 'light':{
-        const d=f==='light'?i*.045:f==='axis'?i*.07:(i%2)*.07;
-        const q=reach(d,.65+d,.08),r=Math.hypot(x,y),ux=x/r,uy=y/r;
+        const q=reach(0,.65,.08),r=Math.hypot(x,y),ux=x/r,uy=y/r;
         const push=(f==='target'||f==='starch'?-.29:.31)*press;
-        const inner=mix(.13,r,reach(d+.06,.74+d,.035))+.45*push;
+        const inner=mix(.13,r,reach(.06,.74,.035))+.45*push;
         const outer=mix(.42,Math.hypot(a,b),q)+push;
-        w=m.w*u(d,d+.37);
+        w=m.w*u(0,.37);
         x=ux*inner;y=uy*inner;a=ux*outer;b=uy*outer;
         if(!m.w)point(0,0);
         rotate((1-q)*(f==='move'?-.32:f==='light'?.25:0));
@@ -244,15 +268,24 @@ function pose(shape,m,i,t,press){
         break;
       }
       case 'edit':{
-        unfold(0,.67,.08);
-        travel((m.x+m.a)*.07*press,(m.y+m.b)*.07*press);
+        // The two sides of the gap peel off in sequence, then meet to form the sign.
+        if(i===3){
+          trace(reach(.46,.86,.06)+.09*press,.5);
+          w=m.w*u(.41,.72);
+          break;
+        }
+        const delay=i*.22,drop=reach(delay,.59+.12*i,.052);
+        const pull=reach(.08+delay,.72+.09*i,.073),curl=sin(pi*u(delay,.82+.12*i));
+        x=m.x*pull+side*.73*curl;
+        a=m.a*pull+side*1.24*curl;
+        y=b=m.y*drop;
+        w=m.w*u(delay,delay+.31)*(1+.19*curl+.09*press);
         break;
       }
       case 'audio':{
-        const d=i*.095;
-        w=m.w*u(d,d+.37);
-        unfold(d,.62+d,.24);
-        travel(0,side*.26*sin(pi*u(d,.8)));
+        w=m.w*u(0,.37);
+        unfold(0,.62,.24);
+        travel(0,side*.26*sin(pi*u(0,.8)));
         break;
       }
       default:throw Error('Missing motion for '+f);
@@ -261,31 +294,39 @@ function pose(shape,m,i,t,press){
   return orbit?[x,y,orbit,mid,w,sweep]:[x,y,a,b,w];
 }
 // Compatible skeletons share real strokes instead of drawing two symbols on top of each other.
-const skeleton={move:'target',marquee:'anchor',cylinder:'node',roll:'node',link:'dot',
+const skeleton={move:'target',marquee:'anchor',cylinder:'node',link:'dot',
   plane:'slide',swap:'slide',pause:'slip',starch:'target',rotate:'orbit',camera:'orbit',razor:'trim',
-  audio:'slip',edit:'slip',no:'zoom',sphere:'zoom',clock:'zoom'};
+  audio:'slip',no:'zoom',sphere:'zoom',clock:'zoom'};
 function turned([x,y,a,b],[u,v,c,d]){
   return Math.abs((a-x)*(d-v)-(b-y)*(c-u))>1e-8 ||
     Math.abs((x+a)*(v+d)-(y+b)*(u+c))>1e-8;
 }
 // Sample both relaxed and pressed poses. One timeline drives the native pointer and the canvas.
-function bridge(from,travel,ms,pose){
+function bridge(from,travel,ms,pose,elastic=false){
   const steps=Math.ceil(ms/6),tracks=[];
   for(let n=0;n<=steps;n++){
     const time=n*ms/steps;
-    const ease=(a,b)=>{const u=Math.max(0,Math.min(1,(time-a)/(b-a)));return u**3*(10+u*(6*u-15))};
-    const bump=(a,b,c)=>ease(a,b)*(1-ease(b,c));
-    const base=pose(ease,bump,0),down=pose(ease,bump,1);
+    const ramp=(a,b)=>{const u=Math.max(0,Math.min(1,(time-a)/(b-a)));return u**3*(10+u*(6*u-15))};
+    const step=elastic?(a,b)=>ease(n/steps,a,b):ramp;
+    const bump=(a,b,c)=>{
+      if(!elastic)return step(a,b)*(1-step(b,c));
+      const t=n/steps;
+      if(t<=a||t>=c)return 0;
+      const scale=2/Math.min(b-a,c-b);
+      return ((t-a)/(b-a))**((b-a)*scale)*((c-t)/(c-b))**((c-b)*scale);
+    };
+    const base=pose(step,bump,0,0),down=pose(step,bump,1,0),spring=elastic&&pose(step,bump,0,1);
     base.forEach((v,i)=>{
       if(!n)tracks.push([]);
       tracks[i].push(...v,...down[i].map((x,j)=>x-v[j]));
+      if(elastic)tracks[i].push(...spring[i].map((x,j)=>x-v[j]));
     });
   }
   for(const row of tracks){
     if(!row.every(Number.isFinite))throw Error('Invalid transition from '+from);
     row.forEach((v,i)=>row[i]=Math.round(v*10000)/10000);
   }
-  return {from,travel,ms,steps,tracks};
+  return {from,travel,ms,steps,tracks,elastic};
 }
 function absorbGrip(ease,bump,press){
   const radius=mix(2.18-.26*press,.55,ease(0,187));
@@ -293,22 +334,57 @@ function absorbGrip(ease,bump,press){
   const sweep=(.24+.325*press)*(1-ease(34,182)),w=(.43-.03*press)*(1-ease(66,184));
   return [[0,0,0,0,core],[0,0,radius,0,w,sweep],[0,0,radius,pi,w,sweep]];
 }
-function roundCorner(ease,bump,press){
-  const g=ease(0,306),hit=bump(171,290,438),extra=.078*hit;
-  const y=1.47+.101*hit-.018*bump(281,393,540)+press*mix(.1176,-.28,g);
-  const x=2.32+press*mix(-.28,.128,g);
-  const bend=.53,turn=bend*pi/2,w=.53+.03*g;
-  // Slide a single stroke around each elbow. Both ends travel the same path in reverse.
-  const a=-2.94*(1+.08*press)*(1-g)+g*(turn+.19)-extra;
-  const b=g*(turn+3.39+.256*press)+extra;
-  const lo=Math.max(0,Math.min(1,a/turn)),hi=Math.min(1,b/turn);
-  const marks=[[0,0,0,0,1]];
-  for(const i of [-1,1]){
-    marks.push([i*x,i*(y+Math.min(0,a)),i*x,i*y,a<0?w:0],
-      [i*(x-bend),i*y,bend,(i>0?0:pi)+(lo+hi)*pi/4,hi>lo?w:0,(hi-lo)*pi/4],
-      [i*(x-bend-Math.max(0,a-turn)),i*(y+bend),i*(x-bend-Math.max(0,b-turn)),i*(y+bend),b>turn?w:0]);
-  }
-  return marks;
+// Coordinates are in dot radii. A single curve is traversed in either direction.
+function toolPath(from,ms,pose){
+  return bridge(from,ms,ms,pose,true);
+}
+function gatherBeads(e,bump,press,spring){
+  const load=bump(0,.29,.69),land=spring*bump(.14,.6,1);
+  const root=e(.09,.65),mass=e(.16,.68);
+  const h=(.8+.185*press)*(1-e(0,.66))+.26*load+.09*land;
+  const end=mix(2.82-.28033*press,2.38+.3451*press,e(.12,.7))+.04*load+.34*land+
+    .55*press*bump(.08,.425,.85);
+  const start=mix(.62+.03075*press,end,root),w=mix(.53,.94,mass)+.07*load-.05*land;
+  return [[0,-h,0,h,mix(.86,.94,mass)+.12*load],
+    ...[-1,1].map(side=>[side*start,0,side*end,0,w,0,(1-root)*.34*load])];
+}
+function rotateStroke(x,y,a,b,w,turn){
+  const c=cos(turn),s=sin(turn);
+  return [x*c-y*s,x*s+y*c,a*c-b*s,a*s+b*c,w];
+}
+function spreadCaret(e,bump,press,spring){
+  const load=bump(0,.29,.69),land=spring*bump(.43,.75,1);
+  const turn=pi/2*(e(.035,.87)+spring*.10*bump(.3,.67,1)-1);
+  const open=e(.32,.83),h=(1.81-.2172*press)*open+.12*land;
+  const reach=mix(2.38+.3451*press,2.36-.2832*press,open)-.38*load+.15*land;
+  const w=(1.23+.1353*press)*open*(1-.18*load+.14*land);
+  return [[0,-h,0,h,mix(.94,.74,open)+.12*load],
+    ...[-1,1].map(side=>rotateStroke(-w,side*reach,w,side*reach,mix(.94,.64,open)+.06*load,turn))];
+}
+function unfoldBan(e,bump,press,spring){
+  const load=bump(0,.29,.69),land=spring*bump(.43,.75,1);
+  const move=e(.02,.79)+spring*.077*bump(.27,.62,1),open=e(.12,.65),cut=e(.43,.87);
+  const h=2.58-.28*press-.18*load,lift=sin(pi*Math.min(1,move));
+  const x=2.93*move,y=-2.48-.67*lift,d=.77*(cut+.07*land);
+  return [[0,0,0,0,1+.07*load],[0,-h,0,h,.61+.045*press+.07*load],
+    [x,y,1.18*open+.075*land,-pi/2,.39*open+.21*lift,pi*open],[x-d,y+d,x+d,y-d,.38*cut]];
+}
+function passTrim(e,bump,press,spring){
+  const load=bump(0,.29,.69),land=spring*bump(.43,.75,1);
+  const pass=e(.04,.84)+spring*.098*bump(.3,.66,1),reach=2.1+.273*press;
+  // One uninterrupted stem covers the moving arm, including at the crossing.
+  const h=2.4+.24*press+.34*load-.18*land;
+  return [[0,-h,0,h,.69],[-reach*pass,0,reach*(1-e(.19,.74)),0,.6+.11*load-.07*land]];
+}
+function turnRails(e,bump,press,spring){
+  const load=bump(0,.29,.69),land=spring*bump(.43,.75,1);
+  const turn=pi/2*(e(.02,.86)+spring*.105*bump(.3,.68,1)),z=e(.04,.74);
+  const h=mix(1.47,1.6,z)*(1+.08*press)*(1-.29*load+.15*land);
+  return [[0,0,0,0,1+.14*load-.07*land],...[-1,1].map(side=>{
+    const x=side*(mix(2.32,2,z)-.28*press-.48*load+.24*land);
+    const tilt=side*(.33*load-.14*land);
+    return rotateStroke(x-tilt,-h,x+tilt,h,mix(.53,.56,z)+.12*load,turn);
+  })];
 }
 module.exports=function animate(shape,style,kind){
   if(shape.marks.filter(m=>m.core).length!==1)throw Error('Expected one primary stroke: '+shape.family);
@@ -342,7 +418,7 @@ module.exports=function animate(shape,style,kind){
       // Draw the edge out of the hotspot. Split the tips a beat later and catch them on the way back.
       m.close=[];
       for(let n=0;n<=keys;n++){
-        const t=n/keys,open=ease(t,0,.6),load=4*open*(1-open);
+        const t=m.core?n/keys:stagger('resize',i,n/keys),open=ease(t,0,.6),load=4*open*(1-open);
         const travel=ease(t,.07,.74),bounce=ease(t,.43,.74)*(1-ease(t,.74,1));
         if(m.core){
           const h=1.34*open+.12*load-.09*bounce;
@@ -353,7 +429,7 @@ module.exports=function animate(shape,style,kind){
           const stretch=4*travel*(1-travel),s=Math.sign(m.x);
           const end=m.x*(travel+.075*bounce);
           m.track.splice(n*5,5,end-s*.58*stretch,0,end,0,m.w*ease(t,.06,.47)*(1-.09*stretch+.045*bounce));
-          const close=ease(t,.12,1),w=m.w*ease(t,.14,.67),tip=mix(.62,Math.abs(m.x)+m.w,close)-w;
+          const close=ease(n/keys,.12,1),w=m.w*ease(n/keys,.14,.67),tip=mix(.62,Math.abs(m.x)+m.w,close)-w;
           m.close.push(s*(tip-.46*4*close*(1-close)),0,s*tip,0,w);
         }
       }
@@ -375,8 +451,13 @@ module.exports=function animate(shape,style,kind){
   if(style!=='fist'&&!shape.marks.some(m=>m.track.slice(m.orbit?-6:-5).some(Boolean)))
     throw Error('Missing press response for '+shape.family);
   shape.family=skeleton[shape.family]||shape.family;
+  if(['trimIn','trimOut','trimRoll'].includes(style)&&shape.badge!=='ring'&&shape.badge!=='plus')shape.trim=style;
   if(kind==='aeZoomIn'||kind==='prZoomIn')shape.bridge=bridge(kind.slice(0,2)+'Hand',222,345,absorbGrip);
-  if(kind==='prSlide')shape.bridge=bridge('prSlip',306,540,roundCorner);
+  if(kind==='aeResizeHorizontal')shape.bridge=toolPath('aeHandPointSlider',207,gatherBeads);
+  if(kind==='aeTextEdit')shape.bridge=toolPath('aeResizeHorizontal',190,spreadCaret);
+  if(kind==='prRazorNA')shape.bridge=toolPath('prRazor',241,unfoldBan);
+  if(kind==='prOut')shape.bridge=toolPath('prIn',260,passTrim);
+  if(kind==='prSlide')shape.bridge=toolPath('prSlip',345,turnRails);
   return shape;
 };
 module.exports.grip=grip;

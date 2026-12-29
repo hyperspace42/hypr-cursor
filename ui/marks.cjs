@@ -61,7 +61,7 @@ module.exports=function strokes([kind,,,names,style,variant]){
       line(0,-2.58,0,2.58,.61);center(1);break;
     case 'slip':
       both(i=>line(i*2.32,-1.47,i*2.32,1.47,.53));center();break;
-    case 'trimIn':case 'trimOut':case 'trimRipple':case 'trimRate':case 'trimExtend':{
+    case 'trimIn':case 'trimOut':case 'trimRoll':case 'trimRipple':case 'trimRate':case 'trimExtend':{
       family='trim';
       const rate=style==='trimRate'||badge==='ring',extend=style==='trimExtend'||badge==='plus';
       const span=rate?2.86:extend?2.07:style==='trimRipple'?1.54:2.1;
@@ -133,11 +133,14 @@ module.exports=function strokes([kind,,,names,style,variant]){
       family='layers';
       line(-1.07,-1.94,1.07,-1.94,.52);line(-2.64,1.84,2.64,1.84,.5);
       center(.88);break;
-    case 'insert':case 'lift':{
+    case 'insert':case 'lift':case 'extract':{
       family='edit';
-      const level=style==='lift'?1.85:0;
-      both(i=>line(i*2.39,level?level:-1.25,i*(level?.68:2.39),level||1.25,.55));
-      center();break;
+      const gap=style==='lift',insert=style==='insert',y=insert?3.12:2.17;
+      both(s=>line(s*(gap?2.45:insert?1.06:1.55),y,s*(gap?.99:0),y,.49));
+      center();
+      marks[2].solid=true;
+      if(insert)line(0,y-1.06,0,y+1.06,.49);
+      break;
     }
     case 'swap': both(i=>line(0,i*1.48,i*1.95,i*1.48,.57));center(.82);break;
     case 'pin': line(0,0,0,-2.26,.51,true,true);dot(0,-2.28,1.1);break;
@@ -146,7 +149,6 @@ module.exports=function strokes([kind,,,names,style,variant]){
       center(1.04);break;
     case 'clock': arc(2.55);line(0,0,0,-1.28,.44,false,true);line(0,0,.94,.56,.44);break;
     case 'no':arc(2.17);line(-1.55,1.55,1.55,-1.55,.47,false,true);break;
-    case 'roll':both(i=>arc(2.46,i*pi/2,1.02,.47));line(0,-1.25,0,1.25,.62,true,true);break;
     case 'slide':
       family='slip';angle=pi/2;
       both(i=>line(2*i,-1.6,2*i,1.6,.56));center();break;
@@ -175,14 +177,13 @@ module.exports=function strokes([kind,,,names,style,variant]){
   // Keep the modifier in clear space, including at the smallest dot setting.
   let x=2.48,y=kind==='prCursorID-5'?2.48:-2.48;
   if(['pen','pick','orbit','hand','handle','bend','rotate'].includes(family))y=2.48;
-  if(['node','lasso','object','marquee','anchor','sphere','camera','roll','no','clock','rotate'].includes(family)){
+  if(['node','lasso','object','marquee','anchor','sphere','camera','no','clock','rotate'].includes(family)){
     x=3.67;y=Math.sign(y)*2.79;
   }
   if(['move','slide','slip','starch','dolly','fade'].includes(family)){x=3.98;y=-2.97}
   if(family==='orbit'||family==='handle'){x=3.07;y=2.51}
   if(family==='orbit')y+=.27;
   if(family==='camera')x+=.32;
-  if(family==='roll'){x+=.34;y-=.24}
   if(family==='hand'){x=3.19;y=2.4}
   if(family==='target'||family==='feather'){x=3.23;y=-2.72}
   if(family==='text'){x=3.61;y=-2.72}
@@ -191,7 +192,6 @@ module.exports=function strokes([kind,,,names,style,variant]){
   if(family==='razor')x+=.1;
   if(family==='resize'){x=badge==='left'?-2.82:2.82;y=-2.84}
   if(family==='pin'){x=2.98;y=-2.3}
-  if(family==='edit'){x=3.49;y=-3.36}
   if(family==='direction'){
     if(badge==='move'||badge==='tick')y-=.53;
     if(style==='left')x=-x;

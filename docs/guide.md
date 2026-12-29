@@ -40,7 +40,7 @@ Under **Outline**, **Auto** uses white for dark fills, black for light fills, an
 
 **Motion** starts with morphing enabled, the **Elastic** profile, a 560 ms transition time, 45% bounce, 55% trail inertia and 85% scroll length. **Stretch** starts at 100% for both the dot and other shapes. You can adjust them independently or try **Soft** and **Precise**. The dot stays round while dragging.
 
-Open **Motion** to start a loop. Focus a control to see a matching example, then adjust it as the animation plays. Select **Preview motion** to resume after inspecting a single cursor. On the After Effects and Premiere Pro tabs, choose a pair and switch between **Before** and **After** on the same clock. The six experimental transitions stay in the preview. The regular sliders still change the live cursor.
+Open **Motion** to start a loop. Select a control to see an example and adjust it while the animation plays. **Stretch → Others** shows one short movement and settles. Move the slider again to replay it. In After Effects this shows a layer reorder, and in Premiere Pro it shows a slip edit. Select **Preview motion** to resume after inspecting a single cursor.
 
 As you sweep across controls, shapes change faster and stretch less. Slow down and the full motion returns. The trail bends through a turn while the click position stays under the pointer. Switching tools partway through a transition in After Effects or Premiere Pro carries some of the previous movement into the next shape. These adjustments happen automatically.
 
@@ -48,7 +48,7 @@ As you sweep across controls, shapes change faster and stretch less. Slow down a
 
 ## Typing and sleep
 
-Select **Windows → Typing** and press **1–3** to choose an animation. **Pulse** passes a change in size from bead to bead. **Rhythm** follows a longer stroke with a shorter one. When typing ends over a link, the two outside beads return in sequence and the link takes on its configured size and color. Set the timing in **Typing & sleep**.
+Select **Windows → Typing** and press **1–3** to choose an animation. **Pulse** passes a change in size from bead to bead. **Rhythm** carries a single wave along three vertical strokes. All three styles share the same beat. When typing ends over a link, the two outside beads return in sequence and the link takes on its configured size and color. Set the timing in **Typing & sleep**.
 
 | Setting | What it controls | Default |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ Open **Windows → Reactions** and click a card to preview it. Cards with switch
 - **Busy** and **Working in background** follow the Windows busy indicators. The main dot stretches along your path while the accent dot trails slightly behind its orbit. Stop moving and the accent dot catches up, still rotating. Adjust the main smear with the dot's stretch and trail controls. Set stretch for other shapes to zero to remove the extra lag. The large preview shows the orbit independently of mouse movement.
 - **Dragging.** A plus beside the dot means Windows is offering to copy the item. When you move from a blocked area to a valid copy target, the slash swings out of the circle and becomes the plus. Try **Unavailable action → Drag to copy** in **Two states**. Move and create-shortcut actions keep their system pointers. If File Explorer or OneCommander hides the pointer during a drag, a plain dot remains visible.
 
-Open **Effects → General & Ae** to customize click ripples, bounce after dragging, undo and redo (**Ctrl+Z**, **Ctrl+Y**, **Ctrl+Shift+Z**), and reactions to native Windows sliders. Enable **Follow cursor** to move both left- and right-click ripples with the pointer. By default they stay where you clicked. The After Effects pen marker stays on the anchor point.
+Open **Effects → General & Adobe** to customize click ripples, bounce after dragging, undo and redo (**Ctrl+Z**, **Ctrl+Y**, **Ctrl+Shift+Z**), and reactions to native Windows sliders. Enable **Follow cursor** to move both left- and right-click ripples with the pointer. By default they stay where you clicked. The Adobe pen marker stays on the anchor point.
 
 Hover over a row or focus it with **Tab** to preview it. **Unavailable action** always appears when Windows signals that an action is blocked. Click the row to replay it. **Undo and redo** move the accent along a caret or through the beads of a numeric control. The dot keeps its orbit.
 
@@ -120,7 +120,7 @@ The click position stays fixed when you switch tools. Related tools share stroke
 - Selection, direct selection, and ordinary movement use a plain dot. Rotation handles share a design across corners. Trim start, trim end, copy, and unavailable actions have distinct indicators.
 - Creating and editing text use the same icon for each orientation. You can still bind the tools separately.
 - Zoom In enlarges the accent dot. Zoom Out stretches it into a short horizontal capsule. Reverse the wheel to see the width and length rebound together. When switching between scrolling and zooming, the scroll gradient flows into the zoom shape. In **Two states**, choose either zoom direction to see the horizontal and vertical scroll options in the other list.
-- When you switch from Hand to Zoom In, the side arcs fold into the dot. In Premiere Pro, the bars move around opposite corners when switching between Slip and Slide.
+- Shared tools use the same shapes and timing in both applications. When you switch from Hand to Zoom In, the side arcs fold into the dot. When you move from a numeric adjustment to a text tool, the two outside beads form the ends of the caret.
 - Ordinary input fields use the same gradient caret as Windows. The type tools share a shape with their matching text-frame tools. Horizontal and vertical versions are rotated by 90 degrees. Typing uses the same delays as in Windows.
 - Scrolling after typing, reversing the wheel, or moving immediately after zooming starts the next transition from the visible shape.
 
@@ -130,31 +130,39 @@ The wheel shows horizontal scrolling on a recognized timeline and vertical scrol
 
 If Premiere Pro hides the panel name, hypr Cursor looks for the narrow toolbar docked to the left of the timeline. In a different layout, hover over a clip edge or move the Razor tool over the timeline. The app can remember a timeline that has its own panel window. If detection fails, the animation defaults to vertical scrolling.
 
-Dragging a clip keeps the dot under the pointer. When Premiere Pro signals that you’re adding a clip, a plus appears at the lower right.
+Dragging an existing clip keeps the dot under the pointer. When you add material from the Project panel, including audio or captions, a plus appears at the lower right. A blocked target shows the unavailable symbol.
+
+At a cut, the accent bar marks the edit point. The dark arm shows which side will change. When **Ctrl** activates a rolling edit, the arm extends to both sides. Release **Ctrl** to return to a single edge.
+
+The mark below the dot shows what happens to the gap. **Lift** leaves a break between two short strokes. **Extract** closes them into a minus. **Insert** opens a plus. The dot stays at the edit point.
 
 ### After Effects
 
-- **Reorder layers** draws two lines in sequence. Over a blocked drop target they curve inward and merge into the slash. Move back to separate them again. The indicator stays visible when you pause mid-drag. Other moves that use the same Windows pointer in After Effects can also trigger it.
-- **Layer edge** places a short vertical bar between two beads when After Effects reports a left or right edge. A numeric drag has a round center. In both cases the leading bead grows even on slow drags. Stop moving to let the beads settle back to equal sizes. Ordinary horizontal resize handles stay symmetric.
-- Layer markers use the three-dot animation while dragging. After Effects can report the same horizontal handle for other timeline drags, so those may react too. Window borders and panel splitters keep their usual resize behavior.
+- **Reorder layers** peels one line away from the dot and unfolds the second from underneath it. When you reach a blocked target, the two lines join to form the slash. Moving back separates them again.
+- **Layer edge** places a short vertical bar between two beads. The cursor holds this shape when the mouse rests on the edge. Numeric drags retain a round center. The leading bead grows even on slow drags and settles when you stop.
+- Layer markers can share the same horizontal handle as layer edges. On a recognized timeline these handles use the same bar and beads. Window borders and panel splitters keep their usual resize behavior.
 - Hold the middle button over a recognized timeline to pan with the closed hand. The browser autoscroll indicator stays out of the way.
-
-In **Effects → General & Ae**, enable the reactions for the tools you use. Both depend on recognizing the active tool.
-
-- **Pen** stays visible while you drag a tangent in the same panel. When you add an anchor point, a round marker appears at the click position and fades away.
-- **Eyedropper** samples the on-screen RGB value of a single pixel and keeps it only in memory. Hold the left mouse button to keep the pipette filled. The fill recedes when you release it. HDR, linear color, and averaged sampling can produce different values in After Effects. Windows excludes the cursor layer from screen capture during sampling, so the eyedropper may be missing from recordings. If exclusion is unavailable, including on Windows 10 before version 2004, the tool retains its normal color.
 
 Use **Alt+wheel** on the timeline to see the zoom animation. In an unnamed timeline, hypr Cursor looks for the search box beside the timecode. If that box is hidden, hover over a layer bar with Pan Behind (Y) so the app can recognize the panel. Other panels keep their usual scroll animation.
 
+### Pen and Eyedropper in both editors
+
+In **Effects → General & Adobe**, enable the reactions for the tools you use. Both depend on recognizing the active tool.
+
+- **Pen** stays visible while you drag a tangent in the same panel. When you add an anchor point, a round marker appears at the click position and fades away.
+- **Eyedropper** samples the on-screen RGB value of a single pixel and keeps it only in memory. Hold the left mouse button to keep the pipette filled. The fill recedes when you release it. HDR, linear color, and averaged sampling can produce different values in the editor. Windows excludes the cursor layer from screen capture during sampling, so the eyedropper may be missing from recordings. If exclusion is unavailable, including on Windows 10 before version 2004, the tool retains its normal color.
+
 The cursor starts returning to its previous shape 320 ms after the last wheel step. To help detect wheel zoom in an unnamed Composition panel, move the Zoom tool over it. hypr Cursor remembers a separate panel until you switch windows. If several panels share a window, the wheel may still show scrolling.
 
-On panel dividers, the cursor shape helps identify the resize direction. If After Effects briefly returns to the Windows arrow at the same spot, the tool stays visible. As you move away, the app holds the last tool for up to 120 ms. Switching panels, recognizing another tool, or pressing **V** to select ends that hold. For 400 ms after **Ctrl+Z**, After Effects transitions run 20% faster.
+Both editors can briefly return the standard Windows arrow while the pointer is still. hypr Cursor keeps the last confirmed tool at the same spot in the same active panel. Moving, changing tools, switching panels or using the keyboard ends this protection. Drop targets, busy indicators and completed color picks can disappear at rest. In After Effects, **Ctrl+Z** shortens tool transitions by 20% for 400 ms.
 
 ### If the wrong tool appears
 
 hypr Cursor matches visible pointers against images from your local Adobe installation in Program Files. It accounts for differences in scale, color, and transparency. For similar tools, it also compares the full image and margins to distinguish zoom directions or regular and ripple trims. Unrecognized visible pointers fall back to a dot. During a recognized layer reorder, the indicator stays visible even if After Effects hides its own pointer.
 
 In After Effects, hold the left mouse button over a number and drag. The ends of the bar pull apart into two beads while the centre stays on the value. Click to edit and the sides draw into the text caret. Changing direction mid-gesture continues from the current shape.
+
+In a CEP extension hosted by either editor, a horizontal system resize cursor inside the panel indicates a draggable number. While dragging, the beads follow the gesture even if the extension temporarily switches to the arrow. Native window borders and Chromium column dividers keep their resize cursors. A custom divider that uses the same CSS `ew-resize` signal as a number inside a CEP panel may also look like a numeric control.
 
 Holding **Ctrl+Alt** over 3D text suppresses temporary camera and orbit icons. Selecting either tool directly still shows its cursor. **Space** starts or stops playback without flashing the hand. Hold **Space** and drag to pan with the hand.
 

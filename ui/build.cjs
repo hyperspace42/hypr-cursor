@@ -8,9 +8,22 @@ for(const line of read('tools.txt').trim().split(/\r?\n/)){
   const row=line.split('|');tools[row[0].slice(0,2)].push(row);
 }
 const strokes=require('./marks.cjs');
-const marks=JSON.stringify(Object.fromEntries([...tools.ae,...tools.pr].map(row=>[row[0],strokes(row)])));
+// Keep app-specific cursor names and bindings, but author shared artwork and timing once.
+const aliases={prRazor:'aeScissors',prReverseSegment:'aeMoveSwap',prPrecise:'aeTarget',
+  'prCursorID-2':'aeStopwatch',pr3DRotate:'aeOrbit','prCursorID-20':'aeDragDropCopy','prCursorID-6':'aeDragDropAlias'};
+const drawings={};
+for(const row of [...tools.ae,...tools.pr]){
+  const id=row[0],key=aliases[id]||'ae'+id.slice(2);
+  const original=drawings[key];
+  if(!original)drawings[id]={...strokes(row),motion:id};
+  else{
+    const shape=drawings[id]={...original};
+    if(shape.bridge)shape.bridge={...shape.bridge,from:'pr'+shape.bridge.from.slice(2)};
+  }
+}
+const marks=JSON.stringify(drawings);
 fs.writeFileSync(path.join(__dirname,'marks.json'),marks);
-const parts=['language.js','adobe.js','extras.js','physics.js','handoffs.js','cursor.js','motion-study.js','action-preview.js','reactions.js','studio.js'];
+const parts=['language.js','adobe.js','extras.js','physics.js','handoffs.js','cursor.js','action-preview.js','reactions.js','studio.js'];
 const script="'use strict';\nconst english="+JSON.stringify(JSON.parse(read('en.json')))+",adobeTools="+JSON.stringify(tools)+",adobeMarks="+marks+";\n"+parts.map(file=>read(file)).join('\n;\n');
 let html=read('cursor.html').replace('/*__FONTS__*/',()=>fonts).replace('/*__SCRIPT__*/',()=>script)
   .replace('</style>',()=>['base','studio','extras','catalog','playground','layout'].map(name=>read(name+'.css')).join('\n')+'\n</style>');

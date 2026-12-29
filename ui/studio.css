@@ -13,12 +13,6 @@
 #state{font-size:17px;font-weight:595;letter-spacing:-.03em}
 #factor{font-size:12px;color:var(--paper-sub);font-weight:490}
 #motionHint{position:absolute;inset:56px 24px auto;color:var(--paper-sub);font-size:13px;line-height:1.35;pointer-events:none;text-wrap:balance}
-#motionTrial{display:grid;gap:8px;font-size:12px;color:var(--muted)}
-#trialScene{width:100%;color:var(--fg)}
-#trialVersion{display:flex;padding:3px;background:var(--bg);border-radius:11px;gap:3px}
-#trialVersion button{flex:1;height:30px;font-weight:570;border-radius:8px}
-#trialVersion button:hover{color:var(--fg)}
-#trialVersion [aria-pressed=true]{background:var(--raised);color:var(--fg);box-shadow:0 1px 3px #0001}
 @container monitor (max-width:580px) or (max-height:380px){
   #motionHint{inset:44px 14px auto;font-size:12px}
 }

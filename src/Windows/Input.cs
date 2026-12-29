@@ -87,7 +87,7 @@ namespace Hypr
     internal struct Input
     {
         internal XY p;
-        internal string kind, shortcut, zoom;
+        internal string kind, shortcut, zoom, prResource;
         internal WebAction web;
         internal EditGesture gesture;
         internal bool browser, prSelect, screenshot, timelineDrag;
@@ -111,14 +111,45 @@ namespace Hypr
         XY aePoint;
         double aeSeen, cameraUntil, playbackUntil, numberBorderUntil;
         IntPtr numberPanel;
-        bool numberPressed;
+        bool numberPressed,cepValue,toolDown,canRest;
         internal bool HasTool { get { return aeTool!=null || numberPanel!=IntPtr.Zero; } }
 
-        internal static bool Pen(string kind) { return kind=="aePen" || kind=="aePenAdd"; }
-        internal void PlaybackKey(double now) { playbackUntil=now+95; }
-        internal string ResolveTool(string kind,bool arrow,IntPtr panel,XY p,double now,bool down=false,bool centering=false,
-            IntPtr window=default(IntPtr))
+        internal static bool Pen(string kind) { return kind=="aePen" || kind=="aePenAdd" || kind=="prPen" || kind=="prPenAdd"; }
+        internal static bool Picker(string kind) { return kind=="aePick" || kind=="prPick"; }
+        internal bool ToolEnabled(Settings s,string kind)
         {
+            string tool=Motion.Adobe(kind)?kind:aeTool;
+            return tool!=null && tool[0]=='p'?s.prOn:s.aeOn;
+        }
+        internal void PlaybackKey(double now) { playbackUntil=now+95; }
+        static bool RestingTool(string kind)
+        {
+            // Drop targets and status icons belong to an operation, not a persistent tool.
+            return kind!="aeLayerMove" && kind!="aeDragDropCopy" && kind!="aeDragDropAlias" &&
+                kind!="prFist" && kind!="prFistNo" && kind!="prNo" && kind!="prUIFInsert" &&
+                !kind.StartsWith("prCursorID-",StringComparison.Ordinal);
+        }
+        internal string ResolveTool(string kind,bool arrow,IntPtr panel,XY p,double now,bool down=false,bool centering=false,
+            IntPtr window=default(IntPtr),bool timelineHandle=false,bool quiet=true,bool cepHandle=false)
+        {
+            bool same=panel==aePanel && aePoint.x==p.x && aePoint.y==p.y;
+            bool fallback=arrow && kind=="dot";
+            if(!quiet || !same || toolDown!=down || !fallback)canRest=false;
+            // A stock arrow at the same pixel can persist until the next WM_SETCURSOR.
+            if(canRest && aeTool!=null && !numberPressed && !picked && !penDrag)return aeTool;
+            // CEP reports the stock arrow during pointer capture. The drag keeps its original panel.
+            if(cepHandle || (cepValue && fallback && panel==aePanel && down && (toolDown || same)))
+            {
+                if(!cepValue || panel!=aePanel || !down || !toolDown)aePoint=p;
+                bool drag=down && (Math.Abs(p.x-aePoint.x)>=4 || (toolDown && Motion.Horizontal(aeTool)));
+                bool pr=(cepHandle?kind:aeTool)[0]=='p';
+                aeTool=pr?(drag?"prResizeHorizontal":"prHandPointSlider"):(drag?"aeResizeHorizontal":"aeHandPointSlider");
+                aePanel=panel; aeSeen=now; toolDown=down; cepValue=true; canRest=true;
+                numberPanel=IntPtr.Zero;
+                numberPressed=picked=penDrag=false;
+                return aeTool;
+            }
+            if(cepValue) { cepValue=false;aeTool=null;numberPressed=false; }
             // Space briefly reports Hand even when the user only starts or stops playback.
             if(kind=="aeHand" && !down && now<playbackUntil)
                 return panel==aePanel && aeTool!=null ? aeTool : "dot";
@@ -131,31 +162,35 @@ namespace Hypr
                 numberPressed=false;
                 return "dot";
             }
+            // AE uses the generic horizontal handle on layer edges and during numeric scrubs.
+            if(timelineHandle && kind=="aeResizeHorizontal" &&
+                !(down && panel==aePanel && (aeTool=="aeHandPointSlider" || aeTool=="aeResizeHorizontal")))
+                kind="aeTrim";
             if(down && aeTool=="aeTrim" && kind=="aeResizeHorizontal" && panel==aePanel)return aeTool;
-            if(aeTool=="aeHandPointSlider" || numberPanel!=IntPtr.Zero)
+            if(Motion.Slider(aeTool) || numberPanel!=IntPtr.Zero)
             {
                 int dx=Math.Abs(p.x-aePoint.x), dy=Math.Abs(p.y-aePoint.y);
                 bool near=dx<=4 && dy<=4;
-                bool caret=(kind=="aeTextEdit" || kind=="text") && dy<=8;
+                bool caret=(kind=="aeTextEdit" || kind=="prTextEdit" || kind=="text") && dy<=8;
                 bool numeric=Motion.NumberTool(kind) || caret || kind=="working" || arrow && kind=="dot";
                 // The in-place editor sometimes gets a new child window just after release.
                 bool open=numberPanel==aePanel && numberPanel!=IntPtr.Zero && now-aeSeen<240;
                 bool child=panel!=aePanel && window!=IntPtr.Zero && root==window && near &&
-                    (numberPressed || open) && (kind=="aeTextEdit" || arrow || kind==null);
+                    (numberPressed || open) && (caret || arrow || kind==null);
                 if(child && !down)numberPanel=panel;
                 // AE switches to horizontal resize on mouse-down, even for a stationary click.
-                if(aeTool=="aeHandPointSlider" && panel==aePanel && near && numeric)
+                if(Motion.Slider(aeTool) && panel==aePanel && near && numeric)
                 {
                     if(down) { numberPressed=true; return aeTool; }
                     if(numberPressed) { numberPanel=panel; aeSeen=now; }
                     else if(!Motion.NumberTool(kind) && dx==0 && dy==0 && now-aeSeen<120)return aeTool;
                 }
-                if(numberPressed || kind!="aeHandPointSlider")numberBorderUntil=now+300;
+                if(numberPressed || !Motion.Slider(kind))numberBorderUntil=now+300;
                 numberPressed=false;
                 // The editor can report the arrow until the next movement, then the slider on its padding.
                 if(numberPanel==panel && panel!=IntPtr.Zero)
                 {
-                    bool padding=kind=="aeHandPointSlider" ? dx<=12 && dy<=4 && now<numberBorderUntil : near;
+                    bool padding=Motion.Slider(kind) ? dx<=12 && dy<=4 && now<numberBorderUntil : near;
                     if(kind==null && near)return null;
                     if(caret || numeric && !down && padding)
                     {
@@ -166,7 +201,7 @@ namespace Hypr
                 }
                 numberPanel=IntPtr.Zero;
             }
-            if(picked && aeTool=="aePick" && panel==aePanel && down && (kind==null || kind=="dot"))
+            if(picked && Picker(aeTool) && panel==aePanel && down && (kind==null || kind=="dot"))
                 return aeTool;
             // AE substitutes a selection, move or empty pointer while a new tangent is being pulled.
             if (Pen(aeTool) && panel==aePanel && (kind=="dot" || kind=="move" || kind==null) &&
@@ -177,18 +212,18 @@ namespace Hypr
             }
             penDrag=false;
             if(kind==null)return null;
-            if (panel!=IntPtr.Zero && kind.StartsWith("ae",StringComparison.Ordinal))
+            if (panel!=IntPtr.Zero && Motion.Adobe(kind))
             {
-                if(kind!="aePick" || aeTool!=kind || panel!=aePanel)picked=false;
+                if(!Picker(kind) || aeTool!=kind || panel!=aePanel)picked=false;
                 aeTool=kind; aePanel=panel; aePoint=p; aeSeen=now;
+                toolDown=down;
+                canRest=RestingTool(kind);
             }
             else if (aeTool!=null)
             {
-                if (arrow && kind=="dot" && panel==aePanel)
+                if (fallback && panel==aePanel && (aeTool[0]=='a' || Pen(aeTool) || Picker(aeTool) || Motion.NumberTool(aeTool)))
                 {
-                    // Pan Behind reports arrows at rest. Never move its last confirmed position with the arrow.
                     double x=p.x-aePoint.x, y=p.y-aePoint.y;
-                    if(x==0 && y==0 && (aeTool=="aeSlip" || aeTool=="aeAnchor"))return aeTool;
                     if(x*x+y*y<=64 && now-aeSeen<(picked?110:45))return aeTool;
                 }
                 aeTool=null;
@@ -199,6 +234,7 @@ namespace Hypr
         internal void Clear()
         {
             visible=aeTool=null; graceEnd=0;
+            canRest=cepValue=toolDown=false;
             cameraUntil=playbackUntil=0;
             numberPressed=false;
             numberPanel=IntPtr.Zero;
@@ -241,9 +277,9 @@ namespace Hypr
                 numberPanel=IntPtr.Zero;
                 numberPressed=false;
             }
-            else if(input.kind=="aeHandPointSlider" && (input.taps&1)!=0)numberPressed=true;
+            else if(!cepValue && Motion.Slider(input.kind) && (input.taps&1)!=0)numberPressed=true;
             if(input.escape && Pen(aeTool)) { aeTool=null;penDrag=false; }
-            if(input.kind=="aePick" && (input.taps&1)!=0)picked=true;
+            if(Picker(input.kind) && (input.taps&1)!=0)picked=true;
             bool button=input.taps!=0 || (input.wheel!=0 && !input.editing && now-lastKey>=180) || input.left || input.middle;
             if (button) EndTyping();
             else if (input.chars>0 || input.shortcut!=null || input.editing || (input.activity && previous!=null)) lastKey=now;
@@ -300,7 +336,8 @@ namespace Hypr
         readonly StringBuilder className=new StringBuilder(128);
         IntPtr target;
         bool slider,editField;
-        int lastPid;
+        int lastPid,cepPid;
+        bool isCep;
         string program;
         IntPtr viewer, viewerRoot, timeline, timelineRoot, aeTimeline, aeTimelineRoot, handRoot;
         IntPtr dragPanel,dragRoot;
@@ -312,7 +349,7 @@ namespace Hypr
             int pid;
             return GetWindowThreadProcessId(window,out pid)==0 ? null : ProgramFor(pid);
         }
-        static string ProgramFor(int pid)
+        static string ProgramFor(int pid,bool includeCep=false)
         {
             try
             {
@@ -320,6 +357,7 @@ namespace Hypr
                 {
                     if (String.Equals(app.ProcessName,"Adobe Premiere Pro",StringComparison.OrdinalIgnoreCase)) return "pr";
                     if (String.Equals(app.ProcessName,"AfterFX",StringComparison.OrdinalIgnoreCase)) return "ae";
+                    if (includeCep && String.Equals(app.ProcessName,"CEPHtmlEngine",StringComparison.OrdinalIgnoreCase)) return "cep";
                 }
             }
             catch (ArgumentException) { }
@@ -333,6 +371,15 @@ namespace Hypr
             if (GetWindowThreadProcessId(root,out pid)==0) return null;
             if (pid!=lastPid) { lastPid=pid; program=ProgramFor(pid); }
             return program;
+        }
+        internal string CepNumber(IntPtr hwnd,IntPtr root,Settings settings)
+        {
+            if(hwnd==root || hwnd==IntPtr.Zero)return null;
+            string app=AdobeApp(root);
+            int pid;
+            if(!Engine.AdobeEnabled(settings,app) || GetWindowThreadProcessId(hwnd,out pid)==0 || pid==lastPid)return null;
+            if(pid!=cepPid){cepPid=pid;isCep=ProgramFor(pid,true)=="cep";}
+            return !isCep?null:app=="ae"?"aeHandPointSlider":"prHandPointSlider";
         }
         static bool SeparatePane(IntPtr hwnd,IntPtr root)
         {
@@ -472,7 +519,7 @@ namespace Hypr
         // AE shares a horizontal pointer between markers and other controls. Inspect the panel once per drag.
         internal void CheckTimelineDrag(ref Input input,IntPtr panel,IntPtr root)
         {
-            if(!input.timelineDrag || !input.left || input.kind!="aeResizeHorizontal")
+            if(!input.timelineDrag || input.kind!="aeResizeHorizontal")
             {
                 dragPanel=IntPtr.Zero;
                 input.timelineDrag=false;
@@ -607,7 +654,7 @@ namespace Hypr
             // A press that began over a custom pointer is not a new click on return.
             left=right=middle=copy=paste=undo=redo=cut=true;
         }
-        internal void Read(ref Input input, Settings settings, double now, IntPtr targetWindow, IntPtr root,bool typing=false,IntPtr focus=default(IntPtr))
+        internal void ReadPointer(ref Input input)
         {
             bool l=input.left, r=Down(swapped?1:2), mid=Down(4);
             input.middle=mid;
@@ -618,12 +665,15 @@ namespace Hypr
             taps=wheel=0;
             var last=new LastInput {size=8};
             if (GetLastInputInfo(ref last)) { input.activity=lastInput!=last.time; lastInput=last.time; }
+        }
+        internal void Read(ref Input input, Settings settings, double now, IntPtr targetWindow, IntPtr root,bool typing=false,IntPtr focus=default(IntPtr))
+        {
+            bool mid=input.middle,l=input.left;
             if (!mid || !settings.context || !settings.aeOn || handRoot!=root)handRoot=IntPtr.Zero;
             if (!settings.context) { pressed=0; browser.Clear(); return; }
             if (settings.aeOn && (input.kind=="aeZoomIn" || input.kind=="aeZoomOut"))
                 RememberViewer(targetWindow,root);
             bool timelineTool=!input.left && (settings.prOn || settings.aeOn) && RememberTimeline(input.kind,targetWindow,root);
-            CheckTimelineDrag(ref input,targetWindow,root);
             // AE may publish the hand a frame after the button press, or briefly show the arrow mid-pan.
             if(mid && !l && settings.aeOn && root!=IntPtr.Zero && !input.panCursor)
             {
@@ -643,7 +693,7 @@ namespace Hypr
             ReadKeys(ref input,now,Down,typing,focus);
             if(input.escape)handRoot=IntPtr.Zero;
             browser.Read(ref input,settings,root,focus,now,Down,zoomWheel);
-            if (input.undo) input.undo=settings.aeOn && AdobeApp(focus)=="ae";
+            if (input.undo) input.undo=Engine.AdobeEnabled(settings,AdobeApp(focus));
         }
         internal void ReadKeys(ref Input input,double now,Func<int,bool> down,bool typing=false,IntPtr focus=default(IntPtr))
         {
@@ -667,7 +717,7 @@ namespace Hypr
             {
                 input.enter=down(13);
                 input.editing=!suppress && (down(8) || down(46) || input.enter);
-                if (c&&!copy) input.shortcut="copy";
+                if (c&&!copy&&!shift) input.shortcut="copy";
                 if (v&&!paste) input.shortcut="paste";
                 if (x&&!cut&&!shift) input.shortcut="cut";
             }

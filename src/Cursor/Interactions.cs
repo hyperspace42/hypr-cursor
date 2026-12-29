@@ -12,7 +12,8 @@ namespace Hypr
         int typed;
         double resumeUntil;
         bool held, tracking, autoScroll, panDismissed, dragging, grabbing;
-        bool pulling;
+        bool pulling,projectDrag;
+        double dropGrace;
         XY previous, pressPoint, wheelPoint;
         double rest, thresholdAt, lastTyped, scrollEnd, effectEnd, editEnd, pressedAt, lastWheel, burst, rushSpeed;
         string scroll, effect, press;
@@ -23,7 +24,8 @@ namespace Hypr
             previous=p;
             CancelTyping();
             held=tracking=autoScroll=panDismissed=pan=dragging=grabbing=false;
-            pulling=false;
+            pulling=projectDrag=false;
+            dropGrace=0;
             scroll=kind=effect=press=null;
             sx=sy=editEnd=burst=rushSpeed=0;
             rest=now;
@@ -78,12 +80,49 @@ namespace Hypr
             }
         }
 
+        void PremiereDrop(ref Input f,bool enabled,double now)
+        {
+            bool held=enabled && f.left && !f.escape && !f.middle;
+            if(!held || (f.taps&1)!=0)
+            {
+                projectDrag=false;
+                dropGrace=0;
+            }
+            if(!enabled || f.prResource==null)return;
+            bool blocked=f.kind=="prFistNo",add=f.prResource=="FistAdd";
+            if(!held)
+            {
+                // Premiere can keep reporting the drop cursor for a few frames after release.
+                if(blocked || add)f.kind="dot";
+                return;
+            }
+            if(blocked)
+            {
+                projectDrag=true;
+                // The track boundary can report FistNo for up to 94 ms inside a valid drop.
+                if(dropGrace<0)dropGrace=now+110;
+                f.kind=now<dropGrace?"prCursorID-5":"forbidden";
+            }
+            else if(add || projectDrag && f.prResource=="UIFOverlay")
+            {
+                projectDrag=true;
+                dropGrace=-1;
+                f.kind="prCursorID-5";
+            }
+            else
+            {
+                projectDrag=false;
+                dropGrace=0;
+            }
+        }
+
         internal bool Step(Input f,Settings s,double now,double dt,double scale)
         {
             bool context=s.enabled && s.context;
+            if(projectDrag || f.prResource!=null)PremiereDrop(ref f,context && s.prOn,now);
             if(f.shortcut=="cut" && (!s.cutOn || s.reduced || f.middle || f.taps!=0))f.shortcut=null;
             bool command=context && !s.reduced && !f.left && !f.middle && ActionMotion.Enabled(f.gesture,s);
-            if (!context || !s.aeOn || f.cancelTyping || f.taps!=0) motion.undoUntil=0;
+            if (!context || !(s.aeOn || s.prOn) || f.cancelTyping || f.taps!=0) motion.undoUntil=0;
             else if (f.undo) motion.undoUntil=now+400;
             bool sleepAllowed=context && s.sleepOn;
             bool system=f.kind=="busy" || f.kind=="working";
@@ -92,7 +131,7 @@ namespace Hypr
             bool webBusy=f.browser && s.browserLoadOn && system;
             if(webBusy) { f.kind="dot"; system=false; }
             if(f.kind=="forbidden")system=true;
-            bool handPan=context && s.aeOn && f.middle && f.kind=="aeHand" && !f.panCursor;
+            bool handPan=context && f.middle && (s.aeOn && f.kind=="aeHand" || s.prOn && f.kind=="prHand") && !f.panCursor;
             if(handPan){tracking=autoScroll=false;effect=scroll=null;}
             // A browser can keep its pan cursor for a few frames after cancellation.
             bool stopPan=tracking && autoScroll && (f.taps!=0 || f.escape);

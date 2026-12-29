@@ -29,7 +29,7 @@ The app requires .NET Framework 4.8. Install [Microsoft Edge WebView2 Runtime](h
 Choose a state below the preview, or open **Two states** to loop a pair at 1×, ½× or ¼× speed. Try **Text → Paste** to see a bead slide down the gradient caret. Choose **Window edge → Resize** to watch the dots turn a corner, or **Unavailable action → Drag to copy** to see the slash become a plus.
 
 - **Shape** and **Color** — Tune the dot, trail, halo and outline. Test contrast against dark, white and checkerboard backgrounds.
-- **Motion** — Adjust a slider to see its effect on a looping preview. Choose After Effects or Premiere Pro and switch between **Before** and **After** to compare six experimental transitions. These variations run only in the preview.
+- **Motion** — Adjust a slider to see its effect on a looping preview. **Stretch → Others** plays a short example each time you change the value. Pick After Effects or Premiere Pro to preview transitions between tools.
 - **Typing & sleep** — Set the keystroke threshold, start delay and timeout after the last key. Preview the full sleep and wake cycle.
 - **Presets** — Share a style as a JSON file. Your startup preference, global shortcut and app exclusions stay on your machine.
 

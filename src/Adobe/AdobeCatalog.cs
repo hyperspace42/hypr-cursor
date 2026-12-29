@@ -16,6 +16,7 @@ namespace Hypr
         {
             internal string hash="", name, kind;
             internal bool aeHorizontal;
+            internal string prResource;
             internal readonly string[] matches=new string[2];
             internal string browser;
             internal int[] grid;
@@ -67,6 +68,14 @@ namespace Hypr
 
         internal string Identify(string app, IntPtr cursor)
         {
+            string unused;
+            return IdentifyResource(app,cursor,out unused);
+        }
+
+        internal string IdentifyResource(string app,IntPtr cursor,out string prResource)
+        {
+            // Explicit bindings take precedence over Premiere's contextual drag aliases.
+            prResource=null;
             if (app!="ae" && app!="pr") return null;
             var image=Lookup(cursor);
             if (image==Empty) return null;
@@ -79,8 +88,10 @@ namespace Hypr
             {
                 string match=MatchImage(tools[i],image);
                 if(i==0)image.aeHorizontal=match=="aeResizeHorizontal" && (image.name=="ResizeHorizontal" || image.name=="ScaleHorizontal");
+                if(i==1 && match!=null)image.prResource=image.name;
                 image.matches[i]=match ?? (app=="ae"?Splitter(image):null) ?? "";
             }
+            if(i==1)prResource=image.prResource;
             return image.matches[i]=="" ? null : image.matches[i];
         }
 
@@ -605,11 +616,20 @@ namespace Hypr
                     {
                         catalog.cache.Clear();
                         catalog.tools[0][hash]=new Raster {kind="aeResizeHorizontal",name=name};
-                        var held=new Input {left=true};
-                        if(Engine.CustomCursor(catalog,"ae",icon,new Settings(),ref held)!="aeResizeHorizontal" ||
-                            held.timelineDrag==name.StartsWith("Splitter",StringComparison.Ordinal))
+                        var hover=new Input();
+                        if(Engine.CustomCursor(catalog,"ae",icon,new Settings(),ref hover)!="aeResizeHorizontal" ||
+                            hover.timelineDrag==name.StartsWith("Splitter",StringComparison.Ordinal))
                             throw new InvalidOperationException("AE marker versus panel divider");
                     }
+                    catalog.cache.Clear();
+                    catalog.tools[1][hash]=new Raster {kind="prSelect",name="UIFOverlay"};
+                    var drop=new Input {left=true};
+                    if(Engine.CustomCursor(catalog,"pr",icon,new Settings(),ref drop)!="dot" || drop.prResource!="UIFOverlay")
+                        throw new InvalidOperationException("Premiere overlay identity");
+                    catalog.SetBindings(new Dictionary<string,string>{{"prFist",hash}});
+                    if(Engine.CustomCursor(catalog,"pr",icon,new Settings(),ref drop)!="prFist" || drop.prResource!=null)
+                        throw new InvalidOperationException("Manual tool overrides Premiere drag detection");
+                    catalog.SetBindings(null);
                     catalog.browserImages[hash]="divider";
                     if(catalog.BrowserCursor(icon)!=null)throw new InvalidOperationException("Unconfirmed divider");
                     var input=new Input {angle=Math.PI/4};

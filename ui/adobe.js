@@ -6,7 +6,7 @@ function toolBlend(previous,kind,progress,captureMs=0){
   const list=typeof previous==='string'?[{kind:previous,weight:1,angle:adobeMarks[previous].angle}]:previous;
   const reverse=list.length===1&&(!list.from||list.from===list[0].kind)&&adobeMarks[list[0].kind].bridge;
   let phaseScale=1;
-  if(reverse&&reverse.from===kind){
+  if(reverse&&!reverse.elastic&&reverse.from===kind){
     const tail=reverse.ms-reverse.travel,elapsed=progress*(reverse.travel+.2*tail);
     progress=(elapsed+Math.min(.8*tail,4*elapsed))/reverse.ms;
     phaseScale=reverse.ms/(reverse.travel+.2*tail)*(elapsed<.2*tail?.2:1);
@@ -19,8 +19,8 @@ function toolBlend(previous,kind,progress,captureMs=0){
     if(sum&&Math.abs(angle-turn/sum)>Math.PI/2)angle-=Math.PI*Math.round((angle-turn/sum)/Math.PI);
   }
   function sample(t){
-    const mix=smooth(t),rise=smooth(clamp(t/.69)),settle=smooth(clamp((t-.69)/.31));
-    const lead=rise*(1+.12*Math.sqrt(+spring.value/100)*(1-settle))-mix;
+    const mix=smooth(t),u=t*(1-.38*(1-t));
+    const lead=1-(1-u)**3*(1+3*u-(4+9*Math.sqrt(+spring.value/100))*u*u)-mix;
     const ms=t*phaseScale*(list.phaseMs||0),drift=ms<list.coast?ms*(1-ms/list.coast)**2:0;
     const values=list.map(p=>{
       const weight=p.weight+(p.weightRate||0)*drift,offset=(p.offset||0)+(p.offsetRate||0)*drift;
@@ -61,35 +61,76 @@ function toolBlend(previous,kind,progress,captureMs=0){
 function conflicting(a,b){
   return a.corner&&a.corner===b.corner&&!!a.marks[a.split].orbit!==!!b.marks[b.split].orbit;
 }
-function bridgeStrokes(parts,t,press,wheel,tip,lines){
-  for(const {shape,weight:target} of parts){
-    const path=shape.bridge;
-    if(!path)continue;
-    const source=parts.find(p=>p.shape===adobeMarks[path.from])?.weight;
-    if(!source)continue;
+function bridgeStrokes(parts,t,press,wheel,tip,lines,scrub){
+  for(const {shape,weight:share} of parts){
+    let path=shape.bridge,source=0,target=share,roll=0;
+    if(shape.trim){
+      path=adobeMarks.prOut.bridge;
+      target=0;
+      for(const p of parts){
+        if(p.shape.trim==='trimIn')source+=p.weight;
+        if(p.shape.trim==='trimOut')target+=p.weight;
+        if(p.shape.trim==='trimRoll')roll+=p.weight;
+      }
+      if(!source&&!target)continue;
+      source+=roll*.5;target+=roll*.5;
+    }else if(['aeHandPointSlider','aeResizeHorizontal','aeTextEdit'].includes(shape.motion)){
+      let rails=0,dots=0,text=0;
+      for(const p of parts){
+        if(p.shape.motion==='aeHandPointSlider')rails+=p.weight;
+        if(p.shape.motion==='aeResizeHorizontal')dots+=p.weight;
+        if(p.shape.motion==='aeTextEdit')text+=p.weight;
+      }
+      if(!rails&&!text)continue;
+      const delta=rails-text;
+      path=(delta>0?adobeMarks.aeResizeHorizontal:adobeMarks.aeTextEdit).bridge;
+      source=delta>0?delta:dots+2*rails;
+      target=delta>0?dots+2*text:-delta;
+    }else{
+      if(!path)continue;
+      source=parts.find(p=>p.shape===adobeMarks[path.from])?.weight;
+    }
+    if(!source||target<=0&&path.from!=='aeResizeHorizontal')continue;
     const weight=source+target;
     let amount=smooth(clamp((weight-.6)/.4))*smooth(clamp((t-.55)/.45));
-    amount*=smooth(clamp(Math.min(source,target)/(.02*(1-amount)+.0001)));
+    if(amount<1)amount*=smooth(clamp(Math.min(source,target)/(.02*(1-amount)+.0001)));
     if(!amount)continue;
     // Invert the smoothstep used for the weights, including after an interrupted switch.
     const mix=clamp(target/weight),frame=path.steps*(.5+Math.sin(Math.asin(2*mix-1)/3));
     const n=Math.min(Math.floor(frame),path.steps-1);
-    if(path.from==='prSlip')tip.ink=lerp(tip.ink,opposing?0:.38*press,amount);
-    if(amount>=1)lines.clear();
-    else for(const line of lines.values())if(line!==tip)line.values[4]*=1-amount;
+    const lanes=path.elastic?3:2,bounce=Math.sqrt(+spring.value*.01);
+    if(roll){
+      const u=.5+Math.sin(Math.asin(2*clamp(roll/weight)-1)/3);
+      roll=1-(1-u)**3*(1+3*u-(4+8*bounce)*u*u);
+    }
+    for(const [key,line] of lines){
+      if(shape.trim&&key.startsWith('badge/'))continue;
+      if(amount>=1)lines.delete(key);
+      else if(line!==tip)line.values[4]*=1-amount;
+    }
+    if(path.from==='aeResizeHorizontal')lines.set('core',tip);
     path.tracks.forEach((row,k)=>{
-      const size=row.length/(2*(path.steps+1)),values=[];
+      const size=row.length/(lanes*(path.steps+1)),values=[];
       for(let d=0;d<size;d++){
-        const a=n*size*2+d,b=a+size*2;
+        const a=n*size*lanes+d,b=a+size*lanes;
         values.push(lerp(row[a]+press*row[a+size],row[b]+press*row[b+size],frame-n));
+        if(path.elastic)values[d]+=bounce*lerp(row[a+2*size],row[b+2*size],frame-n);
+      }
+      if(roll){
+        const span=(k?2.1:2.4)*(1+(k?.13:.1)*press);
+        if(!k){values[1]=lerp(values[1],-span,roll);values[3]=-values[1]}
+        else{values[0]=lerp(values[0],-span,roll);values[2]=lerp(values[2],span,roll);values[4]=lerp(values[4],.6,roll)}
       }
       if(!k){
-        if(path.from!=='prSlip')values[4]+=.12*wheel*mix;
-        tip.values[4]=lerp(tip.values[4],values[4],amount);
+        if(!path.elastic)values[4]+=.12*wheel*mix;
+        for(let i=path.elastic?0:4;i<5;i++)tip.values[i]=lerp(tip.values[i],values[i],amount);
       }
       else if(values[4]>0){
+        if(path.from==='aeHandPointSlider'&&mix>.72)
+          values[4]*=1+.26*clamp(Math.sign(values[2])*scrub)*smooth(clamp((mix-.72)/.28))*press;
         values[4]*=amount;
-        lines.set(k,{values,ink:1,turn:0});
+        const taper=values.length===7?values.splice(5)[1]:0;
+        lines.set(k,{values,ink:path.from==='prIn'?(opposing?0:.38*press):1,turn:0,taper});
       }
     });
     return;
@@ -109,12 +150,16 @@ function penBead(c,r,t,edge){
   }
   c.restore();
 }
+function dragStretch(v,press,t,ban=0){
+  const k=.68*+$('otherDeform').value*.01*smooth(clamp(2*press))*clamp(t)*(1-smooth(clamp(ban)));
+  return {x:k*(v.xx-.34*v.yy),y:k*(v.yy-.34*v.xx)};
+}
 function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,action=null){
-  if(action?.ban>0&&kind==='aeLayerMove'&&mix===1&&t===1)return drawNoDrop(c,r,edge,action.ban,0,true);
+  if(action?.ban>0&&kind==='aeLayerMove'&&mix===1&&t===1)return drawNoDrop(c,r,edge,action.ban,0,true,action.stretch);
   const bounce=(+spring.value-45)*.013;
   const parts=toolBlend(previous,kind,clamp(mix)).map(({kind,weight,angle,offset})=>({shape:adobeMarks[kind],weight,angle,offset}));
-  const slider=parts.find(p=>p.shape===adobeMarks.aeHandPointSlider)?.weight||0;
-  const drag=parts.find(p=>p.shape===adobeMarks.aeResizeHorizontal)?.weight||0;
+  const slider=parts.find(p=>p.shape.motion==='aeHandPointSlider')?.weight||0;
+  const drag=parts.find(p=>p.shape.motion==='aeResizeHorizontal')?.weight||0;
   const trim=parts.find(p=>p.shape===adobeMarks.aeTrim)?.weight||0;
   const numeric=slider+drag,pressure=clamp(press),elasticity=Math.sqrt(+spring.value/100);
   const pinch=4*slider*drag*smooth(clamp(t)),tension=pinch*pressure;
@@ -178,6 +223,15 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
       const line={values:Array(m.orbit?6:5).fill(0),ink:0,turn:0,squash:0};
       for(const p of matches)add(line,p.mark,phase,p.weight/total,badge?0:angle,
         (p.offset-p.weight/total*shift)*(shape.family==='resize'&&!badge?leadScale:1));
+      if(action?.stretch){
+        const {x,y}=action.stretch,v=line.values;
+        if(shape===adobeMarks['prCursorID-5']){
+          const dx=(v[0]+v[2])*.5*x,dy=(v[1]+v[3])*.5*y;
+          v[0]+=dx;v[2]+=dx;v[1]+=dy;v[3]+=dy;
+        }else if(shape===adobeMarks.aeLayerMove||shape.motion==='aeSlip'||shape.family==='edit'){
+          v[0]*=1+x;v[2]*=1+x;v[1]*=1+y;v[3]*=1+y;
+        }
+      }
       if(numeric&&shape.family==='resize'&&!badge){
         const gather=1-.19*slider*pressure,side=Math.sign(line.values[2]);
         line.values[0]*=gather;line.values[2]*=gather;
@@ -201,7 +255,7 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
       lines.set(m.channel,line);
     });
   }
-  if(parts.length>1)bridgeStrokes(parts,t,press,action?.wheel||0,tip,lines);
+  if(parts.length>1)bridgeStrokes(parts,t,pressure,action?.wheel||0,tip,lines,action?.scrub||0);
   if(parts.every(p=>p.shape.family==='zoom')){
     const spread=parts.reduce((sum,p)=>sum+(p.shape.marks[0].zoom<0?p.offset:0),0);
     const flex=spread*smooth(clamp(t))*elasticity;
@@ -218,7 +272,6 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
   tip.values[4]+=.18*taken+.135*tension;
   if(action?.pen)penBead(c,r,action.pen,edge);
   lines.set('core',tip);
-  if(action?.trial)trialStrokes(action.trial,lines,tip);
   c.save();c.lineCap='round';
   for(let fill=edge>0?0:1;fill<=1;fill++)for(const {values,ink,turn,squash,taper,alpha=1} of lines.values()){
     const [x,y,a,b,w,sweep]=values;

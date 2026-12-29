@@ -104,9 +104,16 @@ function elasticStep(dt,tempo,bounce){
 }
 function advanceStudy(state,dt,bounce){
   // The camera follows most of the travel. Feed the full distance to the live trail solver.
-  const moving=['feel','dotDeform','otherDeform','stretch'].includes(state.control);
-  state.travel=lerp(state.travel,+moving,1-Math.exp(-dt/.1));
   state.time+=dt;
+  const once=state.control==='otherDeform',remaining=state.stopAt-state.time;
+  const moving=once?remaining>.4:['feel','dotDeform','stretch'].includes(state.control);
+  state.travel=lerp(state.travel,+moving,1-Math.exp(-dt/(moving?.1:.065)));
+  if(once&&remaining<=0){
+    state.travel=state.point.x=state.point.y=0;
+    state.still=true;
+    for(const key of ['xx','xy','yy','brakeX','brakeY'])state.springValues[key]=state.speed[key]=0;
+    return;
+  }
   const t=state.time*4.45;
   state.point.x=130*Math.sin(t)*state.travel;
   state.point.y=41*Math.sin(2*t)*state.travel;

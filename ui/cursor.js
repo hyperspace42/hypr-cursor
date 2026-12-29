@@ -89,18 +89,29 @@ let pressAtSwitch=0,releaseStart=0;
 let pulseAt=-1e9,pulse=0,pulseSpeed=0,zoomResume=1;
 const isZoomTool=kind=>kind==='prZoomIn'||kind==='prZoomOut'||kind==='aeZoomIn'||kind==='aeZoomOut';
 const zoomHold=320,zoomRise=160,zoomCycle=zoomHold+2*zoomRise+200;
+const motionKey=kind=>adobeMarks[kind]?.motion??kind;
 function revealTime(kind){
+  kind=motionKey(kind);
   if(isZoomTool(kind))return zoomRise;
   const speed=!kind||kind==='aeHand'?1:kind==='aeHandPointSlider'?1.55:kind.startsWith('ae')?1.44:1.22;
   return clamp(+duration.value*.79,280,740)/speed;
 }
-function toolTime(a,b){
+function toolTime(a,b,previous=a){
+  const far=motionKey(b)==='aeTextEdit'?'aeHandPointSlider':motionKey(b)==='aeHandPointSlider'?'aeTextEdit':null;
+  const opposite=typeof previous==='string'?+(motionKey(previous)===far):previous.find(p=>motionKey(p.kind)===far)?.weight||0;
+  return toolDuration(a,b)*lerp(previous.scale||1,1.62,opposite);
+}
+function toolDuration(a,b){
   const forward=adobeMarks[b]?.bridge,reverse=adobeMarks[a]?.bridge;
+  if(forward?.from===a&&forward.elastic||reverse?.from===b&&reverse.elastic){
+    const path=forward?.from===a?forward:reverse;
+    return clamp(+duration.value*path.ms/560,.76*path.ms,1.52*path.ms);
+  }
   if(forward&&forward.from===a)return forward.ms;
   if(reverse&&reverse.from===b)return reverse.travel+.2*(reverse.ms-reverse.travel);
   if(isZoomTool(b))return isZoomTool(a)?176:175;
   if(isZoomTool(a))return 175;
-  const ae=b.startsWith('ae');
+  const ae=motionKey(b).startsWith('ae');
   if(relatedTool(a,b)&&!conflicting(adobeMarks[a],adobeMarks[b]))
     return ae?clamp(+duration.value*.37,165,350):clamp(+duration.value*.43,190,405);
   return ae?clamp(+duration.value*.41,190,385):clamp(+duration.value*.64,315,585);
@@ -157,7 +168,7 @@ function selectTool(index,out=zoomOut[app],auto=false){
   previousTool=replay?'':previousTool&&now<toolStart+transitionMs
     ?toolBlend(previousTool,displayedTool,clamp((now-toolStart)/transitionMs),transitionMs):displayedTool;
   if(replay)entryStart=now;
-  transitionMs=replay?revealTime(next):toolTime(displayedTool,next)*(previousTool.scale||1);
+  transitionMs=replay?revealTime(next):toolTime(displayedTool,next,previousTool);
   if(previousTool.scale)previousTool.phaseMs=transitionMs;
   displayedTool=next;
   toolStart=now;
@@ -178,14 +189,14 @@ function previewPress(){
 }
 function previewClick(e){
   if(!app)return;
-  if(e?.detail && toolKind()==='aePick'&&$('pickOn').checked)return;
+  if(e?.detail && motionKey(toolKind())==='aePick'&&$('pickOn').checked)return;
   if(toolIndex[app]===6){chooseTool(6);return}
   previewPress();
 }
 $('toolPlay').onclick=previewClick;
 zoom.addEventListener('click',previewClick);
 for(const target of [zoom,$('toolPlay')])target.addEventListener('pointerdown',e=>{
-  if(!app||!e.isPrimary||e.button!==0||toolKind()!=='aePick'||!$('pickOn').checked)return;
+  if(!app||!e.isPrimary||e.button!==0||motionKey(toolKind())!=='aePick'||!$('pickOn').checked)return;
   holdingPick=true;
   previewPress();
 });
@@ -216,7 +227,7 @@ zoom.addEventListener('wheel',e=>{
   zoomPulse(now,Math.min(25.6,Math.abs(e.deltaY)*(e.deltaMode?8.7:.272)));
   pressAtSwitch=0;clickAt=-1e9;toolEnd=now+actionTime(toolKind());wake();
 },{passive:false});
-function hasBeads(kind){return kind==='aeResizeHorizontal'||kind==='aeTrim'}
+function hasBeads(kind){return motionKey(kind)==='aeResizeHorizontal'||kind==='aeTrim'}
 function toolPressure(ms,kind){
   if(kind==='aeLayerMove')return smooth(clamp(ms/110))*(1-smooth(clamp((ms-1010)/205)));
   return smooth(clamp(ms/110))*(1-smooth(clamp((ms-(hasBeads(kind)?645:143))/275)));
@@ -231,6 +242,7 @@ function zoomStage(ms,from=1){
 }
 function toolAction(kind,ms){
   if(reduce.matches)return null;
+  kind=motionKey(kind);
   if(isZoomTool(kind))return {zoom:zoomStage(ms)};
   if(kind==='aeLayerMove'&&ms>155&&ms<1010){
     const t=Math.min(ms-155,1010-ms)*.001;
@@ -509,6 +521,7 @@ function setTest(on,program=''){
   if(app)openTools();else $('zoomDirection').hidden=true;
   if(!on&&!$('motionPanel').hidden&&!reduce.matches&&!demoTimer)play(true);
   measure();evaluate();
+  if(host)syncScrollRail();
 }
 $('previewMode').onclick=()=>setTest(false);
 $('aeMode').onclick=()=>setTest(false,'ae');
@@ -673,7 +686,7 @@ function stepBody(b,step,wheel){
   const from=geometryKind(v),to=geometryKind(g);
   if(step&&b===cursorBody&&!v.reaction&&!v.typing&&v.tail>0&&(g.reaction&&!g.tail||g.typing)){
     const length=Math.hypot(trail[2].x-point.x,trail[2].y-point.y);
-    const aeTool=b.nextEffect!=='aeHand'&&b.nextEffect?.startsWith('ae');
+    const key=motionKey(b.nextEffect),aeTool=key!=='aeHand'&&key?.startsWith('ae');
     const retract=isZoomTool(b.nextEffect) ? .022 : aeTool ? .032 : Math.min(.12,.055+.002*length);
     u.tail=0;v.tail=clamp(v.tail-step[4]/rate/retract);
     if(length*smooth(v.tail)>.15)return true;
@@ -863,6 +876,8 @@ function stampTile(c,ctx,image,w,h,startX,startY,unit){
   c.imageSmoothingQuality=ctx===fine?'low':'high';
   c.drawImage(ctx.canvas,0,0,w,h,-startX/unit,-startY/unit,w/unit,h/unit);
 }
+// Both pairs meet the original pose before the pan and typing handoffs start.
+function followPair(t){return .2+.8*smooth(clamp(t/.74))}
 // The same ink stretches into a line or splits into pairs. Only the small cursor tile is sampled.
 function paint(c,p,resolution,cap,press,tone){
   const grip=clamp(p.grip);
@@ -875,7 +890,8 @@ function paint(c,p,resolution,cap,press,tone){
   const xx=1+(p.xx||0),xy=p.xy||0,yy=1+(p.yy||0);
   const hx=span*(xx*cos+xy*sin),hy=span*(yy*sin+xy*cos);
   const fan=cross&&axis?axis/span:0;
-  const vx=cross*(xy*cos-xx*sin)+fan*hx,vy=cross*(yy*cos-xy*sin)+fan*hy;
+  const second=cross?cross*followPair(span*Math.SQRT2/(2*r+.36*p.gap)):0;
+  const vx=second*(xy*cos-xx*sin)+fan*hx,vy=second*(yy*cos-xy*sin)+fan*hy;
   const xSpan=Math.max(Math.hypot(hx,hy),Math.hypot(vx,vy));
   const parting=stem>0&&xSpan>.001&&!cross&&!p.reaction&&!p.typing;
   const travel=Math.hypot(p.scrollX,p.scrollY),scrolling=travel>.001;
@@ -1118,23 +1134,15 @@ function drawDrop(c,cap,live,tone){
   c.lineWidth=width-2*edge;c.strokeStyle=fill;c.stroke();
 }
 function typingBeat(kind,time,i){
-  if(kind===0)return .5+.5*Math.sin(time-i*1.45);
-  let phase=time*.13-i*(kind===1?.18:.145);
-  phase-=Math.floor(phase);
-  const ease=(a,b)=>{
-    const u=clamp((phase-a)/(b-a));
-    return u*u*u*(10+u*(6*u-15));
-  };
-  const bump=(a,b,c)=>ease(a,b)*(1-ease(b,c));
-  if(kind===1)return bump(0,.235,.74)+.105*bump(.74,.842,1);
-  return bump(0,.19,.56)+.38*bump(.49,.665,.97);
+  const wave=.5+.5*Math.sin(time-i*1.45);
+  return kind===1?wave*wave:kind===2?smooth(wave):wave;
 }
 function typingLayout(r,t,kind,time,gap,blend,xx,xy,yy){
   const pulse=kind===1?.245*t:0,center=pulse?r*(1+pulse*typingBeat(1,time,0)):r;
   return [-1,0,1].map(i=>{
     const beat=typingBeat(kind,time,i);
     const size=r*(1+pulse*beat);
-    const dx=i*(size+center+gap)*t,dy=kind===0?(1-2*beat)*r*.82*t:0;
+    const dx=i*(size+center+gap)*t*(i===1?followPair(t):1),dy=kind===0?(1-2*beat)*r*.82*t:0;
     const h=kind===2?r*(.085+1.28*beat)*t:0;
     const tint=lerp(t*beat,.52,blend);
     return {x:dx*(1+xx)+dy*xy,y:dy*(1+yy)+dx*xy,h,size,tint};
@@ -1167,7 +1175,9 @@ function writeTransition(c,b,r,scale,tone,xx,xy,yy){
   // The two serifs become the outer dots. Keep the same wave phase on reversal.
   for(const [i,dot] of glyphs.entries()){
     const tip=(i-1)*full;
-    const along=lerp(tip,dot.x,smooth(t))*clamp(amount);
+    const arrive=i===2?t*followPair(t):t;
+    const end=i===2?dot.x*followPair(amount):dot.x;
+    const along=lerp(tip,end,smooth(arrive))*clamp(amount);
     const across=dot.y*rhythm*clamp(amount);
     dot.x=nx*across;dot.y=-along+ny*across;dot.h*=rhythm*clamp(amount);
     dot.tint*=clamp(amount);
@@ -1256,9 +1266,10 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint()){
     c.lineCap='round';
     for(let i=0;i<(center?4:2);i++){
       const mid=center?i*Math.PI/2:(2*i-1)*Math.PI/2-1.04*spin-.41*(1-sweep)+retreat*.87;
-      c.beginPath();c.arc(0,0,reach,mid-angle,mid+angle);
-      if(edge){c.lineWidth=2*width;c.strokeStyle=borderColor;c.stroke()}
-      c.lineWidth=2*(width-Math.min(edge,width*.38));c.strokeStyle=accent;c.stroke();
+      const phase=center&&i%2?followPair(t):1,w=width*phase;
+      c.beginPath();c.arc(0,0,reach,mid-angle*phase,mid+angle*phase);
+      if(edge){c.lineWidth=2*w;c.strokeStyle=borderColor;c.stroke()}
+      c.lineWidth=2*(w-Math.min(edge,w*.38));c.strokeStyle=accent;c.stroke();
     }
     if(edge)disc(c,0,0,r,tone.border);
     disc(c,0,0,r-edge,washFill(c,tone,r-edge));
@@ -1321,8 +1332,9 @@ function render(c,b,scale,phase,live,mini=false,track=desktop,back=c){
   const breathing=b.effect==='sleep'&&!reduce.matches?Math.sin((now-b.started)*.00235):0;
   const halo=1-.12*press+.14*pop-(.17-.08*breathing)*clamp(p.reaction)*+(b.effect==='sleep');
   if(!mini&&$('diskOn').checked)disc(back,0,0,halo*(1+.24*bloom)*+$('diskSize').value/2,diskColor,(1-.22*b.relaxed)*(1-b.faded)*+$('backing').value/100);
+  const copy=b.effect==='dragCopy',copyAxes=live&&copy?dragStretch(v,press,p.reaction,p.ban):null;
   if(p.ban>0){
-    drawNoDrop(c,+radius.value*.5,+$('edge').value,p.ban,b.effect==='dragCopy'?clamp(p.reaction):0);
+    drawNoDrop(c,+radius.value*.5,+$('edge').value,p.ban,copy?clamp(p.reaction):0,false,copyAxes);
     return;
   }
   const release=(now-b.ringAt)/440;
@@ -1337,7 +1349,7 @@ function render(c,b,scale,phase,live,mini=false,track=desktop,back=c){
   }
 
   c.save();
-  const keepSize=b.effect==='grab'||b.effect==='longPress';
+  const keepSize=copy||b.effect==='grab'||b.effect==='longPress';
   const tap=1-clamp(Math.max((p.axis+p.cross)/r,p.bar/(2.4*r),wheel,p.typing,keepSize?p.reaction:0));
   const scaleOnPress=1+tap*(-.16*press+.18*pop);
   c.scale(scaleOnPress,scaleOnPress);
@@ -1360,8 +1372,8 @@ function render(c,b,scale,phase,live,mini=false,track=desktop,back=c){
     const bend=.19*clamp(p.blend)*(1-.64*active);
     c.rotate(p.heading);c.scale(1+bend,1-.23*bend);c.rotate(-p.heading);
   }
-  const strain=live&&!(p.reaction>0&&(b.effect==='longPress'||b.effect==='busy'))?freedom*active*(p.reaction>0&&b.effect==='grab'?.68:1):0;
-  const xx=v.xx*strain,xy=v.xy*strain,yy=v.yy*strain;
+  const strain=live&&!(p.reaction>0&&(b.effect==='longPress'||b.effect==='busy'))?freedom*active*(p.reaction>0&&(copy||b.effect==='grab')?.68:1):0;
+  const xx=v.xx*strain,xy=copy?0:v.xy*strain,yy=v.yy*strain;
   if(b.handoff){
     paintHandoff(c,b,xx,xy,yy);
     c.restore();return;
@@ -1369,7 +1381,7 @@ function render(c,b,scale,phase,live,mini=false,track=desktop,back=c){
   if(p.reaction>0){
     c.transform(1+xx-.34*yy,1.34*xy,1.34*xy,1+yy-.34*xx,0,0);
     if(b.effect==='grab')c.scale(1+.72*pullX,1-.72*pullX);
-    if(b.effect==='dragCopy')drawAdobe(c,'prCursorID-5',r,accent,color,+$('edge').value,clamp(p.reaction),.72,1);
+    if(copy)drawAdobe(c,'prCursorID-5',r,accent,color,+$('edge').value,clamp(p.reaction),.72,1,'prCursorID-5',1,{stretch:copyAxes});
     else if(b.effect==='grab')drawAdobe(c,'aeHand',r,accent,color,+$('edge').value,clamp(p.reaction),.72,clamp(press));
     else reactionShape(c,b,r,mini,scale,tone);
     c.restore();return;
@@ -1425,13 +1437,18 @@ function toolPreview(c,now,scale,back=c){
       kind,1,{scroll:demoTimer.scroll,scale});
     return;
   }
+  let drag=null;
   if(study?.tools){
-    const v=study.springValues,k=+$('otherDeform').value*.01;
-    c.transform(1+k*(v.xx-.34*v.yy),1.34*k*v.xy,1.34*k*v.xy,1+k*(v.yy-.34*v.xx),0,0);
+    const v=study.springValues,k=.68*+$('otherDeform').value*.01*amount,kind=toolKind();
+    if(kind==='aeLayerMove'||kind==='prCursorID-5'||motionKey(kind)==='aeSlip'||adobeMarks[kind]?.family==='edit')drag={stretch:dragStretch(v,1,amount)};
+    else{
+      const xy=/^pr(Slip|Slide)(NA)?$/.test(kind)?0:1.34*k*v.xy;
+      c.transform(1+k*(v.xx-.34*v.yy),xy,xy,1+k*(v.yy-.34*v.xx),0,0);
+    }
   }
   drawAdobe(c,toolKind(),+radius.value/2,accent,color,+$('edge').value,amount,.72,press,
     previousTool||toolKind(),!previousTool||reduce.matches?1:clamp((now-toolStart)/transitionMs),
-    study?.tools?{trial:trialPose(now)}:!reduce.matches&&now-pulseAt<zoomCycle?{zoom:zoomStage(now-pulseAt,zoomResume),wheel:zoomPulse(now)}:
+    study?.tools?drag:!reduce.matches&&now-pulseAt<zoomCycle?{zoom:zoomStage(now-pulseAt,zoomResume),wheel:zoomPulse(now)}:
       toolAction(toolKind(),holdingPick?Math.min(now-clickAt,195):now-clickAt));
 }
 function draw(canvas,large,now){
@@ -1568,9 +1585,9 @@ function tick(now){
   }
   moving=stepBody(cursorBody,step,wheel)||moving;
   const slow=previewRate!==1&&!soft,delta=dt*previewRate;
-  if(study&&!soft){
+  if(study&&!soft&&!study.still){
     advanceStudy(study,delta,bounce);
-    moving=true;
+    moving=!study.still||moving;
   }
   const idleChanged=idleStage(sample,delta,soft);
   const previewStep=slow?springStep(delta,6800/+duration.value,damping):step;
@@ -1964,27 +1981,33 @@ const motionHints={
   duration:'Чем больше время, тем дольше точка меняет форму.',
   spring:'Отскок виден в конце перехода, когда форма возвращается к своему размеру.',
   dotDeform:'Точка вытягивается при разгоне и собирается на поворотах.',
-  otherDeform:'Смотри, как меняется расстояние между точками при движении.',
+  otherDeform:'Сдвинь ползунок, чтобы увидеть растяжение и возврат в покой.',
   stretch:'Чем выше инерция, тем позже хвост поворачивает вслед за точкой.',
   scrollSize:'Длина меняется по обеим осям прокрутки.'
 };
 function motionSequence(control){
   if(!morph.checked)return ['dot'];
   if(control==='scrollSize')return ['scrollY','scrollX','dot'];
-  if(app&&control!=='stretch'&&control!=='dotDeform')return trials[app][trialIndex[app]].slice(0,2);
-  if(control==='otherDeform')return ['resizeEdge','move'];
+  if(control==='otherDeform')return [app==='ae'?'aeLayerMove':app==='pr'?'prSlip':'move'];
+  if(app&&!['stretch','dotDeform','feel'].includes(control))return app==='ae'?
+    ['aeHandPointSlider','aeResizeHorizontal','aeTextEdit','aeResizeHorizontal']:
+    ['prRazor','prRazorNA','prRazor','prIn','prRollingTrim','prOut','prIn','prSlip','prSlide','prSlip'];
   if(['feel','dotDeform','stretch'].includes(control))return ['dot','link'];
   return ['text','resizeEdge','move','dot','scrollY','dot'];
 }
 function focusMotion(input){
   if(!study||!(input.id in motionHints))return;
   const sequence=motionSequence(input.id);
+  const stopped=study.control==='otherDeform';
   study.control=input.id;
-  if(!sequence.includes(study.tools?toolKind():previewMode)){
+  study.still=false;
+  if(input.id==='otherDeform')study.stopAt=study.time+.95;
+  if(stopped&&input.id!=='otherDeform'||!sequence.includes(study.tools?toolKind():previewMode)){
     cancelPreview(demoTimer);
     demoIndex=-1;
     demoTimer.run();
   }else evaluate();
+  if(input.id==='otherDeform')cancelPreview(demoTimer);
 }
 $('motionPanel').addEventListener('focusin',e=>focusMotion(e.target));
 $('motionPanel').addEventListener('input',e=>focusMotion(e.target));
@@ -2012,10 +2035,8 @@ function play(on,pair=null){
     {...pointerState(),time:0,travel:0,control:morph.checked?'all':'context'}:null;
   $('motionHint').hidden=!study;
   $('tryMotion').hidden=!!study;
-  $('motionTrial').hidden=!study||!app;
   $('toolHint').hidden=$('toolPlay').hidden=!app||!!study;
   $('demo').hidden=!!app&&!study;
-  if(study&&app)trialOptions();
   playbackLabels(on,pair);
   if(on){
     demoIndex=pair||study?-1:0;
@@ -2240,7 +2261,23 @@ document.fonts.ready.then(fit);
 tint(originalPalette,color);tint(accentPalette,accent);tint(diskPalette,diskColor);settings();measure();
 
 const host=window.chrome?.webview;
+// The native overlay sees the original wheel axis. Send the test rail in physical client pixels.
+function syncScrollRail(){
+  const r=$('rollX').getBoundingClientRect();
+  const bounds=r.width&&r.height&&!document.querySelector('dialog[open]')
+    ?[r.left,r.top,r.right,r.bottom].map(v=>Math.round(v*devicePixelRatio)):null;
+  host.postMessage({type:'scrollRail',bounds});
+}
 if(host){
+  const railObserver=new ResizeObserver(()=>{
+    syncScrollRail();
+    for(const a of $('playground').getAnimations())a.finished.then(syncScrollRail,()=>{});
+  });
+  railObserver.observe($('rollX'));
+  window.addEventListener('scroll',syncScrollRail);
+  window.addEventListener('resize',syncScrollRail);
+  const dialogs=new MutationObserver(syncScrollRail);
+  for(const d of document.querySelectorAll('dialog'))dialogs.observe(d,{attributeFilter:['open']});
   // Only the native overlay can be excluded from captures of the settings window.
   const captureOptions=[$('hideScreenshots'),$('hideVideo')];
   function syncPointer(){

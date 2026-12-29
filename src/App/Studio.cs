@@ -15,6 +15,7 @@ namespace Hypr
         internal readonly WebView2 web=new WebView2 { Dock=DockStyle.Fill, DefaultBackgroundColor=Color.FromArgb(245,227,220) };
         readonly Desktop app;
         internal bool ready;
+        internal int[] scrollRail;
         internal Exception failure;
         internal Action refreshBasic;
         readonly Timer loading=new Timer { Interval=15000 };
@@ -28,6 +29,7 @@ namespace Hypr
             public string data {get;set;}
             public Dictionary<string,object> settings {get;set;}
             public bool? enabled {get;set;}
+            public int[] bounds {get;set;}
             internal Settings ReadSettings(Desktop app)
             {
                 if (!settings.ContainsKey("language")) settings["language"]=app.settings.language;
@@ -173,8 +175,8 @@ namespace Hypr
                 size.AccessibleName=sizeLabel.Text=s.T("Dot diameter, px","Диаметр точки, пикс.");
                 effectsTitle.Text=s.T("Effects","Эффекты");
                 release.Text=s.T("Bounce after dragging","Отскок после перетаскивания");
-                pick.Text=s.T("AE · Eyedropper","AE · Пипетка");
-                pen.Text=s.T("AE · Pen","AE · Перо");
+                pick.Text=s.T("Adobe · Eyedropper","Adobe · Пипетка");
+                pen.Text=s.T("Adobe · Pen","Adobe · Перо");
                 live.Checked=s.enabled; context.Checked=s.context; hotkey.Checked=s.hotkeyOn;
                 release.Checked=s.releaseOn; pick.Checked=s.pickOn;
                 pen.Checked=s.penOn;
@@ -213,6 +215,10 @@ namespace Hypr
                 switch (message.type)
                 {
                     case "ready": loading.Stop(); ready=true; app.Send(); break;
+                    case "scrollRail":
+                        scrollRail=message.bounds;
+                        app.SetWindow(Handle);
+                        break;
                     case "settings":
                         if (ready && message.settings!=null)
                         {

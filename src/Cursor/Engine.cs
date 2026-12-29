@@ -171,8 +171,8 @@ namespace Hypr
         bool SampleColor(Input f,Settings s,double now)
         {
             var m=state.motion;
-            bool enabled=s.pickOn && s.aeOn && s.context;
-            bool picking=enabled && state.kind=="aePick";
+            bool enabled=s.pickOn && (s.aeOn || s.prOn) && s.context;
+            bool picking=enabled && (s.aeOn && state.kind=="aePick" || s.prOn && state.kind=="prPick");
             bool click=picking && (f.taps&1)!=0;
             if(click)pickPoint=f.p;
             int before=m.picked;
@@ -185,8 +185,8 @@ namespace Hypr
             else
             {
                 sampler.Reset();
-                bool visible=m.b.effect=="aePick" && m.b.value.reaction>0;
-                for(int i=0;i<m.b.count;i++)visible|=m.b.sources[i]=="aePick";
+                bool visible=PointerHistory.Picker(m.b.effect) && m.b.value.reaction>0;
+                for(int i=0;i<m.b.count;i++)visible|=PointerHistory.Picker(m.b.sources[i]);
                 if(!enabled || !visible && (age>=440 || state.kind!="dot" || s.reduced))m.picked=-1;
             }
             return before!=m.picked || age<440 && !(age==195 && f.left);
@@ -209,7 +209,7 @@ namespace Hypr
                 bool resume=panel!=IntPtr.Zero && panel==lastPanel && lastScale==scale && s==last &&
                     now-lastFrame<=120 && !f.left && !f.middle &&
                     (f.browser && state.motion.web.action!=WebAction.None ||
-                     f.kind==state.kind && f.kind.StartsWith("ae",StringComparison.Ordinal));
+                     f.kind==state.kind && Motion.Adobe(f.kind));
                 if (!resume) state.Reset(f.p,scale,now);
             }
             else if (rescale || pointer.NeedsRedraw) state.motion.Place(f.p.x/scale,f.p.y/scale);
@@ -225,10 +225,10 @@ namespace Hypr
                 f.p.x!=previous.x || f.p.y!=previous.y || f.taps!=0)
                 Draw(s,now,scale,f.p);
             shrinkAt=-1;
-            bool pen=s.context && s.aeOn && s.penOn && PointerHistory.Pen(state.kind);
+            bool pen=s.context && s.penOn && PointerHistory.Pen(state.kind) && (state.kind[0]=='p'?s.prOn:s.aeOn);
             if (!s.reduced)
             {
-                if ((f.taps&1)!=0 && (pen || s.ripple && !(s.pickOn && state.kind=="aePick")))
+                if ((f.taps&1)!=0 && (pen || s.ripple && !(s.pickOn && PointerHistory.Picker(state.kind))))
                     StartRing(f,s,now,scale,false,pen);
                 if (s.ripple && s.context && (f.taps&2)!=0) StartRing(f,s,now,scale,true);
             }
@@ -240,7 +240,7 @@ namespace Hypr
                 l.Capture(hideFromCapture);
                 l.Begin(w.scale,76);
                 if (!s.reduced && (w.penBorder!=null ?
-                    s.context && s.aeOn && s.penOn && Wave.Pen(l.bits,l.width,l.stride,w.scale,now-w.start,w.diameter,w.color,w.penBorder,s.edge) :
+                    s.context && (s.aeOn || s.prOn) && s.penOn && Wave.Pen(l.bits,l.width,l.stride,w.scale,now-w.start,w.diameter,w.color,w.penBorder,s.edge) :
                     s.ripple && Wave.Draw(l.bits,l.width,l.stride,w.scale,now-w.start,w.diameter,w.inward,w.color)))
                     l.Present(w.point,pointer.Handle);
                 else { l.Hide(); w.color=null; }
@@ -273,7 +273,7 @@ namespace Hypr
 
         internal static IntPtr RootAt(XY point) { return GetAncestor(WindowFromPoint(point),2); }
 
-        static bool AdobeEnabled(Settings s,string app)
+        internal static bool AdobeEnabled(Settings s,string app)
         {
             return s.context && (app=="ae" && s.aeOn || app=="pr" && s.prOn);
         }
@@ -294,8 +294,8 @@ namespace Hypr
             }
             if (browser!=null) return browser;
             if (!AdobeEnabled(s,app)) return null;
-            string kind=catalog.Identify(app,cursor);
-            if(f.left && kind=="aeResizeHorizontal")f.timelineDrag=catalog.HorizontalHandle(cursor);
+            string kind=catalog.IdentifyResource(app,cursor,out f.prResource);
+            if(kind=="aeResizeHorizontal")f.timelineDrag=catalog.HorizontalHandle(cursor);
             f.prSelect=kind=="prSelect";
             if (kind=="aeSelect" || f.prSelect) return "dot";
             return kind ?? (catalog.Visible(cursor)?"dot":null);
@@ -310,6 +310,11 @@ namespace Hypr
         {
             return window!=IntPtr.Zero && window==root && InClient(window,p);
         }
+        internal static bool OnScrollRail(IntPtr window,IntPtr root,XY p,int[] bounds)
+        {
+            return bounds!=null && bounds.Length==4 && window!=IntPtr.Zero && window==root &&
+                ScreenToClient(window,ref p) && p.x>=bounds[0] && p.y>=bounds[1] && p.x<bounds[2] && p.y<bounds[3];
+        }
         internal static bool InClient(IntPtr window,XY p)
         {
             Rect rect;
@@ -319,6 +324,7 @@ namespace Hypr
 
         internal volatile Settings settings;
         internal IntPtr studio;
+        internal volatile int[] scrollRail;
         readonly Action<string> onError;
         readonly Thread thread;
         volatile bool stopping;
@@ -378,6 +384,7 @@ namespace Hypr
                                 f.left=mouse.PrimaryDown;
                                 string kind=shapes.Identify(info,out f.angle);
                                 bool arrow=kind=="dot";
+                                bool horizontal=kind=="resize" && f.angle==0;
                                 if (kind!=null) lastAngle=f.angle;
                                 else f.angle=lastAngle;
                                 IntPtr window=Interlocked.CompareExchange(ref studio,IntPtr.Zero,IntPtr.Zero);
@@ -411,13 +418,21 @@ namespace Hypr
                                         if(kind=="resize")lastAngle=f.angle;
                                     }
                                     if (kind==null) kind=ShellFallback(info,scene.pointer.IsShell(root));
+                                    // CEP numeric fields use CSS ew-resize. Chromium's col-resize is a separate resource.
+                                    string cep=horizontal && s.context ? mouse.CepNumber(target,root,s) : null;
+                                    if(cep!=null)kind=cep;
+                                    mouse.ReadPointer(ref f);
+                                    f.kind=kind;
+                                    mouse.CheckTimelineDrag(ref f,target,root);
                                     if(s.context && s.aeOn && root==focus && mouse.SpaceDown && mouse.AdobeApp(root)=="ae")
                                         history.PlaybackKey(now);
                                     if (history.HasTool || kind!=null && !arrow)
                                     {
-                                        bool active=s.context && s.aeOn && !(root==focus && (arrow || f.left) && mouse.Selecting);
+                                        bool active=s.context && history.ToolEnabled(s,kind) && !(root==focus && (arrow || f.left) && mouse.Selecting);
                                         bool centering=active && root==focus && (kind=="aeCamera" || kind=="aeOrbit") && mouse.Centering;
-                                        kind=history.ResolveTool(kind,arrow && active,target,f.p,now,active && f.left && focus==root,centering,root);
+                                        bool uninterrupted=root==focus && !history.ChangedFocus(focus) && !f.activity && f.taps==0 && f.wheel==0 && !f.middle;
+                                        kind=history.ResolveTool(kind,arrow && active,target,f.p,now,active && f.left && focus==root,
+                                            centering,root,f.timelineDrag,uninterrupted,cep!=null);
                                     }
                                     f.cancelTyping=history.ChangedFocus(focus);
                                     bool typing=!f.cancelTyping && scene.IsTyping(s,now);
@@ -425,6 +440,8 @@ namespace Hypr
                                     if (f.kind!=null)
                                     {
                                         mouse.Read(ref f,s,now,target,root,typing,focus);
+                                        // WebView redirects the wheel on this rail after the native hook sees it.
+                                        if(f.wheel!=0 && OnScrollRail(window,root,f.p,scrollRail)) f.horizontal=true;
                                         if (!history.Accept(f,kind==null,root,focus,now,typing)) f.kind=null;
                                     }
                                 }

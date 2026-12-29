@@ -289,6 +289,9 @@ namespace Hypr
         }
         Ink ink;
 
+        // Catch up before pan (.75) and typing (.8) can hand off to their exit paths.
+        static double FollowPair(double t) { return .2+.8*Smooth(t/.74); }
+
         void Paint(double diameter, double press = 0)
         {
             double grip = Clamp(p.grip);
@@ -300,7 +303,8 @@ namespace Hypr
             double cos = Math.Cos(p.angle), sin = Math.Sin(p.angle);
             double xx = 1 + ink.xx, xy = ink.xy, yy = 1 + ink.yy;
             double hx = span * (xx * cos + xy * sin), hy = span * (yy * sin + xy * cos);
-            double vx = cross * (xy * cos - xx * sin), vy = cross * (yy * cos - xy * sin);
+            double second = cross>0 ? cross*FollowPair(span*Math.Sqrt(2)/(2*r+.36*p.gap)) : 0;
+            double vx = second * (xy * cos - xx * sin), vy = second * (yy * cos - xy * sin);
             if(cross>0 && axis>0)
             {
                 // The second pair peels away from the first two beads during resize to move.
@@ -553,12 +557,8 @@ namespace Hypr
 
         static double TypingBeat(int style,double time,int i)
         {
-            if(style==0)return .5+.5*Math.Sin(time-i*1.45);
-            double phase=time*.13-i*(style==1?.18:.145);
-            phase-=Math.Floor(phase);
-            // Pulse passes the weight along once. Rhythm answers each stroke with a shorter beat.
-            if(style==1)return Bump(phase,0,.235,.74)+.105*Bump(phase,.74,.842,1);
-            return Bump(phase,0,.19,.56)+.38*Bump(phase,.49,.665,.97);
+            double wave=.5+.5*Math.Sin(time-i*1.45);
+            return style==1?wave*wave:style==2?Smooth(wave):wave;
         }
 
         void TypingLayout(double r, double t, double time, double blend, double xx, double xy, double yy)
@@ -569,6 +569,7 @@ namespace Hypr
             {
                 double beat = TypingBeat(body.typing,time,i), size = r * (1 + pulse * beat);
                 double dx = i * (size + center + p.gap) * t;
+                if(i==1)dx*=FollowPair(t);
                 double dy = body.typing == 0 ? (1-2*beat) * r * .82 * t : 0;
                 glyphs[i + 1] = new Glyph {
                     x = dx * (1 + xx) + dy * xy, y = dy * (1 + yy) + dx * xy,
@@ -611,7 +612,9 @@ namespace Hypr
             {
                 Glyph dot = glyphs[i];
                 double tip = (i - 1) * full;
-                double along = Lerp(tip, dot.x, Smooth(t)) * Clamp(amount);
+                double arrive=i==2 ? t*FollowPair(t) : t;
+                double end=i==2 ? dot.x*FollowPair(amount) : dot.x;
+                double along = Lerp(tip, end, Smooth(arrive)) * Clamp(amount);
                 double across = dot.y * ink.rhythm * Clamp(amount);
                 dot.x = ink.nx * across; dot.y = -along + ink.ny * across; dot.h *= ink.rhythm*Clamp(amount);
                 dot.tint*=Clamp(amount);
@@ -717,7 +720,9 @@ namespace Hypr
                 for (int i = 0; i < (pan ? 4 : 2); i++)
                 {
                     double mid = pan ? i * Pi / 2 : (2 * i - 1) * Pi / 2 - 1.04 * spin - .41 * (1 - sweep) + retreat * .87;
-                    Stroke(tile, 0, width, accent, Math.Min(edge, width * .38), 1, reach, mid, angle);
+                    double phase=pan && i%2==1 ? FollowPair(t) : 1;
+                    double w=width*phase;
+                    Stroke(tile, 0, w, accent, Math.Min(edge, w * .38), 1, reach, mid, angle*phase);
                 }
                 Capsule(0, 0, 0, r, normal, edge);
             }
@@ -868,7 +873,8 @@ namespace Hypr
                     double flex=.68;
                     if(p.typing>0)flex*=1-Smooth(p.typing/(p.typing+p.reaction));
                     xx*=flex;xy*=flex;yy*=flex;
-                    if(body.effect=="aeSlip" || body.effect=="prSlip" || body.effect=="prSlipNA" ||
+                    if(body.effect=="aeLayerMove" || body.effect=="prCursorID-5" ||
+                        body.effect=="aeSlip" || body.effect=="prSlip" || body.effect=="prSlipNA" ||
                         body.effect=="prSlide" || body.effect=="prSlideNA") xy=0;
                     if(body.effect=="aeHand" || body.effect=="prHand" || body.effect=="prFist")
                     {

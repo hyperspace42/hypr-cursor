@@ -7,15 +7,19 @@
 - Give **Busy** and **Working in background** the same curved smear as the main dot and a weighted companion that continues orbiting when the pointer stops.
 - Morph between scrolling, zooming in and zooming out on Adobe timelines. Keep the pointer visible during a held layer reorder in After Effects.
 - Let the leading bead grow during a horizontal value drag in After Effects. Ease back to equal bead sizes when the drag stops.
-
 - Keep undo and redo inside the current caret or numeric control. Preserve the existing orbit on the plain dot.
+- Use the approved transitions for numeric adjustment, text tools, razor availability, trim, slip and slide. Keep both sides of a rolling edit connected to one pivot.
+- Share artwork and timing across matching After Effects and Premiere Pro tools. Preview future experiments outside the desktop app.
+- Stagger detached marks within the existing transition time. Show the difference between Lift, Extract and Insert below the hotspot.
 
-## Design review · Adobe transitions
+### Publication checklist
 
-Compare **Before** and **After** in **Motion** at normal and quarter speed. Check both directions before choosing which paths to bring to the desktop.
+After visual approval, refresh the English README, interface screenshot, animation reel and transition examples from the approved build. Keep the eyedropper in the reel and omit the pen. Check the downloads and version numbers before publishing the Windows update.
 
-- After Effects covers numeric rails to beads, beads to text, and horizontal to vertical text.
-- Premiere Pro covers Razor to unavailable Razor, Trim In to Trim Out, and Slip to Slide.
+## Next update
+
+- **Interactive tools** — follow the After Effects eyedropper example. Show feedback while the user acts, then settle on release. Prototype a rotation arc that follows the drag, a pen tangent that follows the handle and a timeline scrub indicator that responds to direction and speed. Use observable tool signals and avoid suggesting exact values the app cannot read.
+- **Backspace, Delete and Enter** — prototype only for the plain dot, typing indicator and text caret. Backspace pulls inward from the left, Delete from the right and Enter drops into the next line. Preserve the current silhouette and hotspot. Check held keys, rapid corrections, repeated line breaks, modifier shortcuts and interruptions by other tools. Leave these reactions out of the 2.5 build.
 
 ## Planned after 2.5
 

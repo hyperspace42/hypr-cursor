@@ -1,5 +1,6 @@
-function drawNoDrop(c,r,edge,k,copy=0,layer=false){
+function drawNoDrop(c,r,edge,k,copy=0,layer=false,stretch=null){
   const ease=t=>smooth(clamp(t));
+  const sx=1+(stretch?.x||0),sy=1+(stretch?.y||0);
   let outer=r*(1+1.18*k),rim=Math.min(edge,r*.46);
   const band=.56*r*ease(k/.84),slash=ease((k-.22)/.78);
   let span=(outer-rim-band*.5)*slash,angle=-Math.PI*.25;
@@ -13,8 +14,8 @@ function drawNoDrop(c,r,edge,k,copy=0,layer=false){
     angle*=ease((turn-.05)/.71);
     function rail(bar,i,outline){
       const move=ease((turn-.095*i)/.84);
-      x=r*(1-move)*(bar.x+bar.a)*.5+lift;y=r*(1-move)*bar.y-lift;
-      span=lerp(r*(bar.a-bar.x)*.5,outer-rim-band*.5,move)*(1-.19*Math.sin(Math.PI*move));
+      x=r*(1-move)*(bar.x+bar.a)*.5*sx+lift;y=r*(1-move)*bar.y*sy-lift;
+      span=lerp(r*(bar.a-bar.x)*.5*sx,outer-rim-band*.5,move)*(1-.19*Math.sin(Math.PI*move));
       const edgeWidth=Math.min(edge,.44*r*bar.w)*(1-ease((turn-.6)/.31));
       const width=lerp(r*bar.w,band*.48+edgeWidth,move);
       stroke(outline?width:width-edgeWidth,outline?borderColor:accent);
@@ -31,8 +32,8 @@ function drawNoDrop(c,r,edge,k,copy=0,layer=false){
     const turn=clamp(k),travel=1-turn,join=ease(copy/.16),lift=ease(turn/.055)*ease(copy/.32);
     outer+=r*(coreWidth-1)*travel;
     rim=lerp(rim,Math.min(edge,.44*r*coreWidth),travel);
-    x=r*travel*join*lerp((read(0)+read(2))*.5,2.48,lift);
-    y=r*travel*join*lerp(read(1),2.48,lift);
+    x=r*travel*join*lerp((read(0)+read(2))*.5*sx,2.48,lift);
+    y=r*travel*join*lerp(read(1)*sy,2.48,lift);
     angle*=lerp(1,ease((turn-.14)/.7),join);
     const half=r*lerp((read(2)-read(0))*.5,.98,lift);
     span=lerp(span,lerp(half,outer-rim-.5*band,turn),join);

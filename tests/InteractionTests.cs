@@ -92,6 +92,11 @@ namespace Hypr
                 Check(history.Candidate(null,info,window,focus,3304)==null,"hidden pointer after timeout");
             }
             var shortcut=new Input {kind="text",activity=true};
+            keyboard.ReadKeys(ref shortcut,3460,vk=>vk==17 || vk==16 || vk==67);
+            Check(shortcut.shortcut==null,"Ctrl+Shift+C is not copy");
+            keyboard.ReadKeys(ref shortcut,3470,vk=>vk==17 || vk==67);
+            Check(shortcut.shortcut==null,"releasing Shift during pre-compose is not copy");
+            keyboard.ReadKeys(ref shortcut,3480,vk=>vk==17);
             keyboard.ReadKeys(ref shortcut,3500,vk=>vk==17 || vk==67);
             Check(shortcut.shortcut=="copy" && shortcut.chars==0,"copy is not typing");
             shortcut.shortcut=null;
@@ -177,6 +182,7 @@ namespace Hypr
             Check(combined.escape,"cancel held gesture");
             keyboard.Wheel(120,false,false,false,false);
             keyboard.Wheel(120,true,false,false,false);
+            keyboard.ReadPointer(ref combined);
             keyboard.Read(ref combined,settings,4100,IntPtr.Zero,IntPtr.Zero);
             Check(combined.horizontal && combined.wheel==120,"batched change of wheel axis");
             keyboard.Clear();
@@ -224,6 +230,55 @@ namespace Hypr
                 Check(zoom.zoom==null && !zoom.horizontal,"wheel outside viewer and timeline");
             }
         }
+        static void CheckAdobeRest()
+        {
+            var history=new PointerHistory();
+            var panel=(IntPtr)8;
+            var p=new XY(200,100);
+            foreach(string k in new[]{"aeCamera","aeTextEdit","aeHand","aeHandPointSlider","aePen","aeTrim",
+                "prRazor","prIn","prOut","prRollingTrim","prExtract","prHandPointSlider","prSlip","prHand"})
+            {
+                history.Clear();
+                history.ResolveTool(k,false,panel,p,0);
+                foreach(int ms in new[]{45,125,454,5000,30000})
+                    Check(history.ResolveTool("dot",true,panel,p,ms)==k,"stationary arrow erased "+k);
+                p.x++;
+                Check(history.ResolveTool("dot",true,panel,p,30001)=="dot","stuck after leaving "+k);
+                history.ResolveTool(k,false,panel,p,31000);
+                Check(history.ResolveTool("dot",false,panel,p,31001)=="dot","explicit selection after "+k);
+                history.ResolveTool(k,false,panel,p,32000);
+                Check(history.ResolveTool("dot",true,panel,p,33000,quiet:false)=="dot" &&
+                    history.ResolveTool("dot",true,panel,p,33001)=="dot","input interrupted "+k);
+                history.ResolveTool(k,false,panel,p,34000);
+                Check(history.ResolveTool("dot",true,(IntPtr)9,p,34001)=="dot","panel exit "+k);
+            }
+            foreach(string k in new[]{"prCursorID-5","aeLayerMove","prFistNo","prUIFInsert","prNo"})
+            {
+                history.ResolveTool(k,false,panel,p,0);
+                Check(history.ResolveTool("dot",true,panel,p,500)=="dot","stale drop "+k);
+            }
+            foreach(string app in new[]{"ae","pr"})
+            {
+                string slider=app+"HandPointSlider",drag=app+"ResizeHorizontal";
+                history.Clear();
+                // CEP trace: the horizontal handle disappears 107 ms into a press, then stays missing during capture.
+                Check(history.ResolveTool(slider,false,panel,p,57300,cepHandle:true)==slider &&
+                    history.ResolveTool(slider,false,panel,p,57877,true,cepHandle:true)==slider &&
+                    history.ResolveTool("dot",true,panel,p,57984,true)==slider,"CEP number pressed");
+                p.x+=4;
+                Check(history.ResolveTool("dot",true,panel,p,58000,true,quiet:false)==drag,"CEP captured drag");
+                p.x-=4;
+                Check(history.ResolveTool("dot",true,panel,p,59780,true)==drag &&
+                    history.ResolveTool(slider,false,panel,p,59788,cepHandle:true)==slider &&
+                    history.ResolveTool("dot",true,panel,p,59820)==slider &&
+                    history.ResolveTool("dot",true,panel,p,65000)==slider,"CEP release and idle");
+                Check(history.ResolveTool("dot",true,panel,p,65100,true)==slider &&
+                    history.ResolveTool("text",false,panel,p,65200)=="text","CEP click opens editor");
+                history.ResolveTool(slider,false,panel,p,66000,cepHandle:true);
+                Check(history.ResolveTool("resize",false,panel,p,66005)=="resize","real column divider");
+            }
+        }
+
         static void CheckAfterEffects()
         {
             var history=new PointerHistory();
@@ -245,6 +300,17 @@ namespace Hypr
                 read("aeOrbit",252)=="aeOrbit","suppress temporary Ctrl+Alt cameras only");
             history.Clear();
             const string number="aeHandPointSlider";
+            Func<double,bool,string> handle=(t,held)=>history.ResolveTool("aeResizeHorizontal",false,panel,p,t,held,timelineHandle:true);
+            Check(handle(0,false)=="aeTrim" && read("dot",107)=="aeTrim" && handle(232,false)=="aeTrim" &&
+                read("dot",5000)=="aeTrim" && handle(5100,true)=="aeTrim","AE edge survives stationary arrows");
+            p.y+=10;
+            Check(read("dot",5110)=="dot" && handle(5120,false)=="aeTrim" && read("aePen",5121)=="aePen",
+                "leave the edge on movement or a real tool change");
+            read(number,5130);
+            Check(handle(5140,true)==number,"a number press precedes the shared horizontal handle");
+            p.x+=10;
+            Check(handle(5160,true)=="aeResizeHorizontal" && handle(5200,true)=="aeResizeHorizontal","preserve numeric scrub");
+            history.Clear();
             read(number,300);
             Check(read("working",375)==number && read("aeTextEdit",386)==number &&
                 read("dot",405)==number && read(number,415)==number,"uninterrupted number hover");
@@ -299,7 +365,8 @@ namespace Hypr
             history.ResolveTool("aeResizeHorizontal",false,panel,p,405,true);
             p.x+=10;
             Check(history.ResolveTool("aeResizeHorizontal",false,panel,p,414,true)=="aeResizeHorizontal" &&
-                read(number,415)==number && read("dot",610)=="dot","a real scrub cannot open an editor");
+                read(number,415)==number && read("dot",610)==number &&
+                history.ResolveTool("dot",false,panel,p,620)=="dot","a real scrub keeps hover until selection without opening an editor");
             foreach(var k in new[]{"aeHandPointSlider","aeResizeHorizontal","aePen","aeHand"})
             {
                 read(k,520);
@@ -328,7 +395,14 @@ namespace Hypr
             read("aeSlip",7400);
             Check(read("text",7410)=="text" && read("dot",7420)=="dot","AE text");
             read("aeSlip",7500); history.Clear();
-            Check(read("dot",7510)=="dot" && read("prSlip",7520)=="prSlip" && read("dot",7530)=="dot","AE reset and Premiere");
+            Check(read("dot",7510)=="dot" && read("prSlip",7520)=="prSlip" && read("dot",7530)=="prSlip","AE reset and Premiere");
+            read("prHandPointSlider",7540);
+            Check(history.ResolveTool("prResizeHorizontal",false,panel,p,7550,true)=="prHandPointSlider" &&
+                read("prTextEdit",7560)=="text","Premiere in-place numeric editor");
+            read("prPick",7570);
+            history.Accept(new Input{kind="prPick",p=p,taps=1,left=true},false,panel,panel,7571);
+            Check(history.ResolveTool("dot",true,panel,p,7580,true)=="prPick","Premiere picker held on click");
+            CheckAdobeRest();
             read("aePick",7600);
             history.Accept(new Input{kind="aePick",p=p,taps=1},false,panel,panel,7610);
             Check(read("dot",7630)=="aePick" && read("dot",7760)=="dot","return from a stationary pick");
@@ -347,7 +421,7 @@ namespace Hypr
             p.x+=3;
             Check(read("dot",7810)=="aePen" && read("dot",7844)=="aePen" && read("dot",7845)=="dot",
                 "filter brief AE arrow gaps without holding a moving pointer for another 120 ms");
-            foreach(string pen in new[]{"aePen","aePenAdd"})
+            foreach(string pen in new[]{"aePen","aePenAdd","prPen","prPenAdd"})
             {
                 read(pen,8000);
                 foreach(string k in new[]{"dot","move",null,"dot"})
@@ -378,6 +452,36 @@ namespace Hypr
             f.kind="dot";f.left=false;
             model.Step(f,s,1505,.005,1);
             Check(model.kind=="dot","release layer reorder");
+        }
+
+        static void CheckPremiereDrop()
+        {
+            var model=new Interactions();
+            var options=new Settings();
+            model.Reset(new XY(),1,0);
+            bool held=false;
+            Func<int,string,bool,string> sample=(ms,name,down)=>{
+                string tool=name==null?"dot":AdobeTools.Kind("pr",name);
+                var f=new Input {kind=tool=="prSelect"?"dot":tool,prResource=name,left=down,taps=down&&!held?1:0};
+                model.Step(f,options,ms,.005,1);
+                held=down;
+                return model.kind;
+            };
+            const string plus="prCursorID-5";
+            Check(sample(0,null,true)=="dot" && sample(47,"FistNo",true)=="forbidden" &&
+                sample(202,"UIFOverlay",true)==plus,"Project audio enters the timeline");
+            Check(sample(215,"FistNo",true)==plus && sample(246,"UIFOverlay",true)==plus &&
+                sample(310,"FistNo",true)==plus && sample(403,"FistNo",true)==plus &&
+                sample(404,"UIFOverlay",true)==plus,"track boundary flicker");
+            Check(sample(420,"FistNo",true)==plus && sample(560,"FistNo",true)=="forbidden" &&
+                sample(580,"UIFOverlay",true)==plus,"sustained invalid drop and re-entry");
+            Check(sample(600,"UIFOverlay",false)=="dot" && sample(610,"FistNo",false)=="dot" &&
+                sample(650,null,true)=="dot" && sample(680,"UIFOverlay",true)=="dot" &&
+                sample(720,"UIFOverlay",true)=="dot","moving an existing clip stays a dot");
+            Check(sample(760,"Fist",true)=="prFist" && sample(780,"Hand",true)=="prHand","regular grab and pan");
+            Check(sample(810,null,false)=="dot" && sample(830,"FistNo",true)=="forbidden" &&
+                sample(880,"FistAdd",true)==plus && sample(940,"FistAdd",false)=="dot" &&
+                AdobeTools.Kind("pr","FistAdd")==plus,"subtitle import and release");
         }
 
         static void CheckTimelineZoom()
@@ -515,7 +619,7 @@ namespace Hypr
         }
         static void CheckUndo()
         {
-            foreach (string tool in new[]{"aePen","prHand"})
+            foreach (string tool in new[]{"aePen","prHand","prRazorNA"})
             {
                 var s=new Settings();
                 var model=new Interactions();
@@ -525,18 +629,18 @@ namespace Hypr
                 double normal=model.motion.b.value.reaction;
                 f.undo=true;
                 model.Step(f,s,20,.01,1);
-                Check(model.kind==tool && Math.Abs(model.motion.b.value.reaction/normal-(tool=="aePen"?2.2:2))<.0001,
+                Check(model.kind==tool && Math.Abs(model.motion.b.value.reaction/normal-(tool=="prRazorNA"?2:2.2))<.0001,
                       "undo speed "+tool);
                 f.undo=false;
                 double before=model.motion.b.value.reaction;
                 model.Step(f,s,420,.01,1);
                 Check(Math.Abs(model.motion.b.value.reaction-before-normal)<.0001,"undo speed expires");
-                f.kind=tool=="aePen"?"aeHand":"prPen";
+                f.kind=tool=="aePen"?"aeHand":tool=="prHand"?"prPen":"prSlide";
                 model.Step(f,s,430,.01,1);
                 double step=model.motion.b.toolProgress;
                 f.undo=true;
                 model.Step(f,s,440,.01,1);
-                Check(step>0 && step<1 && Math.Abs(model.motion.b.toolProgress/step-(tool=="aePen"?2.2:2))<.0001,
+                Check(step>0 && step<1 && Math.Abs(model.motion.b.toolProgress/step-(tool=="prRazorNA"?2:2.2))<.0001,
                       "undo between tools "+tool);
             }
         }
@@ -777,6 +881,7 @@ namespace Hypr
             CheckActionReplays();
             CheckTimelineZoom();
             CheckLayerDrag();
+            CheckPremiereDrop();
             CheckEffects();
             CheckUndo();
             CheckAfterEffects();

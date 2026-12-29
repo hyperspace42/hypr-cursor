@@ -1,9 +1,41 @@
 using System;
+using System.Linq;
 
 namespace Hypr
 {
     internal static class DragTransitionTests
     {
+        static unsafe void HeldStretch(Renderer renderer,string kind,int hz)
+        {
+            var motion=new Motion();
+            var options=new Settings { diskOn=false, size=8 };
+            motion.Reset(0,0);
+            Func<int,byte[]> frame=deform=>{
+                options.otherDeform=deform;
+                var pixels=new byte[96*96*4];
+                fixed(byte* ptr=pixels)renderer.Draw((IntPtr)ptr,96,96,384,2,motion,options,1000);
+                return pixels;
+            };
+            for(int i=1;i<=hz;i++)
+                motion.Tick(options,kind,360.0*i/hz,480.0*i/hz,true,0,0,0,1000.0*i/hz,1.0/hz);
+            var still=frame(0);
+            var normal=frame(100);
+            var high=frame(150);
+            if(still.SequenceEqual(normal) || normal.SequenceEqual(high))
+                throw new InvalidOperationException("Held stretch range lost: "+kind+" at "+hz);
+            motion.springValues.xy*=-1;
+            if(!high.SequenceEqual(frame(150)))
+                throw new InvalidOperationException("Diagonal drag tilted "+kind);
+            for(int y=40;y<56;y++)
+            for(int x=40;x<56;x++)
+                if(still[(y*96+x)*4+3]!=high[(y*96+x)*4+3])
+                    throw new InvalidOperationException("Drag moved the hotspot: "+kind);
+            for(int i=1;i<=hz;i++)
+                motion.Tick(options,kind,360,480,true,0,0,0,1000+1000.0*i/hz,1.0/hz);
+            if(!frame(0).SequenceEqual(frame(150)))
+                throw new InvalidOperationException("Held stretch did not settle: "+kind);
+        }
+
         internal static unsafe void Run()
         {
             const int n=96;
@@ -45,6 +77,8 @@ namespace Hypr
 
             foreach(int hz in new[]{60,144,240})
             {
+                foreach(string kind in new[]{"aeLayerMove","prCursorID-5","aeSlip","prSlip"})
+                    HeldStretch(renderer,kind,hz);
                 model.Reset(input.p,1,0);
                 double last=0;
                 for(int i=1;i<=hz*3;i++)
