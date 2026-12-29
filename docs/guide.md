@@ -10,7 +10,7 @@ hypr Cursor turns the Windows pointer into a dot that changes shape as you work.
 2. Run `hypr Cursor.exe`. Click the tray icon to open settings or right-click it to pause the cursor, change startup behavior, or quit. Closing the settings window leaves the cursor running.
 3. Use **Ctrl+Alt+Shift+F** or the switch in the top bar to toggle between hypr Cursor and the Windows pointer.
 
-Choose **English** or **Русский** next to the theme button in the top bar. New installations start in English. If your existing settings have no language preference, the interface stays in Russian after the upgrade.
+Choose English or Russian next to the theme button in the top bar. New installations start in English. If your existing settings have no language preference, the interface stays in Russian after the upgrade.
 
 To change the shortcut, open **System**, click the current combination, then press the new keys. Use Ctrl, Alt, or Shift with a letter or digit, or a function key from F1 to F24 except F12. While recording, **Esc** cancels and **Backspace** restores the default. The adjacent switch disables the shortcut. In the standalone HTML preview, the shortcut only works while the page has focus.
 
