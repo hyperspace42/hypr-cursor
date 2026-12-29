@@ -10,7 +10,7 @@ let custom=true, color='#161616', accent='#ff7166', diskColor='#959595', shape=0
 let down=false, over=false, lastTarget=null, touch=false;
 let nativePointer=false;
 const showLocalPointer=()=>over&&custom&&!touch&&!nativePointer;
-const point={x:0,y:0},motion={x:0,y:0,lastX:0,lastY:0,gain:0,recoilX:0,recoilY:0,
+const point={x:0,y:0},motion={x:0,y:0,lastX:0,lastY:0,gain:0,travel:0,recoilX:0,recoilY:0,
   slider:{track:0,slider:0,speed:{slider:0}}};
 let pull=null,experiment=null;
 const labels={dot:'Точка',flow:'В движении',link:'Ссылка',text:'Текст',typing:'Набор текста',move:'Движение',grab:'Рука',hold:'Захват',resizeEdge:'Край окна',resize:'Размер',slider:'Ползунок',scrollY:'Скролл по Y',scrollX:'Скролл по X',forbidden:'Недоступное действие',dragCopy:'Копирование при перетаскивании'};
@@ -44,7 +44,7 @@ function previewSpeed(rate){
   for(const alarm of alarms)armPreview(alarm);
   previewDirty=true;wake();
 }
-const springValues={press:0,pop:0,xx:0,xy:0,yy:0,pullX:0,pullY:0,brakeX:0,brakeY:0,recoil:0};
+const springValues={press:0,pop:0,xx:0,xy:0,yy:0,pullX:0,pullY:0,brakeX:0,brakeY:0,recoil:0,lagX:0,lagY:0};
 const trail=[.41,.33,.26].map(f=>({x:0,y:0,vx:0,vy:0,f}));
 const speed={...springValues};
 let shown='link',demoStart=0,previewDirty=true;
@@ -101,7 +101,7 @@ function toolTime(a,b){
   const forward=adobeMarks[b]?.bridge,reverse=adobeMarks[a]?.bridge;
   if(forward&&forward.from===a)return forward.ms;
   if(reverse&&reverse.from===b)return reverse.travel+.2*(reverse.ms-reverse.travel);
-  if(isZoomTool(b))return isZoomTool(a)?130:175;
+  if(isZoomTool(b))return isZoomTool(a)?176:175;
   if(isZoomTool(a))return 175;
   const ae=b.startsWith('ae');
   if(relatedTool(a,b)&&!conflicting(adobeMarks[a],adobeMarks[b]))
@@ -158,9 +158,10 @@ function selectTool(index,out=zoomOut[app],auto=false){
   releaseStart=now;
   const replay=!displayedTool;
   previousTool=replay?'':previousTool&&now<toolStart+transitionMs
-    ?toolBlend(previousTool,displayedTool,clamp((now-toolStart)/transitionMs)):displayedTool;
+    ?toolBlend(previousTool,displayedTool,clamp((now-toolStart)/transitionMs),transitionMs):displayedTool;
   if(replay)entryStart=now;
-  transitionMs=replay?revealTime(next):toolTime(displayedTool,next);
+  transitionMs=replay?revealTime(next):toolTime(displayedTool,next)*(previousTool.scale||1);
+  if(previousTool.scale)previousTool.phaseMs=transitionMs;
   displayedTool=next;
   toolStart=now;
   clickAt=Math.max(now+transitionMs,entryStart+revealTime(next))+80;toolEnd=clickAt+actionTime(next);
@@ -218,13 +219,13 @@ zoom.addEventListener('wheel',e=>{
   zoomPulse(now,Math.min(25.6,Math.abs(e.deltaY)*(e.deltaMode?8.7:.272)));
   pressAtSwitch=0;clickAt=-1e9;toolEnd=now+actionTime(toolKind());wake();
 },{passive:false});
-function toolPressure(ms){
-  return smooth(clamp(ms/110))*(1-smooth(clamp((ms-143)/275)));
+function toolPressure(ms,kind){
+  return smooth(clamp(ms/110))*(1-smooth(clamp((ms-(kind==='aeResizeHorizontal'?645:143))/275)));
 }
 function previewPressure(now){
-  return Math.max(toolPressure(now-clickAt),pressAtSwitch*(1-smooth(clamp((now-releaseStart)/145))));
+  return Math.max(toolPressure(now-clickAt,displayedTool),pressAtSwitch*(1-smooth(clamp((now-releaseStart)/145))));
 }
-function actionTime(kind){return isZoomTool(kind)?zoomCycle:450}
+function actionTime(kind){return isZoomTool(kind)?zoomCycle:kind==='aeResizeHorizontal'?920:450}
 function zoomStage(ms,from=1){
   if(ms<zoomHold)return clamp(from+Math.max(0,ms)/zoomRise);
   return clamp(1-(ms-zoomHold)/zoomRise)+clamp(1+(ms-zoomCycle)/zoomRise);
@@ -232,6 +233,10 @@ function zoomStage(ms,from=1){
 function toolAction(kind,ms){
   if(reduce.matches)return null;
   if(isZoomTool(kind))return {zoom:zoomStage(ms)};
+  if(kind==='aeResizeHorizontal'){
+    const right=smooth(clamp((ms-70)/150)),left=smooth(clamp((ms-315)/190)),stop=smooth(clamp((ms-600)/150));
+    return {scrub:(right-2*left+stop)*clamp(+$('otherDeform').value*.01,0,1.2)};
+  }
   if(kind==='aePick'&&$('pickOn').checked){
     const u=smooth(clamp((ms+260)/240)),amount=smooth(clamp((ms+285)/155))*(1-smooth(clamp((ms-225)/205)));
     const pick=[59,202,181].map((v,i)=>lerp(v,[255,165,61][i],u));
@@ -245,7 +250,7 @@ function drawToolCard(canvas,kind,ms=2000,previous=''){
   c.resetTransform();c.clearRect(0,0,canvas.width,canvas.height);
   c.translate(canvas.width/2,canvas.height/2);c.scale(scale,scale);
   const show=previous?toolTime(previous,kind):revealTime(kind);
-  const amount=clamp(ms<0?-ms/165:ms/show),press=toolPressure(ms-show-80);
+  const amount=clamp(ms<0?-ms/165:ms/show),press=toolPressure(ms-show-80,kind);
   const action=ms<0&&kind==='aeResizeHorizontal'?{closing:true}:toolAction(kind,ms-show-80);
   drawAdobe(c,kind,3,accent,color,+$('edge').value,previous?1:amount,.72,press,
     previous||kind,previous?amount:1,action);
@@ -528,7 +533,8 @@ function evaluate(el=lastTarget){
   if(!demoTimer)previewMode=app?'dot':wheelMode||typingPreview||shown;
   mark(poseButtons,poseButtons.findIndex(b=>b.dataset.pose===previewMode));
   aim(cursorBody,mode);
-  $('state').textContent=experiment?.label||(app?toolName(toolKind(),currentTool()[1]):tr(labels[previewMode]));
+  const wheelState=demoTimer?.scroll && demoTimer.toScroll;
+  $('state').textContent=experiment?.label||(wheelState?tr(labels[demoTimer.scroll]):app?toolName(toolKind(),currentTool()[1]):tr(labels[previewMode]));
   aim(sample,previewMode);
   root.classList.toggle('live-pointer',showLocalPointer());
   wake();
@@ -568,7 +574,7 @@ function aim(b,kind,now=bodyClock(b)){
   b.nextEffect=kind==='working'?'busy':g.reaction?kind:'';
   if(b.nextEffect==='busy')g.background=+(kind==='working');
   const caret=kind==='text';
-  g.tail=+(kind==='dot'||kind==='link');
+  g.tail=+(kind==='dot'||kind==='link'||b.nextEffect==='busy');
   g.gap=gap;
   g.flow=+(kind==='flow');
   g.ink=+(kind==='link'||kind==='longPress'&&b===cursorBody&&held?.kind==='link');
@@ -584,7 +590,10 @@ function aim(b,kind,now=bodyClock(b)){
   }
   const keepAxis=b.resizing&&b.value.axis>0&&(g.tail||resizing&&Math.abs(Math.sin(axis-g.angle))<1e-8);
   b.resizing=resizing||keepAxis;
-  if(!keepAxis)g.angle=pair&&b.value.axis>0?axis+Math.round((b.value.angle-axis)/Math.PI)*Math.PI:axis;
+  if(!keepAxis)g.angle=pair&&(b.value.axis>0||b.value.cross>0)?axis+Math.round((b.value.angle-axis)/Math.PI)*Math.PI:axis;
+  if(b.value.cross>0&&g.tail)g.angle=b.value.angle;
+  if(cluster&&(b.value.axis>0||b.value.cross>0))g.angle=Math.round(b.value.angle*2/Math.PI)*Math.PI/2;
+  if(caret&&b.value.axis>0)g.angle=Math.PI/2+Math.round(b.value.angle/Math.PI-.5)*Math.PI;
   g.axis=pair?(group+gap)/2:0;
   g.cross=cluster?(group+gap*.36)/Math.SQRT2*(kind==='hold'?1.12:1):0;
   g.grip=+(kind==='hold');
@@ -642,11 +651,11 @@ function orientWheel(b){
 function stepBody(b,step,wheel){
   const v=b.value,g=b.goal,u=b.velocity;
   if(b.handoff)advanceHandoff(b,step);
-  // Hover changes only the palette, independently of any ongoing shape transition.
-  const rate=6800/+duration.value,fade=step?step[4]/rate/.17:1;
-  v.ink+=clamp(g.ink-v.ink,-fade,fade);
+  const rate=6800/+duration.value,pace=b===cursorBody?smooth(motion.travel):0;
+  integrate(v,u,g,'ink',step&&springStep(step[4]/rate,28*(1+pace),1));
+  if(v.ink>1||v.ink<0){v.ink=clamp(v.ink);u.ink=0}
   const from=geometryKind(v),to=geometryKind(g);
-  if(step&&b===cursorBody&&!v.reaction&&!v.typing&&v.tail>0&&(g.reaction||g.typing)){
+  if(step&&b===cursorBody&&!v.reaction&&!v.typing&&v.tail>0&&(g.reaction&&!g.tail||g.typing)){
     const length=Math.hypot(trail[2].x-point.x,trail[2].y-point.y);
     const aeTool=b.nextEffect!=='aeHand'&&b.nextEffect?.startsWith('ae');
     const retract=isZoomTool(b.nextEffect) ? .022 : aeTool ? .032 : Math.min(.12,.055+.002*length);
@@ -664,7 +673,8 @@ function stepBody(b,step,wheel){
   const clip=clipboardActions.includes(b.nextEffect);
   if(!step||!v.reaction)b.clipboard=false;
   if(!b.clipboard&&v.caretPaste)v.caretPaste=v.pickup=u.pickup=0;
-  if(step&&clip&&from==='text'&&!v.typing&&!v.scrollX&&!v.scrollY){
+  const parting=v.axis>0&&v.bar>0;
+  if(step&&clip&&from==='text'&&!parting&&!v.typing&&!v.scrollX&&!v.scrollY){
     b.clipboard=true;
     if(b.nextEffect==='paste')v.caretPaste=1;
   }
@@ -679,8 +689,8 @@ function stepBody(b,step,wheel){
   }
   const sourcePair=from==='pair'||from==='reaction'&&(b.effect==='copy'||b.clipboard);
   const targetPair=to==='pair'||to==='reaction'&&b.nextEffect==='copy';
-  const sweep=(sourcePair||from==='text'&&!v.typing)&&to==='wheel'||from==='wheel'&&(targetPair||to==='text'&&!v.axis);
-  const writing=(from==='text'||from==='typing')&&(to==='text'||to==='typing')&&
+  const sweep=(sourcePair||from==='text'&&!parting&&!v.typing)&&to==='wheel'||from==='wheel'&&(targetPair||to==='text'&&!v.axis);
+  const writing=!parting&&(from==='text'||from==='typing')&&(to==='text'||to==='typing')&&
     (from!==to||v.typing&&v.bar)&&!v.scrollX&&!v.scrollY&&!switched;
   if(writing)b.typing=typingChoice;
   if(sweep&&targetPair){
@@ -688,7 +698,10 @@ function stepBody(b,step,wheel){
     if(!v.axis)v.angle=g.angle;
   }
   const wheelFlow=from==='wheel'&&to==='flow'||from==='flow'&&to==='wheel';
-  if(step&&from&&to&&!sweep&&!wheelFlow&&!writing&&!lettering&&(from!==to||switched)){
+  const split=(from==='text'&&to==='pair'||from==='pair'&&to==='text')&&!v.typing&&!v.scrollX&&!v.scrollY&&!v.cross;
+  if(split&&!v.axis){v.angle=Math.PI/2+Math.round(g.angle/Math.PI-.5)*Math.PI;u.angle=0}
+  const fan=from==='pair'&&to==='cluster'||from==='cluster'&&to==='pair';
+  if(step&&from&&to&&!sweep&&!wheelFlow&&!writing&&!lettering&&!split&&!fan&&(from!==to||switched)){
     // A half-open shape only has half the distance left to close on a retarget.
     const d=+radius.value,unit=Math.sqrt(d/6);
     if(!b.fold){
@@ -726,9 +739,11 @@ function stepBody(b,step,wheel){
   }
   let active=v.ink!==g.ink;
   const writingMotion=g.typing||v.typing&&(writing||!to);
-  const pen=step&&b.effect==='busy'?springStep(step[4]/rate,clamp(10500/+duration.value,14,26),1):
+  let pen=step&&b.effect==='busy'?springStep(step[4]/rate,clamp(10500/+duration.value,14,26),1):
     lettering?springStep(step[4]/rate,clamp(7900/+duration.value,12.5,17),.82):
     step&&writingMotion?springStep(step[4]/rate,5100/+duration.value,.86):step;
+  if(step&&pace&&!v.reaction&&!g.reaction&&!writingMotion&&from!=='wheel'&&to!=='wheel'&&!sweep&&!lettering)
+    pen=springStep(step[4]/rate,rate*(1+1.12*pace),1-.69*(+spring.value*.01)**.55*(1-.78*pace));
   if(from!=='wheel'||!g.tail)b.wheelCatch=false;
   const settle=step&&from==='wheel'&&(g.tail||g.flow)?springStep(step[4]/rate,b.wheelCatch?29:clamp(rate*1.35,13,21)+8*(b===cursorBody?motion.gain:clamp(v.flow)),b.wheelCatch?.85:.84):wheel;
   const scroll=step&&to==='wheel'?springStep(step[4]/rate,clamp(rate*1.48,13,23),1-.31*Math.sqrt(+spring.value/100)):settle;
@@ -783,7 +798,7 @@ function stepBody(b,step,wheel){
     active=integrate(v,u,g,key,key==='reverse'||key==='tail'?wheel:axis?scroll:pen)||active;
     if(!g[key]&&key!=='angle'&&prior*v[key]<=0)v[key]=u[key]=0;
   }
-  if(g.tail&&(v.reaction>0||v.typing>0))v.tail=u.tail=0;
+  if(g.tail&&(v.reaction>0&&b.effect!=='busy'||v.typing>0))v.tail=u.tail=0;
   return active||!!b.handoff;
 }
 const stamp=document.createElement('canvas'),detail=document.createElement('canvas');
@@ -837,14 +852,16 @@ function paint(c,p,resolution,cap,press,tone){
   const grip=clamp(p.grip);
   const r=Math.max(1,cap.diameter*.5);
   const extent=Math.max(0,p.bar)/(6.8*Math.sqrt((p.previewSize||+radius.value)/6));
-  const stem=Math.max(0,p.bar);
+  const stem=Math.max(0,p.bar)/(1+cap.length**2/(2.25*r*r));
   const clip=p.clip||0;
   const axis=Math.max(0,p.axis),cross=Math.max(0,p.cross),span=axis+cross;
   const cos=Math.cos(p.angle),sin=Math.sin(p.angle);
   const xx=1+(p.xx||0),xy=p.xy||0,yy=1+(p.yy||0);
   const hx=span*(xx*cos+xy*sin),hy=span*(yy*sin+xy*cos);
-  const vx=cross*(xy*cos-xx*sin),vy=cross*(yy*cos-xy*sin);
+  const fan=cross&&axis?axis/span:0;
+  const vx=cross*(xy*cos-xx*sin)+fan*hx,vy=cross*(yy*cos-xy*sin)+fan*hy;
   const xSpan=Math.max(Math.hypot(hx,hy),Math.hypot(vx,vy));
+  const parting=stem>0&&xSpan>.001&&!cross&&!p.reaction&&!p.typing;
   const travel=Math.hypot(p.scrollX,p.scrollY),scrolling=travel>.001;
   let ux=p.scrollX/(travel||1),uy=p.scrollY/(travel||1);
   const rush=p.rush||0;
@@ -894,7 +911,12 @@ function paint(c,p,resolution,cap,press,tone){
   }
   const bias=direction*(.048+.105*steer*steer);
   const alignment=direction*direction,dyeFocus=1+.36*(1-alignment*alignment);
-  const front=length*(.5+bias)+(pair?xSpan:0),back=length*(.5-bias)+(pair?xSpan:0);
+  const focus=p.focus||0,half=pair?xSpan:p.reach||0;
+  if(focus&&p.reach){
+    const angle=Math.atan2(uy,Math.abs(ux))*(1-focus*smooth(clamp(p.reach/(.42*r))));
+    ux=(ux<0?-1:1)*Math.cos(angle);uy=Math.sin(angle);
+  }
+  const front=length*(1-focus)*(.5+bias)+half,back=length*(1-focus)*(.5-bias)+half;
   const split=pair?xSpan*(1-smooth(progress)):0;
   const neck=pair?r*Math.sin(Math.PI*clamp(split/(1.45*r))):0;
   const preview=c.canvas===zoom;
@@ -902,14 +924,16 @@ function paint(c,p,resolution,cap,press,tone){
   const inkRadius=r*(1+.26*depth);
   const dots=p.glyphs;
   const spanWheel=Math.max(front,back);
-  const ex=Math.max(r+xSpan,inkRadius+Math.abs(ux)*spanWheel,clip?r+Math.abs(sin)*stem:0,p.boundX||0,
+  const ramp=Math.max(1.45*r*focus,front+back);
+  const ex=Math.max(r+xSpan+(parting?bar:0),inkRadius+Math.abs(ux)*spanWheel,clip?r+Math.abs(sin)*stem:0,p.boundX||0,
     writing?inkRadius+Math.abs(turnSin)*(Math.max(bar,beadY+shift)+length*.02):0)+1;
   const ey=Math.max(r+xSpan+Math.max(bar,beadY+shift),inkRadius+Math.abs(uy)*spanWheel,p.boundY||0,
     direct?Math.max(stem,Math.abs(dropY))+1.6*r:0)+1+.08*cap.length;
-  const dx=cap.length*cap.x,dy=cap.length*cap.y-(p.lift||0);
+  const dx=cap.length*cap.x,dy=cap.length*cap.y;
   const junction=Math.min(r,length,1.35*Math.abs((ux*turnCos-uy*turnSin)*dy-(uy*turnCos+ux*turnSin)*dx));
   const path=[];
-  let minX=Math.min(0,dx),minY=Math.min(0,dy),maxX=Math.max(0,dx),maxY=Math.max(0,dy);
+  let minX=Math.min(0,dx,p.offsetX||0),minY=Math.min(0,dy,-p.lift||0);
+  let maxX=Math.max(0,dx,p.offsetX||0),maxY=Math.max(0,dy,-p.lift||0);
   if((!cap.bend||scrolling)&&cap.length>.05&&cap.weight){
     let x=0,y=0;
     // Sample the preview parabola as a cubic so the wheel joins it only at the hotspot.
@@ -939,7 +963,7 @@ function paint(c,p,resolution,cap,press,tone){
     previewKey=key;
   }
   const image=inkTile(ctx,w,h);
-  const edge=Math.min(+$('edge').value,r*lerp(.46,.3,clamp(stem/r)));
+  const edge=lerp(Math.min(+$('edge').value,r*lerp(.46,.3,clamp(stem/r))),Math.min(+$('edge').value,.44*r),focus);
   const wash=washSlope(tone.t,r-edge),matrix=wash?c.getTransform():null;
   const slope=wash?wash/Math.hypot(matrix.b,matrix.d):0;
   const rgb=wash?normalRGB:tone.rgb;
@@ -964,6 +988,11 @@ function paint(c,p,resolution,cap,press,tone){
       const yy=Math.max(0,Math.abs(stemY)-bar);
       let d,tint=0;
       if(!two)d=Math.sqrt(stemX*stemX+yy*yy);
+      else if(parting){
+        const along=Math.abs(x*cos+y*sin),side=x*sin-y*cos;
+        d=Math.sqrt(side*side+(along-clamp(along,xSpan,xSpan+bar))**2);
+        if(fusion>0)d=join(d,Math.sqrt(side*side+(along+xSpan)**2),fusion);
+      }
       else{
         const sum=x*x+y*y+hx*hx+hy*hy,proj=2*Math.abs(x*hx+y*hy);
         d=Math.sqrt(Math.max(0,sum-proj));
@@ -971,11 +1000,11 @@ function paint(c,p,resolution,cap,press,tone){
         if(four){
           const other=Math.sqrt(Math.max(0,x*x+y*y+vx*vx+vy*vy-2*Math.abs(x*vx+y*vy)));
           tint=grip*smooth(clamp(cross/r-.5))*smooth(clamp(.5+(d-other)/r));
-          d=join(d,other,Math.min(fusion,cross*1.3));
+          d=join(d,other,Math.min(cross*1.3,Math.max(fusion,Math.min(axis,r)*.72)));
         }else tint=p.duplicate?p.duplicate*smooth(clamp(.5+x/r*.63)):clamp(press)*smooth(clamp(axis/r));
       }
-      if(p.lift){
-        const incoming=Math.sqrt(x*x+(y+p.lift)**2)+r-p.bead;
+      if(p.lift||p.offsetX){
+        const incoming=Math.sqrt((x-(p.offsetX||0))**2+(y+p.lift)**2)+r-p.bead;
         tint=smooth(clamp(.5+(d-incoming)/r)) * p.dye;
         d=join(d,incoming,p.neck);
       }
@@ -1009,17 +1038,19 @@ function paint(c,p,resolution,cap,press,tone){
         // Sweep a variable-radius disk along the signed wheel axis.
         const along=x*ux+y*uy,side=x*uy-y*ux;
         const station=Math.abs(along)<split?(along<0?-split:split):clamp(along,-back,front);
-        const position=(station+back)/(front+back);
+        const position=(station+back)/Math.max(.00001,front+back);
         const f=.5+direction*(position-.5);
-        const pigment=1-Math.abs(position-dyePeak)*dyeFocus;
+        const colorAt=focus?clamp(.5+(along+.5*(back-front))/ramp):position;
+        const pigment=1-Math.abs(colorAt-dyePeak)*dyeFocus;
         const thickness=(.23+.03*rush)*smooth(clamp((f-.18)/.78))+.042*smooth(clamp(1-f/.4));
-        let stroke=Math.sqrt(side*side+(along-station)**2)-r*depth*thickness;
+        let stroke=Math.sqrt(side*side+(along-station)**2)-r*depth*(1-focus)*thickness;
         if(neck>0)stroke=join(stroke,Math.sqrt(side*side+(Math.abs(along)+split)**2),neck);
         if(writing)d-=r*depth*thickness;
-        else d=pair?stroke:lerp(d,stroke,clamp(travel*2.4+gather));
+        else d=pair?stroke:lerp(d,stroke,lerp(clamp(travel*2.4+gather),1,focus));
         const dye=smooth(clamp(pigment*1.32-.12));
         if(pair&&p.duplicate)tint=p.duplicate*smooth(clamp(.5+along*sideSign/r*.63));
         tint=lerp(tint,dye,pair?progress:depth*(1-.5*gather));
+        if(focus)tint=lerp(tint,1,focus);
       }
       if(path.length){
         let closest=Infinity;
@@ -1161,13 +1192,19 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint()){
   if(kind==='busy'){
     const ink={...b.value};
     const work=smooth(clamp(ink.background)),curl=work*(1-work),span=t*r*2.52;
-    c.rotate(fixed?.75:time*4.65);
-    Object.assign(ink,{lift:span*(1-.25*curl),neck:r*t*.97,bead:r*t*lerp(.93,.65,work),dye:t});
-    c.translate(0,span*.5*(1-work)-ink.lift);
-    if(curl>0)c.rotate(-.46*curl);
-    c.translate(0,ink.lift);
+    const orbit=span*(1-.25*curl),angle=fixed?.75:time*4.65;
+    const ux=Math.sin(angle-.46*curl),uy=-Math.cos(angle-.46*curl),pivot=orbit-span*.5*(1-work);
+    c.translate(pivot*Math.sin(angle)-orbit*ux,-pivot*Math.cos(angle)-orbit*uy);
+    const live=b===cursorBody&&!fixed;
+    const lx=live?springValues.lagX*r*t:0,ly=live?springValues.lagY*r*t:0;
+    const inward=Math.min(0,ux*lx+uy*ly);
+    Object.assign(ink,{offsetX:ux*(orbit-.86*inward)+lx,lift:-(uy*(orbit-.86*inward)+ly),
+      neck:r*t*.97,bead:r*t*lerp(.93,.65,work),dye:t});
+    const dx=live?trail[2].x-point.x:0,dy=live?trail[2].y-point.y:0,dist=Math.hypot(dx,dy);
+    const alignment=(dx*ux+dy*uy)/Math.max(r,dist);
+    const weight=smooth(clamp(ink.tail))*(1-.8*t*smooth(clamp((alignment-.24)/.76)));
     const diameter=2*r*(1-.07*t*(1-work));
-    paint(c,ink,scale,{length:0,x:0,y:0,diameter},0,tone);
+    paint(c,ink,scale,{length:dist*weight,x:dx/(dist||1),y:dy/(dist||1),weight,diameter},0,tone);
     return;
   }
   if(kind==='right'){
@@ -1227,7 +1264,7 @@ function render(c,b,scale,phase,live,mini=false){
   const press=mirror?clamp(v.press,-.3,1.22):demoClick?Math.exp(-((phase-.54)**2)/.003):0;
   const pop=mirror?clamp(v.pop,-.4,1):demoClick?.72*Math.exp(-((phase-.69)**2)/.006):0;
   const active=clamp(Math.max(p.cross/r,p.axis/r,p.bar/(r*2.4),wheel,p.typing,p.reaction));
-  const free=live?smooth(clamp(p.tail))*(1-smooth(.8*active)):wheel?1-smooth(.8*active):1;
+  const free=live?smooth(clamp(p.tail))*(1-smooth(.8*active))*(1-smooth(clamp(p.bar/(1.15*r)))):wheel?1-smooth(.8*active):1;
   const breathing=b.effect==='sleep'&&!reduce.matches?Math.sin((now-b.started)*.00235):0;
   const halo=1-.12*press+.14*pop-(.17-.08*breathing)*clamp(p.reaction)*+(b.effect==='sleep');
   if(!mini&&$('diskOn').checked)disc(c,0,0,halo*(1+.24*bloom)*+$('diskSize').value/2,diskColor,(1-.22*b.relaxed)*(1-b.faded)*+$('backing').value/100);
@@ -1270,7 +1307,7 @@ function render(c,b,scale,phase,live,mini=false){
     const bend=.19*clamp(p.blend)*(1-.64*active);
     c.rotate(p.heading);c.scale(1+bend,1-.23*bend);c.rotate(-p.heading);
   }
-  const strain=live&&!(p.reaction>0&&b.effect==='longPress')?freedom*active*(p.reaction>0&&b.effect==='grab'?.68:1):0;
+  const strain=live&&!(p.reaction>0&&(b.effect==='longPress'||b.effect==='busy'))?freedom*active*(p.reaction>0&&b.effect==='grab'?.68:1):0;
   const xx=v.xx*strain,xy=v.xy*strain,yy=v.yy*strain;
   if(b.handoff){
     paintHandoff(c,b,xx,xy,yy);
@@ -1325,10 +1362,16 @@ function render(c,b,scale,phase,live,mini=false){
   paint(c,ink,scale,cap,press,tone);
   c.restore();
 }
-function toolPreview(c,now){
+function toolPreview(c,now,scale){
   const amount=reduce.matches?1:clamp((now-entryStart)/revealTime(toolKind()));
   const press=reduce.matches?0:previewPressure(now);
   if($('diskOn').checked)disc(c,0,0,(1-.12*press)*+$('diskSize').value/2,diskColor,+$('backing').value/100);
+  if(demoTimer?.scroll){
+    const u=reduce.matches?1:clamp((now-demoStart)/zoomRise),kind=toolKind();
+    drawAdobe(c,kind,+radius.value/2,accent,color,+$('edge').value,demoTimer.toScroll?1-u:u,.72,0,
+      kind,1,{scroll:demoTimer.scroll,scale});
+    return;
+  }
   drawAdobe(c,toolKind(),+radius.value/2,accent,color,+$('edge').value,amount,.72,press,
     previousTool||toolKind(),!previousTool||reduce.matches?1:clamp((now-toolStart)/transitionMs),
     !reduce.matches&&now-pulseAt<zoomCycle?{zoom:zoomStage(now-pulseAt,zoomResume),wheel:zoomPulse(now)}:
@@ -1362,7 +1405,7 @@ function draw(canvas,large,now){
   c.translate(w*.5+offset*scale,h*.5-offset*scale*.43-(large&&app?12*w/canvas.clientWidth:0));
   c.scale(scale,scale);
   const phase=clamp((now-demoStart)/(+duration.value+550));
-  if(large&&app)toolPreview(c,now);
+  if(large&&app)toolPreview(c,now,scale);
   else render(c,b,scale,phase,!large);
   c.restore();
 }
@@ -1557,7 +1600,8 @@ function updateHold(){
 function locate(e){
   const entered=!over||touch!==(e.pointerType==='touch');
   if(entered){
-    motion.x=motion.lastX=e.clientX;motion.y=motion.lastY=e.clientY;motion.gain=0;
+    motion.x=motion.lastX=e.clientX;motion.y=motion.lastY=e.clientY;motion.gain=motion.travel=0;
+    springValues.lagX=springValues.lagY=speed.lagX=speed.lagY=0;
     motion.dragging=motion.held=cursorBody.wheelCatch=false;
     springValues.recoil=speed.recoil=0;
     springValues.brakeX=springValues.brakeY=speed.brakeX=speed.brakeY=0;
@@ -1872,7 +1916,13 @@ function play(on,pair=null){
       demoStart=previewClock();
       demoTimer=previewAfter(next,+duration.value+550);
       demoTimer.pair=!!pair;
-      if(app){
+      const scroll=app&&pair?.find(k=>k==='scrollX'||k==='scrollY');
+      if(scroll){
+        demoTimer.scroll=scroll;
+        demoTimer.toScroll=state===scroll;
+        selectTool(6,pair.includes(app+'ZoomOut'),true);
+        toolEnd=demoStart+zoomRise;
+      }else if(app){
         const quick=state===app+'ZoomOut'?6:tools[app].findIndex(row=>row[0]===state);
         const index=quick<0?tools[app].length+adobeTools[app].findIndex(row=>row[0]===state):quick;
         selectTool(index,state===app+'ZoomOut',true);

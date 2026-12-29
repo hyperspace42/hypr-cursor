@@ -395,7 +395,7 @@ namespace Hypr
                                     shell.Reset();
                                 }
                                 else if (shell.Allow(s,info,target,root,f.left,ref kind,now,
-                                    f.left && kind==null && s.context && s.prOn && mouse.AdobeApp(root)=="pr") &&
+                                    f.left && kind==null && s.context && (s.aeOn || s.prOn) ? mouse.AdobeApp(root) : null) &&
                                     (shell.MissingPointer || root!=blocked || now>=retry) &&
                                     (EyeSampler.Supported && (s.hideScreenshots || s.hideVideo) || !InsideStudio(window,root,f.p)))
                                 {

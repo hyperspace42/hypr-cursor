@@ -40,11 +40,12 @@ function pose(shape,m,i,t,press){
     return end-arc.sweep;
   }
   if(i>=split&&f==='dot'&&badge==='plus'){
-    // Both arms close into one bead before the copy marker rejoins the hotspot.
-    const flight=.86*(reach(0,.82,.025)-1),arc=.26*sin(pi*u(0,.84));
+    // Peel off one bead. The second arm catches the first after the bend.
+    const flight=.79*(reach(0,.63,.057)-1);
+    const arc=.38*sin(pi*u(0,.64))-.055*sin(pi*u(.59,1));
     travel(shape.x*flight-arc,shape.y*flight+arc);
-    trace(reach(.34,.89,.06),.5);
-    w*=u(0,.24)*(1+.55*(1-u(.32,.78)));
+    trace(i===split?reach(.22,.62,.105):reach(.31,.73,.11),.5);
+    w*=u(0,.18)*(1+.68*(1-u(.16,.56))-.07*sin(pi*u(.46,.79)));
   }else if(i>=split){
     // Modifiers have their own clock. A slash follows its circle, a plus keeps its horizontal.
     const n=i-split,delay=n*(badge==='no'?.29:.09);

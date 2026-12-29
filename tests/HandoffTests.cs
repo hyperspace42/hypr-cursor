@@ -49,6 +49,20 @@ namespace Hypr
             settings.reduced=false;
             for(int i=1;i<=29;i++)model.Tick(settings,i<14?"text":"typing",0,0,false,0,0,0,i*10,.01);
             Check(model.handoff.path==null && model.b.value.typing>.99,"resume typing");
+            foreach(string path in new[]{"dot","text","paste"})
+            {
+                settings.reduced=true;
+                model.Reset(0,0);
+                model.Tick(settings,"typing",0,0,false,0,0,0,0,.005);
+                settings.reduced=false;
+                for(int i=1;i<=25;i++)model.Tick(settings,path,0,0,false,0,0,0,5*i,.005);
+                model.Tick(settings,"link",0,0,true,0,0,0,130,.005);
+                Check(model.handoff.path==path && model.handoff.settle>0 && model.b.goal.ink==1,
+                      "redirect from "+path);
+                for(int i=27;i<=46;i++)model.Tick(settings,i<34?"link":"text",0,0,false,0,0,0,5*i,.005);
+                Check(model.handoff.path==null && model.b.value.bar>0 && model.b.value.typing==0,
+                      "settle into latest target "+path);
+            }
             settings.reduced=true;
             model.Tick(settings,"text",0,0,false,0,0,0,300,.01);
             Check(model.handoff.path==null && model.b.value.typing==0,"reduced motion");

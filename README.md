@@ -2,7 +2,7 @@
 
 An animated dot for Windows 10 and 11 x64. It stretches as you move, leans into a scroll, and turns into three bouncing dots as you type. The center of the dot stays on the click target.
 
-[**Download for Windows**](https://github.com/hyperspace42/hypr-cursor/releases/latest) · [User guide](docs/guide.md) · [Build and test](#build-and-test)
+[**Download for Windows**](https://github.com/hyperspace42/hypr-cursor/releases/latest) · [User guide](docs/guide.md) · [Roadmap](docs/roadmap.md) · [Build and test](#build-and-test)
 
 [![hypr Cursor in motion. Watch the dot turn after scrolling, merge into a text caret, resize a window, switch between loading states, and change a blocked drop into a copy. The demo also shows the After Effects eyedropper and Premiere Pro editing tools.](docs/cursor-in-motion.gif)](docs/cursor-in-motion.mp4)
 
@@ -39,7 +39,7 @@ Choose a state below the preview, or open **Two states** to loop a pair at 1×, 
 | --- | --- |
 | Windows | Link hover, text editing, resizing, scroll direction, long press and idle motion |
 | Browsers | Tab shortcuts, zoom, page loading and full-screen video, using Windows signals without an extension |
-| After Effects | 48 previews, including the eyedropper with a live color sample |
+| After Effects | 49 previews, including layer reordering and the eyedropper with a live color sample |
 | Premiere Pro | 75 previews, including razor, trim, slip, slide and timeline zoom |
 
 Adobe tool detection varies by version. You can [map an unrecognized pointer](docs/guide.md#if-the-wrong-tool-appears) in the app. In the Start menu and taskbar menus, hypr Cursor uses a static dot and leaves your saved Windows pointer scheme intact.
@@ -51,6 +51,8 @@ The typing animation counts keystrokes. It can also react to repeated letter sho
 In **System**, exclude apps, pause in full-screen games or enable battery saving. Under **Screen capture**, choose whether to hide the pointer and click ripples in screenshots and recordings. When the two settings differ, **Win + Shift + S** or **Print Screen** briefly switches to the screenshot setting. This also affects any recording in progress. See [capture limitations](docs/guide.md#screen-capture).
 
 ## Build and test
+
+The main branch contains **2.5 · Motion Update**. The download link points to the latest published release. See the [development notes](AGENTS.md) for the source layout and motion checks.
 
 The Windows app uses C# and Win32. The settings window uses HTML, CSS and JavaScript. On Windows x64 with .NET Framework 4.8 and Node.js, run these commands from the repository root in PowerShell.
 

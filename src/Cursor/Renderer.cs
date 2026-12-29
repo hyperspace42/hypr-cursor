@@ -272,7 +272,8 @@ namespace Hypr
         struct Ink
         {
             public double axis, xx, xy, yy, scrollX, scrollY;
-            public double duplicate, lift, bead, dye, neck;
+            public double duplicate, lift, offsetX, bead, dye, neck;
+            public double focus, reach;
             public bool dots;
             public double clip;
             public double nx, ny, boundX, boundY, rhythm, glue, retire;
@@ -284,13 +285,22 @@ namespace Hypr
         {
             double grip = Clamp(p.grip);
             double r = Math.Max(1, diameter * .5), stem = Math.Max(0, p.bar);
+            if(stem>0 && ink.trail.count>0)
+                stem/=1+(ink.trail.endX*ink.trail.endX+ink.trail.endY*ink.trail.endY)/(2.25*r*r);
             double extent = stem / (6.8 * Math.Sqrt(settings.size / 6));
             double axis = Math.Max(0, ink.axis), cross = Math.Max(0, p.cross), span = axis + cross;
             double cos = Math.Cos(p.angle), sin = Math.Sin(p.angle);
             double xx = 1 + ink.xx, xy = ink.xy, yy = 1 + ink.yy;
             double hx = span * (xx * cos + xy * sin), hy = span * (yy * sin + xy * cos);
             double vx = cross * (xy * cos - xx * sin), vy = cross * (yy * cos - xy * sin);
+            if(cross>0 && axis>0)
+            {
+                // The second pair peels away from the first two beads during resize to move.
+                vx+=axis*hx/span;
+                vy+=axis*hy/span;
+            }
             double xSpan = Math.Max(Norm(hx, hy), Norm(vx, vy));
+            bool parting=stem>0 && xSpan>.001 && cross==0 && p.reaction==0 && p.typing==0;
             double travel = Norm(ink.scrollX, ink.scrollY), depth = Clamp(travel);
             bool scrolling = travel > .001;
             double ux = scrolling ? ink.scrollX / travel : 0, uy = scrolling ? ink.scrollY / travel : 0;
@@ -360,29 +370,45 @@ namespace Hypr
                 ux=tx*c-uy*sine; uy=tx*sine+uy*c;
             }
             double bias = direction * (.048 + .105 * steer * steer);
-            double front = wheel * (.5 + bias) + (pair ? xSpan : 0);
-            double back = wheel * (.5 - bias) + (pair ? xSpan : 0);
+            double half=pair?xSpan:ink.reach;
+            if(ink.focus>0)
+            {
+                // Zoom out turns towards the horizontal. Zoom in gathers along the original axis.
+                if(ink.reach>0)
+                {
+                    double angle=Math.Atan2(uy,Math.Abs(ux))*(1-ink.focus*Smooth(ink.reach/(.42*r)));
+                    ux=(ux<0?-1:1)*Math.Cos(angle);uy=Math.Sin(angle);
+                }
+                wheel*=1-ink.focus;
+            }
+            double front = wheel * (.5 + bias) + half;
+            double back = wheel * (.5 - bias) + half;
             double split = pair ? xSpan * (1 - Smooth(progress)) : 0;
             double neck = pair ? r * Math.Sin(Pi * Clamp(split / (1.45 * r))) : 0;
             double inkRadius = r * (1 + .26 * depth);
             double spanWheel=Math.Max(front,back);
+            double ramp=Math.Max(1.45*r*ink.focus,front+back);
             double ex = Math.Max(Math.Max(r + xSpan, inkRadius + Math.Abs(ux) * spanWheel), ink.boundX) + 1;
             double ey = Math.Max(Math.Max(r + xSpan + Math.Max(bar,beadY+shift), inkRadius + Math.Abs(uy) * spanWheel), ink.boundY) + 1;
             if(ink.clip>0)ex=Math.Max(ex,r+Math.Abs(sin)*stem+1);
+            if(parting)ex=Math.Max(ex,r+xSpan+bar+1);
             if(direct>0)ey=Math.Max(ey,Math.Max(stem,Math.Abs(dropY))+1.6*r+1);
             if(writing)ex=Math.Max(ex,inkRadius+Math.Abs(turnSin)*(Math.Max(bar,beadY+shift)+wheel*.02)+1);
             double junction=Math.Min(r,Math.Min(wheel,1.35*Math.Abs((ux*turnCos-uy*turnSin)*trail.endY-(uy*turnCos+ux*turnSin)*trail.endX)));
-            Tile tile=Bounds(Math.Min(-ex,trail.minX-r),Math.Min(-ey-ink.lift,trail.minY-r),
-                             Math.Max(ex,trail.maxX+r),Math.Max(ey,trail.maxY+r));
+            Tile tile=Bounds(Math.Min(-ex,trail.minX-r),Math.Min(-ey-Math.Max(0,ink.lift),trail.minY-r),
+                             Math.Max(ex,trail.maxX+r),Math.Max(ey-Math.Min(0,ink.lift),trail.maxY+r));
 
             double edge = Math.Min(settings.edge, r * Lerp(.46, .3, Clamp(stem / r))) * unit;
+            if(ink.focus>0)edge=Lerp(edge,Math.Min(settings.edge,.44*r)*unit,ink.focus);
             double edgeFactor = Clamp(edge);
             double fusion = xSpan < 1.45 * r ? Math.Sin(Pi * xSpan / (1.45 * r)) * r : 0;
+            double seam=Math.Min(cross*1.3,Math.Max(fusion,Math.Min(axis,r)*.72));
             bool two = xSpan > .001, four = cross > .001;
             double blend = Clamp(p.blend), bx = Math.Cos(p.heading), by = Math.Sin(p.heading);
             double h2 = hx * hx + hy * hy, v2 = vx * vx + vy * vy;
             double gripTint = grip * Smooth(cross / r - .5), pairTint = Clamp(press) * Smooth(axis / r);
             double wheelMix = Clamp(travel * 2.4 + gather), wheelTint = pair ? progress : depth * (1 - .5 * gather);
+            wheelMix=Lerp(wheelMix,1,ink.focus);
             double wash=Wash(normal,r-edge/unit);
             int n = samples;
             for (int j = tile.top; j < tile.bottom; j++, tile.x += n * tile.bx, tile.y += n * tile.by)
@@ -408,6 +434,12 @@ namespace Hypr
                             double stemX=x,stemY=y,d,tint=0;
                             if(ink.clip>0) { stemX=x*stemCos-y*stemSin; stemY=x*stemSin+y*stemCos; }
                             if (!two) d = Norm(stemX, Math.Max(0, Math.Abs(stemY) - bar));
+                            else if(parting)
+                            {
+                                double along=Math.Abs(x*cos+y*sin), side=x*sin-y*cos;
+                                d=Norm(side,along-Clamp(along,xSpan,xSpan+bar));
+                                if(fusion>0)d=Join(d,Norm(side,along+xSpan),fusion);
+                            }
                             else
                             {
                                 double sum = x * x + y * y + h2, proj = 2 * Math.Abs(x * hx + y * hy);
@@ -417,13 +449,13 @@ namespace Hypr
                                 {
                                     double other = Math.Sqrt(Math.Max(0, x * x + y * y + v2 - 2 * Math.Abs(x * vx + y * vy)));
                                     tint = gripTint * Smooth(.5 + (d - other) / r);
-                                    d = Join(d, other, Math.Min(fusion, cross * 1.3));
+                                    d = Join(d, other, seam);
                                 }
                                 else tint = ink.duplicate != 0 ? ink.duplicate * Smooth(.5 + x / r * .63) : pairTint;
                             }
-                            if (ink.lift != 0)
+                            if (ink.lift != 0 || ink.offsetX != 0)
                             {
-                                double incoming = Norm(x, y + ink.lift) + r - ink.bead;
+                                double incoming = Norm(x-ink.offsetX, y + ink.lift) + r - ink.bead;
                                 tint = Smooth(.5 + (d - incoming) / r) * ink.dye;
                                 d = Join(d, incoming, ink.neck);
                             }
@@ -461,10 +493,11 @@ namespace Hypr
                             {
                                 double along = x * ux + y * uy, side = x * uy - y * ux;
                                 double station = Math.Abs(along) < split ? (along < 0 ? -split : split) : Clamp(along, -back, front);
-                                double position = (station + back) / (front + back);
+                                double position = (station + back) / Math.Max(.00001,front+back);
                                 double f = .5 + direction * (position-.5);
-                                double pigment = 1 - Math.Abs(position-dyePeak)*dyeFocus;
-                                double thickness = r * depth * ((.23+.03*rush)*Smooth((f-.18)/.78)+.042*Smooth(1-f/.4));
+                                double colorAt=ink.focus>0 ? Clamp(.5+(along+.5*(back-front))/ramp) : position;
+                                double pigment = 1 - Math.Abs(colorAt-dyePeak)*dyeFocus;
+                                double thickness = r * depth * (1-ink.focus) * ((.23+.03*rush)*Smooth((f-.18)/.78)+.042*Smooth(1-f/.4));
                                 if (writing) d -= thickness;
                                 else
                                 {
@@ -475,6 +508,7 @@ namespace Hypr
                                 if (pair && ink.duplicate != 0) tint = ink.duplicate * Smooth(.5 + along * sideSign / r * .63);
                                 double dye = Smooth(pigment * 1.32 - .12);
                                 tint = Lerp(tint, dye, wheelTint);
+                                if(ink.focus>0)tint=Lerp(tint,1,ink.focus);
                             }
                             // Join the real trailing curve at the hotspot. Extruding the whole wheel
                             // along a second axis produced a rectangle on sideways movement.
@@ -567,7 +601,21 @@ namespace Hypr
             Paint(2 * r);
         }
 
-        void ReactionShape(double r)
+        void Smear(double free,double pressScale)
+        {
+            if(free<=0)return;
+            Vec a=motion.trail[0], b=motion.trail[1], end=motion.trail[2], origin=motion.point;
+            double x=(end.x-origin.x)*free,y=(end.y-origin.y)*free;
+            if(x*x+y*y<.0025)return;
+            // Deform the cross section, keeping all control points on the actual mouse path.
+            double ax=(a.x-origin.x)*free,ay=(a.y-origin.y)*free;
+            double bx=(b.x-origin.x)*free,by=(b.y-origin.y)*free;
+            double k=unit/samples*pressScale/(tr.a*tr.d-tr.b*tr.c);
+            ink.trail=Curve(0,0,(tr.d*ax-tr.c*ay)*k,(tr.a*ay-tr.b*ax)*k,
+                (tr.d*bx-tr.c*by)*k,(tr.a*by-tr.b*bx)*k,(tr.d*x-tr.c*y)*k,(tr.a*y-tr.b*x)*k);
+        }
+
+        void ReactionShape(double r,double pressScale)
         {
             string kind = String.IsNullOrEmpty(body.effect) ? body.nextEffect : body.effect;
             bool reduced = settings.reduced;
@@ -591,17 +639,24 @@ namespace Hypr
             }
             else if (kind == "busy")
             {
-                // Pivot about the satellite so the main drop spirals inward without altering the orbit phase.
+                // Keep the drop in screen space while the orbit and the satellite's lag move independently.
                 double work=Smooth(p.background), curl=work*(1-work);
-                double span=t*r*2.52;
-                tr.Rotate(reduced?.75:time*4.65);
-                ink.lift=span*(1-.25*curl);
+                double span=t*r*2.52, orbit=span*(1-.25*curl), angle=reduced?.75:time*4.65;
+                double ux=Math.Sin(angle-.46*curl),uy=-Math.Cos(angle-.46*curl);
+                double pivot=orbit-span*.5*(1-work);
+                tr.Translate(pivot*Math.Sin(angle)-orbit*ux,-pivot*Math.Cos(angle)-orbit*uy);
+                double lx=motion.springValues.lagX*r*t,ly=motion.springValues.lagY*r*t;
+                double inward=Math.Min(0,ux*lx+uy*ly);
+                ink.offsetX=ux*(orbit-.86*inward)+lx;
+                ink.lift=-(uy*(orbit-.86*inward)+ly);
+                ink.boundX=Math.Abs(ink.offsetX)+r;
                 ink.neck=r*t*.97;
                 ink.bead=r*t*Lerp(.93,.65,work);
                 ink.dye=t;
-                tr.Translate(0,span*.5*(1-work)-ink.lift);
-                if(curl>0) tr.Rotate(-.46*curl);
-                tr.Translate(0,ink.lift);
+                Vec end=motion.trail[2];
+                double dx=end.x-motion.point.x,dy=end.y-motion.point.y;
+                double alignment=(dx*ux+dy*uy)/Math.Max(r,Norm(dx,dy));
+                Smear(Smooth(p.tail)*(1-.8*t*Smooth((alignment-.24)/.76)),pressScale);
                 Paint(2*r*(1-.07*t*(1-work)));
             }
             else if (body.clipboard)
@@ -706,6 +761,7 @@ namespace Hypr
             double active = Clamp(Math.Max(Math.Max(p.cross, p.axis) / r,
                                   Math.Max(Math.Max(p.bar / (r * 2.4), wheel), Math.Max(p.typing, p.reaction))));
             double free = Smooth(p.tail) * (1 - Smooth(.8*active));
+            if(p.bar>0)free*=1-Smooth(p.bar/(1.15*r));
             double wake=Clamp((now-m.wakeAt)/600);
             double bloom=wake>0 && wake<.64 ? Math.Pow(Math.Sin(Pi*wake/.64),2) : 0;
             if (bloom>0) normal=normal.Mix(accent,.68*bloom);
@@ -772,7 +828,7 @@ namespace Hypr
             }
             if (p.reaction > 0)
             {
-                if(body.effect=="longPress")xx=xy=yy=0;
+                if(body.effect=="longPress" || body.effect=="busy")xx=xy=yy=0;
                 else if(Motion.Adobe(body.effect))
                 {
                     double flex=.68;
@@ -786,7 +842,7 @@ namespace Hypr
                     }
                 }
                 tr.Apply(1 + xx - .34 * yy, 1.34 * xy, 1.34 * xy, 1 + yy - .34 * xx);
-                ReactionShape(r);
+                ReactionShape(r,pressScale);
                 return;
             }
             if (p.typing > 0)
@@ -796,20 +852,7 @@ namespace Hypr
                 return;
             }
             diameter = Math.Max(2, diameter);
-            if (free > 0)
-            {
-                Vec a=m.trail[0], b=m.trail[1], end=m.trail[2], origin=m.point;
-                double x=(end.x-origin.x)*free,y=(end.y-origin.y)*free;
-                if(x*x+y*y>=.0025)
-                {
-                    // Deform the cross section, keeping all control points on the actual mouse path.
-                    double ax=(a.x-origin.x)*free,ay=(a.y-origin.y)*free;
-                    double bx=(b.x-origin.x)*free,by=(b.y-origin.y)*free;
-                    double k=scale*pressScale/(tr.a*tr.d-tr.b*tr.c);
-                    ink.trail=Curve(0,0,(tr.d*ax-tr.c*ay)*k,(tr.a*ay-tr.b*ax)*k,
-                        (tr.d*bx-tr.c*by)*k,(tr.a*by-tr.b*bx)*k,(tr.d*x-tr.c*y)*k,(tr.a*y-tr.b*x)*k);
-                }
-            }
+            Smear(free,pressScale);
             if (active < .001 && p.blend == 0)
             {
                 double edge=Math.Min(settings.edge,diameter*.23);

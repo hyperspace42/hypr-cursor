@@ -121,11 +121,12 @@ namespace Hypr
             if(copying)
             {
                 // Sample the actual incoming / outgoing plus, including a reversal halfway through its launch.
-                double phase=Clamp((p.reaction-.18)/.82),press=Clamp(motion.springValues.press);
+                double phase=Clamp(p.reaction),press=Clamp(motion.springValues.press);
                 var marks=drawings[this.body.effect].marks;
-                var core=new StrokePose();var line=new StrokePose();
+                var core=new StrokePose();var line=new StrokePose();var upright=new StrokePose();
                 core.Add(marks[0],p.reaction,press,1,0,settings.spring,0);
                 line.Add(marks[1],phase,press,1,0,settings.spring,0);
+                upright.Add(marks[2],phase,press,1,0,settings.spring,0);
                 double k=Clamp(amount),travel=1-k,join=Smooth(p.reaction/.16);
                 double lift=Smooth(k/.055)*Smooth(p.reaction/.32);
                 outer+=r*(core.w-1)*travel;
@@ -136,7 +137,7 @@ namespace Hypr
                 double c=Math.Cos(angle),s=Math.Sin(angle);
                 double half=r*Lerp((line.a-line.x)*.5,.98,lift);
                 double span=Lerp(reach*Math.Sqrt(2),Lerp(half,outer-edge-.5*band,k),join);
-                double stem=half*Smooth((travel-.42)/.51);
+                double stem=r*Lerp((upright.b-upright.y)*.5,.98,lift)*Smooth((travel-.42)/.51);
                 path[0].Set(x-span*c,y-span*s,x+span*c,y+span*s);
                 path[1].Set(x+stem*s,y-stem*c,x-stem*s,y+stem*c);
                 arms=stem>0?2:1;

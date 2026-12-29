@@ -11,7 +11,7 @@ namespace Hypr
     internal sealed class Springs
     {
         public double press, pop, pressure, xx, xy, yy;
-        public double pullX,pullY,brakeX,brakeY,recoil;
+        public double pullX,pullY,brakeX,brakeY,recoil,lagX,lagY;
     }
 
     internal sealed class Pose
@@ -37,6 +37,9 @@ namespace Hypr
         internal readonly double[] weights = new double[MaxSources];
         internal readonly double[] offsets = new double[MaxSources];
         internal readonly double[] angles = new double[MaxSources];
+        readonly double[] weightRate = new double[MaxSources], offsetRate = new double[MaxSources];
+        internal double toolScale=1, phaseSeconds;
+        double coastTime;
         internal int count;
         internal double mix
         {
@@ -47,27 +50,49 @@ namespace Hypr
         // Geometry can lead and settle past its destination. Visibility and colours never overshoot.
         internal double lead
         {
-            get
-            {
-                double t=toolProgress;
-                double rise=Ease(Math.Min(1,t/.69)),settle=Ease(Math.Max(0,(t-.69)/.31));
-                return rise*(1+.12*Math.Sqrt(elasticity)*(1-settle))-mix;
-            }
+            get { return Lead(toolProgress); }
         }
-        internal double Offset(int i,double delta)
+        double Lead(double t)
         {
-            return offsets[i]*(1-mix-delta)-weights[i]*delta;
+            double rise=Ease(Math.Min(1,t/.69)),settle=Ease(Math.Max(0,(t-.69)/.31));
+            return rise*(1+.12*Math.Sqrt(elasticity)*(1-settle))-Ease(t);
+        }
+        double Coast(double progress)
+        {
+            double t=progress*phaseSeconds;
+            if(t>=coastTime)return 0;
+            double remaining=1-t/coastTime;
+            return t*remaining*remaining;
+        }
+        internal void Source(int i,double progress,double amount,double delta,out double weight,out double shift)
+        {
+            double drift=Coast(progress),w=weights[i]+weightRate[i]*drift;
+            weight=w*(1-amount);
+            shift=(offsets[i]+offsetRate[i]*drift)*(1-amount-delta)-w*delta;
         }
         internal void Retarget()
         {
-            double share=mix, turn=Renderer.ToolAngle(this,effect), total=0;
+            double amount=mix,share=amount,turn=Renderer.ToolAngle(this,effect),total=0;
             double delta=lead,offset=delta;
+            // Sample the outgoing tangent in real time, independent of the display refresh rate.
+            double h=count>0?Math.Min(.0001,toolProgress*phaseSeconds):0;
+            double past=h>0?Math.Max(0,toolProgress-h/phaseSeconds):toolProgress,rate=h>0?1/h:0;
+            double oldMix=Ease(past),oldLead=Lead(past),oldShare=oldMix,oldOffset=oldLead;
+            toolScale=.7+.3*amount;
             int n=0;
             for (int i=0;i<count;i++)
             {
-                double weight=weights[i]*(1-mix),shift=Offset(i,delta);
-                if(sources[i]==effect && angles[i]==turn){weight+=share;shift+=offset;share=offset=0;}
+                double weight,shift,before,previous;
+                Source(i,toolProgress,amount,delta,out weight,out shift);
+                Source(i,past,oldMix,oldLead,out before,out previous);
+                if(sources[i]==effect && angles[i]==turn)
+                {
+                    weight+=share;shift+=offset;before+=oldShare;previous+=oldOffset;
+                    share=offset=oldShare=oldOffset=0;
+                }
                 if(weight<.00001)continue;
+                weightRate[n]=(weight-before)*rate;
+                offsetRate[n]=(shift-previous)*rate;
                 offsets[n]=shift;
                 sources[n]=sources[i];angles[n]=angles[i];weights[n++]=weight;total+=weight;
             }
@@ -88,13 +113,27 @@ namespace Hypr
                         {
                             sources[slot]=sources[slot+1]; angles[slot]=angles[slot+1];
                             weights[slot]=weights[slot+1]; offsets[slot]=offsets[slot+1];
+                            weightRate[slot]=weightRate[slot+1]; offsetRate[slot]=offsetRate[slot+1];
                         }
                     }
                 }
                 else n++;
-                if(slot>=0){sources[slot]=effect;angles[slot]=turn;weights[slot]=share;offsets[slot]=offset;total+=share;}
+                if(slot>=0)
+                {
+                    sources[slot]=effect;angles[slot]=turn;weights[slot]=share;offsets[slot]=offset;total+=share;
+                    weightRate[slot]=(share-oldShare)*rate;offsetRate[slot]=(offset-oldOffset)*rate;
+                }
             }
-            for(int i=0;i<n;i++) weights[i]/=total;
+            double sumRate=0;
+            for(int i=0;i<n;i++)sumRate+=weightRate[i];
+            coastTime=.072;
+            for(int i=0;i<n;i++)
+            {
+                weights[i]/=total;
+                weightRate[i]=(weightRate[i]-weights[i]*sumRate)/total;
+                // Peak drift is 4/27 of the coast time. Keep every share nonnegative.
+                if(weightRate[i]<0)coastTime=Math.Min(coastTime,-6*weights[i]/weightRate[i]);
+            }
             count=n;toolFrom=effect;
             effect=nextEffect; toolProgress=0; replay=false;
         }
@@ -122,6 +161,9 @@ namespace Hypr
         }
         internal double undoUntil;
         internal double dragX,dragY;
+        internal double scrub;
+        double scrubSpeed, scrubRate;
+        bool numberHeld;
         internal double recoilX,recoilY;
         internal int picked=-1;
         internal double pickAt=-1e9;
@@ -139,7 +181,7 @@ namespace Hypr
         static readonly double[] weights = { .41, .33, .26 };
         readonly Vec[] momentum = { new Vec(), new Vec(), new Vec() };
         Springs speed = new Springs();
-        double filteredX, filteredY, gain;
+        double filteredX, filteredY, gain, recentTravel;
         double pressX,pressY;
         bool placed, dragging, held, wheelCatch, first = true;
 
@@ -157,7 +199,10 @@ namespace Hypr
             point.y = filteredY = y;
             foreach (Vec p in trail) { p.x = x; p.y = y; }
             foreach (Vec v in momentum) v.x=v.y=0;
-            gain = 0;
+            gain = recentTravel = 0;
+            scrub=scrubSpeed=scrubRate=0;
+            numberHeld=false;
+            speed.lagX=speed.lagY=springValues.lagX=springValues.lagY=0;
             dragging=held=wheelCatch=false;
             speed.brakeX=speed.brakeY=springValues.brakeX=springValues.brakeY=0;
             dragX=dragY=0;
@@ -292,7 +337,7 @@ namespace Hypr
             if (b.nextEffect == "busy") g.background = kind == "working" ? 1 : 0;
             g.reaction = effect ? 1 : 0;
             g.gap = s.gap;
-            g.tail = kind == "dot" || kind == "link" ? 1 : 0;
+            g.tail = kind == "dot" || kind == "link" || b.nextEffect=="busy" ? 1 : 0;
             g.flow = kind == "flow" ? 1 : 0;
             g.ink = kind == "link" || kind == "longPress" && longLink ? 1 : 0;
             g.typing = kind == "typing" ? 1 : 0;
@@ -303,7 +348,10 @@ namespace Hypr
             bool keepAxis = b.resizing && v.axis > 0 &&
                 (g.tail > 0 || kind == "resize" && Math.Abs(NearAxis(angle, g.angle) - g.angle) < 1e-8);
             b.resizing = kind == "resize" || keepAxis;
-            if (!keepAxis) g.angle = !pair ? 0 : v.axis > 0 ? NearAxis(angle, v.angle) : angle;
+            if (!keepAxis) g.angle = !pair ? 0 : v.axis > 0 || v.cross > 0 ? NearAxis(angle, v.angle) : angle;
+            if (v.cross>0 && g.tail>0) g.angle=v.angle;
+            if (cluster && (v.axis>0 || v.cross>0)) g.angle=Math.Floor(v.angle*2/Math.PI+.5)*Math.PI/2;
+            if (caret && v.axis>0) g.angle=NearAxis(Math.PI/2, v.angle);
             g.axis = pair ? (group + s.gap) / 2 : 0;
             g.cross = cluster ? (group + s.gap * .36) / Math.Sqrt(2) * (kind=="hold"?1.12:1) : 0;
             g.grip = kind == "hold" || kind == "grabbing" ? 1 : 0;
@@ -388,6 +436,11 @@ namespace Hypr
                 b.nextEffect.StartsWith("ae",StringComparison.Ordinal)) ? dt*1.2 : dt;
             bool soft = step.phase == 0;
             bool zooming=Zoom(b.nextEffect);
+            // Both wheel actions use one stroke. Keep the last scroll axis until zoom fully takes over.
+            bool zoomStroke=!soft && p.axis==0 && p.bar==0 && p.typing==0 &&
+                (from=="wheel" && zooming || from=="reaction" && Zoom(b.effect) &&
+                (to=="wheel" || zooming && (p.scrollX!=0 || p.scrollY!=0)));
+            if(zoomStroke && from=="wheel"){b.effect=b.nextEffect;b.started=now;}
             if (soft || p.reaction <= 0) { b.toolFrom = null; b.toolProgress = 1; b.count=0; }
             else if (p.typing==0 && b.effect != b.nextEffect && Adobe(b.effect) && Adobe(b.nextEffect))
                 b.Retarget();
@@ -398,10 +451,12 @@ namespace Hypr
             }
             bool switched = (from == "typing" && b.typing != s.typingChoice) ||
                 (from == "reaction" && (b.effect != b.nextEffect || b.replay));
-            // Hover changes colour independently of shape transitions and spring damping.
-            double fade = dt / .17;
-            p.ink = soft ? g.ink : p.ink + Clamp(g.ink - p.ink, -fade, fade);
-            if(!soft && p.reaction<=0 && p.typing<=0 && p.tail>0 && (g.reaction>0 || g.typing>0))
+            // Only pointer-driven shapes borrow time from a fast pass. Gesture clocks stay in real time.
+            double pace=Smooth(recentTravel);
+            new Spring(soft?0:dt,28*(1+pace),1).Step(ref p.ink,ref u.ink,g.ink);
+            if(p.ink>1){p.ink=1;u.ink=0;}
+            bool parting=p.axis>0 && p.bar>0;
+            if(!soft && !zoomStroke && p.reaction<=0 && p.typing<=0 && p.tail>0 && (g.reaction>0 && g.tail==0 || g.typing>0))
             {
                 // Retract an existing trail before the first separate strokes replace it.
                 double length=Length(trail[2].x-point.x,trail[2].y-point.y);
@@ -421,7 +476,7 @@ namespace Hypr
             bool clip = Clipboard(b.nextEffect);
             if (soft || p.reaction<=0) b.clipboard=false;
             if (!b.clipboard && p.caretPaste>0) p.caretPaste=p.pickup=u.pickup=0;
-            if (!soft && clip && from=="text" && p.typing==0 && p.scrollX==0 && p.scrollY==0)
+            if (!soft && clip && from=="text" && !parting && p.typing==0 && p.scrollX==0 && p.scrollY==0)
             {
                 b.clipboard=true;
                 if (b.nextEffect=="paste") p.caretPaste=1;
@@ -438,11 +493,11 @@ namespace Hypr
             }
             bool sourcePair = from == "pair" || (from == "reaction" && (b.effect == "copy" || b.clipboard));
             bool targetPair = to == "pair" || (to == "reaction" && b.nextEffect == "copy");
-            bool sweep = (sourcePair || (from == "text" && p.typing == 0)) && to == "wheel" ||
+            bool sweep = (sourcePair || (from == "text" && !parting && p.typing == 0)) && to == "wheel" ||
                 from == "wheel" && (targetPair || (to == "text" && p.axis == 0));
-            bool writing = (from == "text" || from == "typing") && (to == "text" || to == "typing") &&
+            bool writing = !parting && (from == "text" || from == "typing") && (to == "text" || to == "typing") &&
                 (from != to || (p.typing != 0 && p.bar != 0)) && p.scrollX == 0 && p.scrollY == 0 && !switched;
-            bool numberEdit=!soft && p.typing==0 &&
+            bool numberEdit=!soft && !parting && p.typing==0 &&
                 (to=="text" && from=="reaction" && NumberTool(b.effect) ||
                  NumberTool(b.nextEffect) && p.bar>0 && (from=="text" || b.effect==b.nextEffect));
             if(numberEdit)
@@ -463,7 +518,12 @@ namespace Hypr
                 if (to == "reaction" && b.effect != "copy") { b.effect = "copy"; b.started = now; }
                 if (p.axis == 0) p.angle = g.angle;
             }
-            if (!soft && from != "" && to != "" && !sweep && !writing && !lettering && (from != to || switched) &&
+            // Part the two ends of the caret along the resize axis without visiting the dot.
+            bool split=(from=="text" && to=="pair" || from=="pair" && to=="text") &&
+                p.typing==0 && p.scrollX==0 && p.scrollY==0 && p.cross==0;
+            if(split && p.axis==0) { p.angle=NearAxis(Math.PI/2,g.angle); u.angle=0; }
+            bool fan=(from=="pair" && to=="cluster" || from=="cluster" && to=="pair");
+            if (!soft && from != "" && to != "" && !sweep && !writing && !lettering && !split && !fan && !zoomStroke && (from != to || switched) &&
                 Fold(s.size,zooming?new Spring(dt,60,.8):step,Zoom(b.effect)?dt*210/ZoomRise:toolDt))
                 return true;
 
@@ -486,6 +546,9 @@ namespace Hypr
                 numberEdit ? new Spring(dt,Clamp(9300/s.duration,14,23),.82) :
                 lettering ? new Spring(dt,Clamp(7900/s.duration,12.5,17),.82) :
                 !soft && typing ? new Spring(dt,5100/s.duration,.86) : step;
+            if(!soft && pace>0 && p.reaction==0 && g.reaction==0 && !typing &&
+                from!="wheel" && to!="wheel" && !sweep && !lettering)
+                pen=new Spring(dt,rate*(1+1.12*pace),1-.69*Math.Pow(b.elasticity,.55)*(1-.78*pace));
             if(from!="wheel" || g.tail==0)wheelCatch=false;
             Spring settle = !soft && from == "wheel" && g.tail != 0 ?
                 new Spring(dt, wheelCatch?29:Clamp(rate * 1.35, 13, 21) + 8*gain, wheelCatch?.85:.84) : wheel;
@@ -515,10 +578,11 @@ namespace Hypr
             active |= pen.Step(ref p.cross, ref u.cross, g.cross);
             active |= pen.Step(ref p.grip, ref u.grip, g.grip);
             Spring scroll = !sweep && p.bar == 0 && p.axis == 0 ? settle : pen;
-            if(!soft && to=="wheel" && !sweep && p.bar==0 && p.axis==0)
+            if(zoomStroke)scroll=new Spring(dt,40,.92);
+            else if(!soft && to=="wheel" && !sweep && p.bar==0 && p.axis==0)
                 scroll=new Spring(dt,Clamp(rate*1.48,13,23),1-.31*Math.Sqrt(b.elasticity));
             // Reverse the dye and the taper in place, keeping a continuous wheel stroke.
-            if(!soft && from=="wheel" && to=="wheel" && (g.scrollX==0 || g.scrollY==0) &&
+            if(!soft && (from=="wheel" || zoomStroke) && to=="wheel" && (g.scrollX==0 || g.scrollY==0) &&
                 p.scrollX*g.scrollX+p.scrollY*g.scrollY<-.02)
             {
                 p.scrollX=-p.scrollX;p.scrollY=-p.scrollY;
@@ -526,8 +590,8 @@ namespace Hypr
                 p.reverse=1-p.reverse;u.reverse=-u.reverse;
             }
             active |= wheel.Step(ref p.reverse,ref u.reverse,0);
-            active |= scroll.Step(ref p.scrollX, ref u.scrollX, g.scrollX);
-            active |= scroll.Step(ref p.scrollY, ref u.scrollY, g.scrollY);
+            active |= scroll.Step(ref p.scrollX, ref u.scrollX, zoomStroke && zooming?p.scrollX:g.scrollX);
+            active |= scroll.Step(ref p.scrollY, ref u.scrollY, zoomStroke && zooming?p.scrollY:g.scrollY);
             active |= pen.Step(ref p.flow, ref u.flow, g.flow);
             active |= pen.Step(ref p.typing, ref u.typing, g.typing);
             active |= wheel.Step(ref p.tail, ref u.tail, g.tail);
@@ -553,8 +617,9 @@ namespace Hypr
                 u.reaction=0; active|=p.reaction>0;
             }
             else active |= pen.Step(ref p.reaction, ref u.reaction, g.reaction);
+            if(zooming && p.reaction==1)p.scrollX=p.scrollY=u.scrollX=u.scrollY=0;
             active |= pen.Step(ref p.heading, ref u.heading, g.heading);
-            if (g.tail != 0 && (p.reaction > 0 || p.typing > 0)) p.tail = u.tail = 0;
+            if (g.tail != 0 && (p.reaction > 0 && b.effect!="busy" || p.typing > 0)) p.tail = u.tail = 0;
             return active || b.toolFrom != null;
         }
 
@@ -563,6 +628,8 @@ namespace Hypr
         void Follow(double length,double lag,double dt,double vx,double vy)
         {
             Vec leader = point;
+            double oldX=point.x-vx*dt,oldY=point.y-vy*dt;
+            double retain=length==0?0:Math.Exp(-dt/(.009+.26*lag));
             for (int i = 0; i < trail.Length; i++)
             {
                 Vec dot=trail[i],v=momentum[i];
@@ -574,8 +641,13 @@ namespace Hypr
                     v.y+=(vy-v.y)*response;
                 }
                 double reach=weights[i]*length/Math.Max(220,Length(v.x,v.y));
-                dot.x=leader.x-v.x*reach;
-                dot.y=leader.y-v.y*reach;
+                // Smooth a reversal in the moving frame of each segment, never at the hotspot.
+                double dx=(dot.x-oldX)*retain-v.x*reach*(1-retain);
+                double dy=(dot.y-oldY)*retain-v.y*reach*(1-retain);
+                oldX=dot.x;oldY=dot.y;
+                double limit=Math.Min(1,weights[i]*length/Math.Max(.0001,Length(dx,dy)));
+                dot.x=leader.x+dx*limit;
+                dot.y=leader.y+dy*limit;
                 leader = dot;
             }
         }
@@ -614,6 +686,8 @@ namespace Hypr
             }
             if (s.reduced || !s.context || !s.enabled || !s.longPressOn) ringAt=-1e9;
             kind = handoff.Update(b, s, kind, sx, sy, now, dt);
+            // AE shares the horizontal resize cursor with panel dividers. Arm only over a value.
+            numberHeld=down && NumberTool(kind) && (numberHeld || kind=="aeHandPointSlider" || b.nextEffect=="aeHandPointSlider");
             Aim(s, kind, angle, sx, sy);
             bool soft = s.reduced || !s.enabled;
             // Keep the closing track through a reversal until both paths meet again.
@@ -628,12 +702,23 @@ namespace Hypr
             double amount = soft || distance < .06 ? 1 : 1 - Math.Exp(-dt / (.023*tempo));
             filteredX += amount * dx; filteredY += amount * dy;
             double pixelsPerSecond = distance * amount / dt;
+            // A short window of travel rejects single-pixel jitter and decays when the pointer lands.
+            recentTravel += (Clamp((pixelsPerSecond-145)/925)-recentTravel)*(1-Math.Exp(-dt/.031));
+            if (soft || recentTravel<.0001) recentTravel=0;
             double goal = inertia > 0 ? Clamp(dot*Smooth(Clamp((pixelsPerSecond - (tempo<1?210:125)) / 520))) : 0;
             double prior=gain;
             gain += (goal - gain) * (1 - Math.Exp(-dt / (tempo*(goal > gain ? .055 : .042))));
             if (inertia==0 || dot==0 || (goal == 0 && gain < .002)) gain = 0;
             Follow(s.trailSize*gain,(.008+.033*inertia)*tempo,dt,vx,vy);
             bool moving=false;
+            if(soft || s.otherDeform==0) scrub=scrubSpeed=scrubRate=0;
+            else if(numberHeld || scrub!=0 || scrubRate!=0)
+            {
+                bool adjust=numberHeld && kind=="aeResizeHorizontal";
+                scrubSpeed=adjust ? scrubSpeed+(Clamp(vx,-1200,1200)-scrubSpeed)*(1-Math.Exp(-dt/.023)) : 0;
+                double direction=Math.Tanh(scrubSpeed/190)*Clamp(s.otherDeform*.01,0,1.2);
+                moving |= new Spring(dt,48/tempo,.84).Step(ref scrub,ref scrubRate,direction,false);
+            }
             if (soft || !s.context || !s.sleepOn || !s.wakeOn) wakeAt = -1e9;
             double idle = !soft && s.context && s.sleepOn && s.idleOn ? idleMs : 0;
             double delay = 1000*s.sleepDelay;
@@ -646,7 +731,7 @@ namespace Hypr
                 (b.nextEffect != "" && b.nextEffect!="sleep" && (b.nextEffect=="longPress" ? now-b.started < 760 :
                     (!Adobe(b.nextEffect) && b.nextEffect != "pan") || now - b.started < 430))));
 
-            double force = soft ? 0 : .17 * Smooth(Clamp((pixelsPerSecond - 65) / 725));
+            double force = soft ? 0 : .17 * Smooth(Clamp((pixelsPerSecond - 65) / 600))*(1-.46*Smooth(recentTravel));
             double k = force / Math.Max(.001, distance * distance);
             double damping = 1 - .69 * Math.Pow(bounce, .55);
             double elapsed = soft ? 0 : dt;
@@ -657,6 +742,14 @@ namespace Hypr
             Spring elastic = new Spring(elapsed, 39/tempo, 1 - (tempo==1?.42:.23)*Math.Sqrt(bounce));
             Spring wheel = new Spring(elapsed, Clamp(8500 / s.duration, 11, 24), Math.Max(.48, damping));
             Springs v = springValues;
+            if(!soft && s.otherDeform>0 && (b.nextEffect=="busy" || b.effect=="busy" && b.value.reaction>0))
+            {
+                double weight=-Clamp(s.otherDeform*.01,0,1.35)*amount/Math.Sqrt(distance*distance*amount*amount+dt*dt*460*460);
+                Spring follow=new Spring(dt,48/tempo,1-.34*Math.Sqrt(bounce));
+                moving |= follow.Step(ref v.lagX,ref speed.lagX,dx*weight,false);
+                moving |= follow.Step(ref v.lagY,ref speed.lagY,dy*weight,false);
+            }
+            else v.lagX=v.lagY=speed.lagX=speed.lagY=0;
             if(b.beadExit>0 && kind=="dot")v.pop=speed.pop=0;
             if(dragging && b.goal.tail!=0)v.press=speed.press=v.pop=speed.pop=0;
             if(soft || down || dot==0 || inertia==0 || s.trailSize==0)

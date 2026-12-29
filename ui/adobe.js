@@ -1,30 +1,62 @@
 'use strict';
 // Preserve an interrupted transition, including its partially drawn modifiers.
-function toolBlend(previous,kind,progress){
+function toolBlend(previous,kind,progress,captureMs=0){
   const shape=adobeMarks[kind];
   if(progress>=1)return [{kind,weight:1,angle:shape.angle,offset:0}];
   const list=typeof previous==='string'?[{kind:previous,weight:1,angle:adobeMarks[previous].angle}]:previous;
-  const reverse=list.length===1&&adobeMarks[list[0].kind].bridge;
+  const reverse=list.length===1&&(!list.from||list.from===list[0].kind)&&adobeMarks[list[0].kind].bridge;
+  let phaseScale=1;
   if(reverse&&reverse.from===kind){
     const tail=reverse.ms-reverse.travel,elapsed=progress*(reverse.travel+.2*tail);
     progress=(elapsed+Math.min(.8*tail,4*elapsed))/reverse.ms;
+    phaseScale=reverse.ms/(reverse.travel+.2*tail)*(elapsed<.2*tail?.2:1);
+    captureMs*=phaseScale;
   }
-  const mix=smooth(progress),rise=smooth(clamp(progress/.69)),settle=smooth(clamp((progress-.69)/.31));
-  const lead=rise*(1+.12*Math.sqrt(+spring.value/100)*(1-settle))-mix;
   let angle=shape.angle;
   if(shape.family==='resize'){
     let sum=0,turn=0;
     for(const p of list)if(adobeMarks[p.kind].family==='resize'){sum+=p.weight;turn+=p.weight*p.angle}
     if(sum&&Math.abs(angle-turn/sum)>Math.PI/2)angle-=Math.PI*Math.round((angle-turn/sum)/Math.PI);
   }
-  const values=list.map(p=>({...p,weight:p.weight*(1-mix),offset:(p.offset||0)*(1-mix-lead)-p.weight*lead}));
-  const old=values.find(p=>p.kind===kind&&p.angle===angle);
-  if(old){old.weight+=mix;old.offset+=lead}
-  else if(mix)values.push({kind,weight:mix,angle,offset:lead});
-  const parts=values.filter(p=>p.weight>=.00001);
+  function sample(t){
+    const mix=smooth(t),rise=smooth(clamp(t/.69)),settle=smooth(clamp((t-.69)/.31));
+    const lead=rise*(1+.12*Math.sqrt(+spring.value/100)*(1-settle))-mix;
+    const ms=t*phaseScale*(list.phaseMs||0),drift=ms<list.coast?ms*(1-ms/list.coast)**2:0;
+    const values=list.map(p=>{
+      const weight=p.weight+(p.weightRate||0)*drift,offset=(p.offset||0)+(p.offsetRate||0)*drift;
+      return {kind:p.kind,angle:p.angle,weight:weight*(1-mix),offset:offset*(1-mix-lead)-weight*lead};
+    });
+    const old=values.find(p=>p.kind===kind&&p.angle===angle);
+    if(old){old.weight+=mix;old.offset+=lead}
+    else values.push({kind,weight:mix,angle,offset:lead});
+    return values;
+  }
+  const values=sample(progress);
+  if(!captureMs)return values.filter(p=>p.weight>0);
+  // Match Body.Retarget even when the previous switch is still coasting.
+  const h=Math.min(.1,progress*captureMs);
+  if(h>0){
+    const past=sample(Math.max(0,progress-h/captureMs));
+    values.forEach((p,i)=>{
+      p.weightRate=(p.weight-past[i].weight)/h;
+      p.offsetRate=(p.offset-past[i].offset)/h;
+    });
+  }
+  const parts=values.filter(p=>p.weight>=.00001||p.weight>0&&p.kind===kind&&p.angle===angle);
   if(parts.length>16)parts.splice(parts.findIndex(p=>p.weight===Math.min(...parts.map(q=>q.weight))),1);
   const total=parts.reduce((a,p)=>a+p.weight,0);
-  return parts.map(p=>({...p,weight:p.weight/total}));
+  const sumRate=h?parts.reduce((a,p)=>a+p.weightRate,0):0;
+  parts.coast=72;
+  parts.scale=.7+.3*smooth(progress);
+  parts.from=kind;
+  for(const p of parts){
+    p.weight/=total;
+    if(h){
+      p.weightRate=(p.weightRate-p.weight*sumRate)/total;
+      if(p.weightRate<0)parts.coast=Math.min(parts.coast,-6*p.weight/p.weightRate);
+    }
+  }
+  return parts;
 }
 function conflicting(a,b){
   return a.corner&&a.corner===b.corner&&!!a.marks[a.split].orbit!==!!b.marks[b.split].orbit;
@@ -136,7 +168,8 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
         matches.push({mark,weight:p.weight,offset:p.offset});total+=p.weight;shift+=p.offset;
       }
       const strength=clamp(total-conflict);
-      const phase=badge?clamp((t-.18)/.82)*Math.min(strength+.05*Math.sin(2*Math.PI*strength),
+      const open=shape===adobeMarks['prCursorID-5']?t:clamp((t-.18)/.82);
+      const phase=badge?open*Math.min(strength+.05*Math.sin(2*Math.PI*strength),
         total*Math.max(group,total)**2):progress*clamp(total/group);
       if(!total||!phase)return;
       if(shape.family==='text')lines.set('core',tip);
@@ -150,6 +183,7 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
         line.values[2]+=side*(pull*(.21+.62*elasticity)*(.31+slider)-recoil);
         line.values[0]-=side*(tension*slider*.94+neck+recoil);
         line.values[4]*=1+.29*pull;
+        line.values[4]*=1+.26*clamp(side*(action?.scrub||0))*smooth(clamp((drag-.72)/.28))*pressure;
         line.taper=Math.min(.14*(line.values[2]-line.values[0])**2,line.values[4]*(neck+.54*tension));
       }
       if(!badge&&shape.family==='orbit'&&k===1){
@@ -163,6 +197,18 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
     });
   }
   if(parts.length>1)bridgeStrokes(parts,t,press,action?.wheel||0,tip,lines);
+  if(parts.every(p=>p.shape.family==='zoom')){
+    const spread=parts.reduce((sum,p)=>sum+(p.shape.marks[0].zoom<0?p.offset:0),0);
+    const flex=spread*smooth(clamp(t))*elasticity;
+    tip.values[4]=Math.max(.54,tip.values[4]-.84*flex);
+    tip.values[2]=Math.max(0,tip.values[2]+.45*flex);
+    tip.values[0]=-tip.values[2];
+    if(action?.scroll){
+      const pose={...body().value,tail:0,focus:clamp(tip.ink),reach:tip.values[2]*r,[action.scroll]:1};
+      paint(c,pose,action.scale,{length:0,x:0,y:0,diameter:2*r*tip.values[4]},0,cursorTint());
+      return;
+    }
+  }
   const taken=action?.taken||0;
   tip.values[4]+=.18*taken+.135*tension;
   if(action?.pen)penBead(c,r,action.pen,edge);

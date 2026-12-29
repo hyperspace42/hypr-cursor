@@ -5,13 +5,13 @@ function drawNoDrop(c,r,edge,k,copy=0){
   let span=(outer-rim-band*.5)*slash,angle=-Math.PI*.25;
   let w=.48*band*ease(slash/.5),x=0,y=0,stem=0,border=0;
   if(copy){
-    const [core,line]=adobeMarks['prCursorID-5'].marks;
+    const [core,line,upright]=adobeMarks['prCursorID-5'].marks;
     function sample(mark,phase,i){
       const a=mark.track,n=a.length-5,f=phase*(n/5-1),index=Math.min(Math.floor(f),n/5-2),start=5*index+i;
       const v=lerp(a[start],a[start+5],f-index);
       return v+(i===4?0:(+spring.value-45)*.013*ease((phase-.48)/.26)*(v-a[n-5+i]))+a[n+i]*ease(phase);
     }
-    const phase=clamp((copy-.18)/.82),read=i=>sample(line,phase,i),coreWidth=sample(core,copy,4);
+    const phase=clamp(copy),read=i=>sample(line,phase,i),coreWidth=sample(core,copy,4);
     const turn=clamp(k),travel=1-turn,join=ease(copy/.16),lift=ease(turn/.055)*ease(copy/.32);
     outer+=r*(coreWidth-1)*travel;
     rim=lerp(rim,Math.min(edge,.44*r*coreWidth),travel);
@@ -20,7 +20,7 @@ function drawNoDrop(c,r,edge,k,copy=0){
     angle*=lerp(1,ease((turn-.14)/.7),join);
     const half=r*lerp((read(2)-read(0))*.5,.98,lift);
     span=lerp(span,lerp(half,outer-rim-.5*band,turn),join);
-    stem=half*ease((travel-.42)/.51);
+    stem=r*lerp((sample(upright,phase,3)-sample(upright,phase,1))*.5,.98,lift)*ease((travel-.42)/.51);
     w=lerp(w,r*lerp(lerp(read(4),.43,lift),.48*.56,turn),join);
     const detached=ease(travel/.27)*join;
     w+=Math.min(edge,.44*w)*ease((turn-.2)/.4)*detached;

@@ -17,12 +17,13 @@ aeFeatherAdd|Добавить растушёвку|Перо и контуры|Fe
 aeFeatherDelete|Удалить растушёвку|Перо и контуры|FeatherDelete|feather|minus
 aeTextEdit|Горизонтальный текст|Текст и цвет|TextEdit,TextEdit1,TextEdit10,TextEdit11,TextEdit12,TextEdit13,TextEdit14,TextEdit15,TextEdit16,TextEdit2,TextEdit3,TextEdit4,TextEdit5,TextEdit6,TextEdit7,TextEdit8,TextEdit9|text|
 aeVerticalText|Вертикальный текст|Текст и цвет|VerticalText|textV|
-aeHorizontalText|Текст в рамке|Текст и цвет|HorizontalText|boxText|
-aeVerticalTextBox|Вертикальный текст в рамке|Текст и цвет|VerticalTextBox|boxTextV|
+aeHorizontalText|Текст в рамке|Текст и цвет|HorizontalText|text|
+aeVerticalTextBox|Вертикальный текст в рамке|Текст и цвет|VerticalTextBox|textV|
 aePick|Пипетка|Текст и цвет|Eyedropper,EyedropperFat,PreciseEyedropper|pick|
 aeGradientControl|Управление градиентом|Текст и цвет|GradientControl|handle|point
 aeAnchor|Опорная точка|Положение|PanBehindTool|anchor|
 aeMoveSwap|Поменять местами|Положение|MoveSwap|swap|
+aeLayerMove|Порядок слоёв|Положение|LayerMove|dot|stack
 aeDragDropAlias|Создать ссылку|Положение|DragDropAlias|link|plus
 aeDragDropCopy|Копирование|Положение|DragDropCopy,MoveSelectCopy|layers|plus
 aeResizeHorizontal|Размер по горизонтали|Размер и поворот|ResizeHorizontal,ScaleHorizontal,ResizeHorizontal_Left,ResizeHorizontal_Right,SplitterHorizontal,SplitterHorizontalBig|horizontal|
@@ -68,8 +69,8 @@ prEditAnchor|Излом контура|Перо и контуры|EditAnchor|ben
 prDirectionHandleSelection|Направляющая Безье|Перо и контуры|DirectionHandleSelection|handle|
 prTextEdit|Горизонтальный текст|Текст и цвет|TextEdit,CursorID-1|text|
 prVerticalText|Вертикальный текст|Текст и цвет|VerticalText|textV|
-prHorizontalText|Текст в рамке|Текст и цвет|HorizontalText|boxText|
-prVerticalTextBox|Вертикальный текст в рамке|Текст и цвет|VerticalTextBox|boxTextV|
+prHorizontalText|Текст в рамке|Текст и цвет|HorizontalText|text|
+prVerticalTextBox|Вертикальный текст в рамке|Текст и цвет|VerticalTextBox|textV|
 prPick|Пипетка|Текст и цвет|Eyedropper,EyedropperFat,EyedropperBlack,AreaSample|pick|
 prAnchor|Опорная точка|Положение|PanBehindTool,PanBehindToolAlt|anchor|
 prCursorID-20|Копирование|Положение|CursorID-20,MoveCopy|layers|copy

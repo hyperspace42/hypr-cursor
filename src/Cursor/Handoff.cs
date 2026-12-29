@@ -6,7 +6,7 @@ namespace Hypr
     internal struct Handoff
     {
         internal string path;
-        internal double ms, phase, amount, x, y;
+        internal double ms, phase, amount, x, y, settle;
         internal bool toDot;
         double rate, end;
         bool pasting;
@@ -39,7 +39,7 @@ namespace Hypr
                     x = sx; y = sy;
                 }
                 else return pasting ? "text" : kind;
-                ms = 0;
+                ms = settle = 0;
                 phase = now;
                 toDot = false;
                 rate = Math.Max(.55, Math.Min(1.6, s.duration / 560));
@@ -50,6 +50,18 @@ namespace Hypr
                 bool reverse = pan ? kind == "pan" : kind == "typing" && path != "paste";
                 bool keep = pan ? wheel : path == kind ||
                     path == "paste" && (kind == "text" || kind == "dot");
+                // Carry the current contour into the live spring pose when the pointer leaves a field.
+                bool field = kind == "dot" || kind == "text" || kind == "link";
+                bool redirect = !keep || path == "paste" && ms > 451 && toDot != (kind == "dot");
+                if (!pan && field && !b.replay && b.typing == s.typingChoice && (settle > 0 || redirect))
+                {
+                    settle = Math.Min(1, settle + dt / .096);
+                    ms = Math.Min(end, ms + dt * 1000 / rate * (1 - settle));
+                    p.typing = b.velocity.typing = p.tail = b.velocity.tail = 0;
+                    if (settle >= 1) path = null;
+                    return kind;
+                }
+                if (settle > 0) reverse = false;
                 // Once the beads have settled, a new keystroke uses the current entry speed.
                 if (!keep && !reverse || b.replay || !pan && (b.typing != s.typingChoice || reverse && ms >= 355))
                 {

@@ -99,7 +99,8 @@ namespace Hypr
                 Check(Js(w,@"const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
                     ctx.canvas.width=ctx.canvas.height=96;
                     ctx.translate(48,48);
-                    for(const pair of [['scrollY','flow'],['resizeEdge','resize'],['busy','working'],['forbidden','dragCopy']]){
+                    for(const pair of [['scrollY','flow'],['resizeEdge','resize'],['busy','working'],['forbidden','dragCopy'],
+                        ['text','resizeEdge'],['resize','move']]){
                         const b=body(),dt=1/60,step=springStep(dt,6800/+duration.value,.6),wheel=springStep(dt,16,.6);
                         aim(b,pair[0]);stepBody(b,null,null);
                         for(const kind of [pair[1],pair[0]]){
@@ -169,7 +170,7 @@ namespace Hypr
                     for(const app of ['pr','ae']){
                         q(app+'Mode').click();
                         q('allCursors').click();
-                        if(!q('catalog').open || q('catalogItems').querySelectorAll('button').length!==(app==='ae'?48:75))return false;
+                        if(!q('catalog').open || q('catalogItems').querySelectorAll('button').length!==(app==='ae'?49:75))return false;
                         const card=q('catalogItems').children[1], icon=card.querySelector('canvas'), still=icon.toDataURL();
                         const chosen=q('catalogItems').querySelector('[aria-pressed=true]');
                         card.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));
@@ -206,6 +207,15 @@ namespace Hypr
                             if(after!==before||zoomStage(160,before)!==1)return false;
                         }
                         for(let i=0;i<=160;i+=5)if(zoomStage(320+i)!==zoomStage(840-i))return false;
+                        q('pair').click();
+                        const a=q('pairFrom'),b=q('pairTo');
+                        a.value=app+'ZoomOut';a.dispatchEvent(new Event('change'));
+                        b.value=app==='ae'?'scrollY':'scrollX';b.dispatchEvent(new Event('change'));
+                        if(!b.value||b.selectedOptions[0].disabled||b.selectedOptions[0].hidden)return false;
+                        q('playPair').click();
+                        if(demoTimer?.scroll!==b.value||!isZoomTool(toolKind()))return false;
+                        draw(zoom,true,performance.now()+75);
+                        q('pair').click();
                         q(app+'On').click();
                     }
                     q('bindAdobe').click();return true;")=="true","Adobe tools and hover previews");
@@ -690,6 +700,12 @@ namespace Hypr
                 motion.Tick(s,app+tool,0,0,false,0,0,0,1,.004);
                 var text=Raster(renderer,motion,s);
                 int stride=tool.StartsWith("Vertical",StringComparison.Ordinal)?1:80;
+                if(tool=="HorizontalText" || tool=="VerticalTextBox")
+                {
+                    motion.Reset(0,0);
+                    motion.Tick(s,app+(stride==1?"VerticalText":"TextEdit"),0,0,false,0,0,0,1,.004);
+                    Check(text.SequenceEqual(Raster(renderer,motion,s)),"matching text creation and edit tool "+app+tool);
+                }
                 foreach(int d in new[]{-18,17})
                     Check(text[(40*80+40+d*stride)*4+2]>225,"unbroken text cap "+app+tool);
             }
@@ -708,24 +724,42 @@ namespace Hypr
             Check(held[center-1]==0x18 && held[center-2]==0x21 && held[center-3]==0x30,"numeric press keeps the base colour");
             s.reduced=false;
             bool split=false;
+            var reverse=new Motion();
+            s.reduced=true;
+            reverse.Tick(s,"aeHandPointSlider",0,0,true,0,0,0,0,.005);
+            s.reduced=false;
             for(int ms=5;ms<=240;ms+=5)
             {
                 motion.Tick(s,"aeResizeHorizontal",ms*.5,0,true,0,0,0,ms,.005);
+                reverse.Tick(s,"aeResizeHorizontal",-ms*.5,0,true,0,0,0,ms,.005);
                 var frame=Raster(renderer,motion,s,ms);
+                var mirrored=Raster(renderer,reverse,s,ms);
                 int parts=0;
                 bool inside=false;
                 for(int x=0;x<80;x++)
                 {
                     int alpha=frame[mid+4*x];
-                    Check(Math.Abs(alpha-frame[mid+4*(79-x)])<=1,"symmetric numeric drag");
+                    Check(Math.Abs(alpha-mirrored[mid+4*(79-x)])<=1,"numeric drag mirrors the active side");
                     if(alpha>=128 && !inside)parts++;
                     inside=alpha>=128;
                 }
-                Check(frame[center]==255 && (parts==3 || !split && parts==1),"numeric beads stay separate");
+                Check(frame[center]==255 && (parts==3 || !split && parts==1),"numeric beads stay separate at "+ms+" ms");
                 Check(frame[center-1]==held[center-1],"numeric drag keeps the base colour");
                 if(ms==80)Check(frame[mid+4*(40+28)]>128,"numeric rail ends stretch before release");
                 split=parts==3;
             }
+            Check(motion.scrub>.8 && reverse.scrub<-.8,"numeric drag tracks horizontal motion");
+            var rightward=Raster(renderer,motion,s,240);
+            Func<byte[],int> balance=pixels=>{
+                int sum=0;
+                for(int y=0;y<80;y++)for(int x=0;x<40;x++)
+                    sum+=pixels[(80*y+79-x)*4+3]-pixels[(80*y+x)*4+3];
+                return sum;
+            };
+            Check(balance(rightward)>3000,"leading bead grows on horizontal drag");
+            for(int ms=245;ms<=640;ms+=5)
+                reverse.Tick(s,"aeResizeHorizontal",-120,0,true,0,0,0,ms,.005);
+            Check(Math.Abs(balance(Raster(renderer,reverse,s,640)))<40,"stationary numeric hold stays symmetric");
             Check(split,"numeric drag resolves into three beads");
             int edge=80;
             for(int ms=245;ms<=540;ms+=5)
@@ -741,6 +775,7 @@ namespace Hypr
             motion.Reset(0,0);
             s.reduced=true;
             motion.Tick(s,"aeResizeHorizontal",0,0,true,0,0,0,0,.005);
+            Check(motion.scrub==0,"plain resize stayed symmetric");
             s.reduced=false;
             motion.Release(s);
             edge=80;
@@ -1019,7 +1054,7 @@ namespace Hypr
                 Check(!scene.AnyVisible(),"disabled");
                 s.enabled=true;
                 var tools=new Settings { reduced=true,diskOn=false };
-                Check(AdobeTools.tools.Count==123,"complete tool library");
+                Check(AdobeTools.tools.Count==124,"complete tool library");
                 foreach (string app in new[]{"ae","pr"})
                     foreach (string name in new[]{"Move","MoveCrossArrow","DirectSelect","ObjectSelection"})
                         Check(AdobeTools.Kind(app,name)==app+"Select","selection dot for "+app+name);
@@ -1137,6 +1172,8 @@ namespace Hypr
                     Motion.SelfTest(); Wave.SelfTest(); OutlineTest(); RetargetTest(); InteractionTests.Run(); AdobeCatalog.SelfTest(); ShellCursors.SelfTest();
                     BrowserTransitions.Run(); HandoffTests.Run(); Renderer.CheckToolBridges();
                     WheelExitTest(); LoadingTransitionTests.Run(); ResizeTransitionTests.Run(); DragTransitionTests.Run();
+                    MotionTests.Run();
+                    log.WriteLine("OK adaptive response, direct resize transitions and loading inertia at 60/144/240 Hz");
                     log.WriteLine("OK scroll into motion, resize turns, busy orbit and blocked-to-copy transitions");
                     log.WriteLine("OK typing, paste, autoscroll, tab reversals and Adobe tool transitions");
                     Displays(log);

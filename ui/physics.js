@@ -42,6 +42,8 @@ function advanceTrail(dt,soft,bounce){
   const amount=soft||!over||dist<.06?1:1-Math.exp(-dt/(.023*tempo));
   motion.x+=amount*dx;motion.y+=amount*dy;
   const velocity=dist*amount/dt;
+  motion.travel=lerp(motion.travel,clamp((velocity-145)/925),1-Math.exp(-dt/.031));
+  if(soft||!custom||!over||motion.travel<.0001)motion.travel=0;
   const goal=inertia?clamp(deform*smooth(clamp((velocity-(tempo<1?210:125))/520))):0;
   const prior=motion.gain;
   motion.gain=lerp(prior,goal,1-Math.exp(-dt/(tempo*(goal>prior?.055:.042))));
@@ -49,6 +51,8 @@ function advanceTrail(dt,soft,bounce){
   // Successively longer velocity windows bend the tail through turns without moving the hotspot.
   const maxLength=+$('trailSize').value,length=maxLength*motion.gain,lag=(.008+.033*inertia)*tempo;
   let leader=point;
+  let oldX=point.x-vx*dt,oldY=point.y-vy*dt;
+  const retain=length?Math.exp(-dt/(.009+.26*lag)):0;
   for(let i=0;i<trail.length;i++){
     const dot=trail[i];
     if(!length)dot.vx=dot.vy=0;
@@ -57,12 +61,22 @@ function advanceTrail(dt,soft,bounce){
       dot.vx+=(vx-dot.vx)*response;dot.vy+=(vy-dot.vy)*response;
     }
     const reach=dot.f*length/Math.max(220,Math.hypot(dot.vx,dot.vy));
-    dot.x=leader.x-dot.vx*reach;dot.y=leader.y-dot.vy*reach;
+    const dx=(dot.x-oldX)*retain-dot.vx*reach*(1-retain),dy=(dot.y-oldY)*retain-dot.vy*reach*(1-retain);
+    oldX=dot.x;oldY=dot.y;
+    const limit=Math.min(1,dot.f*length/Math.max(.0001,Math.hypot(dx,dy)));
+    dot.x=leader.x+dx*limit;dot.y=leader.y+dy*limit;
     leader=dot;
   }
-  const force=soft||!custom||!over?0:.17*smooth(clamp((velocity-65)/725));
+  const force=soft||!custom||!over?0:.17*smooth(clamp((velocity-65)/600))*(1-.46*smooth(motion.travel));
   const k=force/Math.max(.001,dist*dist);
   const target={press:+down,pop:0,xx:dx*dx*k,xy:dx*dy*k,yy:dy*dy*k};
+  const flex=+$('otherDeform').value*.01;
+  if(!soft&&over&&custom&&flex&&(cursorBody.nextEffect==='busy'||cursorBody.effect==='busy'&&cursorBody.value.reaction)){
+    const weight=-clamp(flex,0,1.35)*amount/Math.hypot(dist*amount,dt*460);
+    const follow=springStep(dt,48/tempo,1-.34*Math.sqrt(bounce)),lag={lagX:dx*weight,lagY:dy*weight};
+    integrate(springValues,speed,lag,'lagX',follow);
+    integrate(springValues,speed,lag,'lagY',follow);
+  }else springValues.lagX=springValues.lagY=speed.lagX=speed.lagY=0;
   if(down&&!motion.held){motion.pressX=point.x;motion.pressY=point.y}
   motion.held=down;
   motion.dragging=down&&(motion.dragging||Math.hypot(point.x-motion.pressX,point.y-motion.pressY)>4);

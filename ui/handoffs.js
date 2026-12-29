@@ -13,21 +13,31 @@ function handoffTarget(b,kind,now){
       path=kind;
       b.pasting=kind==='paste';
     }else if((kind==='scrollX'||kind==='scrollY')&&b.nextEffect==='pan'&&b.effect==='pan'&&v.reaction>=.75)path='pan';
-    if(path)b.handoff={path,ms:0,phase:now,rate:clamp(duration.value/560,.55,1.6),
+    if(path)b.handoff={path,ms:0,settle:0,phase:now,rate:clamp(duration.value/560,.55,1.6),
       amount:clamp(path==='pan'?v.reaction:v.typing),end:{dot:432,text:495,paste:791,pan:553}[path]};
   }
   return b.pasting?'text':kind;
 }
 function advanceHandoff(b,step){
   const h=b.handoff,kind=b.requested,pan=h.path==='pan';
-  const reverse=pan?kind==='pan':kind==='typing'&&h.path!=='paste'&&h.ms<355;
+  const reverse=pan?kind==='pan':!h.settle&&kind==='typing'&&h.path!=='paste'&&h.ms<355;
   const keep=pan?kind==='scrollX'||kind==='scrollY':h.path===kind||h.path==='paste'&&(kind==='text'||kind==='dot');
-  if(!step||!keep&&!reverse||b.replay||!pan&&b.typing!==typingChoice){b.handoff=null;return}
+  if(!step||b.replay||!pan&&b.typing!==typingChoice){b.handoff=null;return}
+  const dt=step[4]*duration.value/6800;
+  const field=kind==='dot'||kind==='text'||kind==='link';
+  const redirect=!keep||h.path==='paste'&&h.ms>451&&h.toDot!==(kind==='dot');
+  if(!pan&&field&&(h.settle||redirect)){
+    h.settle=clamp(h.settle+dt/.096);
+    h.ms=Math.min(h.end,h.ms+dt*1000/h.rate*(1-h.settle));
+    b.value.typing=b.velocity.typing=b.value.tail=b.velocity.tail=0;
+    if(h.settle>=1)b.handoff=null;
+    return;
+  }
+  if(!keep&&!reverse){b.handoff=null;return}
   if(!h.started){
     h.started=true;h.x=b.goal.scrollX;h.y=b.goal.scrollY;
     return;
   }
-  const dt=step[4]*duration.value/6800;
   if(pan&&!reverse){
     const k=1-Math.exp(-dt/.038);
     h.x=lerp(h.x,b.goal.scrollX,k);h.y=lerp(h.y,b.goal.scrollY,k);
@@ -63,6 +73,9 @@ function drawHandoff(c,r,edge,shapes,field={}){
   });
   if(field.oval){ex=Math.max(ex,field.rx);ey=Math.max(ey,field.ry)}
   if(field.flow)ey=Math.max(ey,.548*field.flow+1.26);
+  const {returnMix,returnStem,returnRadius}=field;
+  const strength=returnMix?clamp(returnStem/returnRadius):0;
+  if(returnMix){ex=Math.max(ex,returnRadius);ey=Math.max(ey,returnRadius+returnStem)}
   const startX=Math.ceil((ex+.32)*perRadius),startY=Math.ceil((ey+.32)*perRadius);
   const w=startX*2,h=startY*2,ctx=c.canvas===zoom?fine:brush;
   if(ctx===fine)previewKey='';
@@ -111,12 +124,20 @@ function drawHandoff(c,r,edge,shapes,field={}){
         tint=lerp(tint,pigment,gradientMix);
         line=lerp(line,Math.min(trim,.46),flowMix);
       }
+      if(returnMix){
+        const dy=Math.max(0,Math.abs(y)-returnStem);
+        d=lerp(d,Math.sqrt(x*x+dy*dy)-returnRadius,returnMix);
+      }
       const index=(j*image.width+i)*4,coverage=.5-d*perRadius;
       if(coverage<=0){ink[index+3]=0;continue}
       if(transfer)tint=lerp(tint,smooth(clamp(shade+x*tx-y*ty)),transfer);
       if(gradient){
         tint=lerp(tint,base*(1-(fade||0)),gradient);
         line=lerp(line,Math.min(trim,lerp(.3*caret,.46,fade||0)),gradient);
+      }
+      if(returnMix){
+        tint=lerp(tint,strength*smooth(clamp(.34-y/(returnStem+returnRadius))),returnMix);
+        line=lerp(line,Math.min(trim,returnRadius*lerp(.46,.3,strength)),returnMix);
       }
       const border=clamp(1-coverage+line*perRadius)*clamp(line*perRadius);
       for(let k=0;k<3;k++)ink[index+k]=lerp(lerp(normalRGB[k],activeRGB[k],tint),borderRGB[k],border);
@@ -214,6 +235,12 @@ function paintHandoff(c,b,xx,xy,yy){
       bar(x,y-right.h,x,y+right.h,w,lerp(right.tint,1,ease(t,0,114)),.64*bump(184,418,662));
       Object.assign(field,{caret,stem,fade,gradient:ease(t,134,241),heat:1-recover,span:1.41+1.26*recover,hot:lerp(y,-stem-.37,recover)});
     }
+  }
+  if(h.settle){
+    const k=field.returnMix=smooth(h.settle);
+    field.returnStem=b.value.bar/r;
+    field.returnRadius=Math.max(1,b.value.diameter*.5)/r;
+    c.transform(1+(xx-.34*yy)*k,1.34*xy*k,1.34*xy*k,1+(yy-.34*xx)*k,0,0);
   }
   drawHandoff(c,r,edge,shapes,field);
 }

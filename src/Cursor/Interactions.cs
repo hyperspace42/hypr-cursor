@@ -161,7 +161,7 @@ namespace Hypr
             held=f.left;
             if (f.left && f.kind=="move") dragging=true;
             if (f.left && (f.kind=="grab" || f.kind=="grabbing")) grabbing=true;
-            if (f.kind=="prCursorID-5") dragging=grabbing=false;
+            if (f.kind=="prCursorID-5" || f.kind=="aeLayerMove") dragging=grabbing=false;
             if (!context || system)
             {
                 CancelTyping(); tracking=dragging=grabbing=false; effect=scroll=press=null;

@@ -1,4 +1,4 @@
-# hypr Cursor 2.4 user guide
+# hypr Cursor 2.5 user guide
 
 [Project on GitHub](https://github.com/hyperspace42/hypr-cursor) · [Download for Windows](https://github.com/hyperspace42/hypr-cursor/releases/latest)
 
@@ -38,6 +38,8 @@ Under **Outline**, **Auto** uses white for dark fills, black for light fills, an
 
 **Motion** starts with morphing enabled, the **Elastic** profile, a 560 ms transition time, 45% bounce, 55% trail inertia and 85% scroll length. **Stretch** starts at 100% for both the dot and other shapes. You can adjust them independently or try **Soft** and **Precise**. The dot stays round while dragging.
 
+As you sweep across controls, shapes change faster and stretch less. Slow down and the full motion returns. The trail bends through a turn while the click position stays under the pointer. Switching tools partway through a transition in After Effects or Premiere Pro carries some of the previous movement into the next shape. These adjustments happen automatically.
+
 [Compare all three profiles](https://github.com/hyperspace42/hypr-cursor/blob/main/docs/hypr-motion-profiles.mp4) along the same path at normal and quarter speed. Watch the stops and sharp turns. The numbers on the right show trail length in pixels, measured from the dot’s center.
 
 ## Typing and sleep
@@ -70,8 +72,8 @@ Open **Windows → Reactions** and click a card to preview it. Cards with switch
 
 - **Copy, cut, and paste.** In a text field, **Ctrl+C** splits the caret into two dots horizontally. **Ctrl+X** splits them diagonally. With **Ctrl+V**, the accent bead slides down the caret and flows back into the gradient. Pasting immediately after copying keeps both dots in motion. The **Cut** switch controls the Ctrl+X reaction. hypr Cursor never reads clipboard contents.
 - **Long press.** Hold the left button still over a dot or link for 420 ms to draw an arc. On release, the ring expands and fades over 440 ms.
-- **Resizing.** Moving from a window edge to a corner swings both dots around the same center. Holding the mouse button keeps them round. Click **Resize** to see the turn, or loop **Window edge → Resize** in **Two states**.
-- **Busy** and **Working in background** follow the Windows busy indicators. As a task moves into the background, one dot settles at the center while the other keeps orbiting. Click the card again to stop the preview.
+- **Resizing.** When you leave a text field for a resize handle, the ends of the caret separate into two dots. At a window corner the pair swings around its center. When Windows switches to the move pointer, the two dots split into four. Try these transitions in **Two states**.
+- **Busy** and **Working in background** follow the Windows busy indicators. The main dot stretches along your path while the accent dot trails slightly behind its orbit. Stop moving and the accent dot catches up, still rotating. Adjust the main smear with the dot's stretch and trail controls. Set stretch for other shapes to zero to remove the extra lag. The large preview shows the orbit independently of mouse movement.
 - **Dragging.** A plus beside the dot means Windows is offering to copy the item. When you move from a blocked area to a valid copy target, the slash swings out of the circle and becomes the plus. Try **Unavailable action → Drag to copy** in **Two states**. Move and create-shortcut actions keep their system pointers. If File Explorer or OneCommander hides the pointer during a drag, a plain dot remains visible.
 
 Open **Effects → General & Ae** to customize click ripples, bounce after dragging, undo and redo (**Ctrl+Z**, **Ctrl+Y**, **Ctrl+Shift+Z**), and reactions to native Windows sliders. Enable **Follow cursor** to move both left- and right-click ripples with the pointer. By default they stay where you clicked. The After Effects pen marker stays on the anchor point.
@@ -105,12 +107,14 @@ For link detection, hypr Cursor queries Windows for the role of the element unde
 
 Turn on hypr Cursor and **Motion → Morphing**. Select the editor in the top bar and enable **Replace cursors in After Effects** or **Replace cursors in Premiere Pro**.
 
-Press **1–7** to preview common tools. **All cursors** opens the catalog of 48 After Effects shapes or 75 Premiere Pro shapes. Browse by group or search by tool name or file. Hover over a card to preview the tool and its click animation. For **Zoom**, use the wheel over the preview or choose **+** or **−**.
+Press **1–7** to preview common tools. **All cursors** opens the catalog of 49 After Effects shapes or 75 Premiere Pro shapes. Browse by group or search by tool name or file. Hover over a card to preview the tool and its click animation. For **Zoom**, use the wheel over the preview or choose **+** or **−**.
 
 The click position stays fixed when you switch tools. Related tools share strokes, so switching from Razor to an unavailable Razor adds only the prohibition mark. If you switch again mid-transition, the next animation starts from the current shape.
 
 - Selection, direct selection, and ordinary movement use a plain dot. Rotation handles share a design across corners. Trim start, trim end, copy, and unavailable actions have distinct indicators.
-- Zoom In enlarges the accent dot. Zoom Out stretches it into a short horizontal capsule. When you switch from Hand to Zoom In, the side arcs fold into the dot. In Premiere Pro, the bars move around opposite corners when switching between Slip and Slide.
+- Creating and editing text use the same icon for each orientation. You can still bind the tools separately.
+- Zoom In enlarges the accent dot. Zoom Out stretches it into a short horizontal capsule. Reverse the wheel to see the width and length rebound together. When switching between scrolling and zooming, the scroll gradient flows into the zoom shape. In **Two states**, choose either zoom direction to see the horizontal and vertical scroll options in the other list.
+- When you switch from Hand to Zoom In, the side arcs fold into the dot. In Premiere Pro, the bars move around opposite corners when switching between Slip and Slide.
 - Ordinary input fields use the same gradient caret as Windows. Horizontal and vertical type tools have matching shapes rotated by 90 degrees. Their text-frame variants have four corner dots. Typing uses the same delays as in Windows.
 - Scrolling after typing, reversing the wheel, or moving immediately after zooming starts the next transition from the visible shape.
 
@@ -123,6 +127,9 @@ If Premiere Pro hides the panel name, hypr Cursor looks for the narrow toolbar d
 Dragging a clip keeps the dot under the pointer. When Premiere Pro signals that you’re adding a clip, a plus appears at the lower right.
 
 ### After Effects
+
+- **Reorder layers** shows two short accent lines beside the dot. The indicator stays visible when you pause mid-drag. After Effects uses the Windows move pointer with a dashed rectangle for this action. Other moves that use the same signal within the same After Effects window may also show this indicator.
+- Drag a numeric value horizontally. The bead on the side you move toward grows while the center stays fixed. Stop moving to let the beads settle back to equal sizes. Ordinary horizontal resize handles stay symmetric.
 
 In **Effects → General & Ae**, enable the reactions for the tools you use. Both depend on recognizing the active tool.
 
@@ -137,7 +144,7 @@ On panel dividers, the cursor shape helps identify the resize direction. If Afte
 
 ### If the wrong tool appears
 
-hypr Cursor matches visible pointers against images from your local Adobe installation in Program Files. It accounts for differences in scale, color, and transparency. For similar tools, it also compares the full image and margins to distinguish zoom directions or regular and ripple trims. Unrecognized visible pointers fall back to a dot. Hidden or transparent pointers stay hidden.
+hypr Cursor matches visible pointers against images from your local Adobe installation in Program Files. It accounts for differences in scale, color, and transparency. For similar tools, it also compares the full image and margins to distinguish zoom directions or regular and ripple trims. Unrecognized visible pointers fall back to a dot. During a recognized layer reorder, the indicator stays visible even if After Effects hides its own pointer.
 
 In After Effects, hold the left mouse button over a number and drag. The ends of the bar pull apart into two beads while the centre stays on the value. Click to edit and the sides draw into the text caret. Changing direction mid-gesture continues from the current shape.
 

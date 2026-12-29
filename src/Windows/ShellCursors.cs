@@ -31,9 +31,10 @@ namespace Hypr
         [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool GetIconInfoEx(IntPtr cursor,ref Icon info);
         [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr handle);
 
-        enum Effect { Other, Forbidden, File, Copy, Transparent, Empty }
+        enum Effect { Other, Forbidden, File, Move, Copy, Transparent, Empty }
         static Effect OleEffect(int id)
         {
+            if(id==2 || id==5)return Effect.Move;
             return id==1 ? Effect.Forbidden : id==3 || id==6 ? Effect.Copy : Effect.File;
         }
         readonly int dx=Math.Max(1,GetSystemMetrics(68)), dy=Math.Max(1,GetSystemMetrics(69));
@@ -45,8 +46,8 @@ namespace Hypr
         int source;
         uint sourceThread;
         double dropUntil, emptySince=-1;
-        bool held=true, moved, dragging;
-        IntPtr lastCursor;
+        bool held=true, moved, dragging, layerDrag;
+        IntPtr lastCursor,pressRoot;
         Effect effect;
         internal bool MissingPointer { get; private set; }
 
@@ -220,23 +221,24 @@ namespace Hypr
 
         internal void Reset()
         {
-            held=true; moved=dragging=MissingPointer=false; source=0; lastCursor=IntPtr.Zero;
+            held=true; moved=dragging=layerDrag=MissingPointer=false; source=0; lastCursor=pressRoot=IntPtr.Zero;
             emptySince=-1; sourceThread=0;
         }
 
         // False keeps Windows in control, even over an Adobe window or taskbar.
-        internal bool Allow(Settings s,Pointers.Info info,IntPtr target,IntPtr root,bool down,ref string kind,double now=0,bool premiere=false)
+        internal bool Allow(Settings s,Pointers.Info info,IntPtr target,IntPtr root,bool down,ref string kind,double now=0,string adobe=null)
         {
             MissingPointer=false;
             if (!down)
             {
                 source=0; moved=false; sourceThread=0; emptySince=-1;
-                if (dragging && held) dropUntil=now+120;
-                if (now>=dropUntil) dragging=false;
+                if ((dragging || layerDrag) && held) dropUntil=now+120;
+                if (now>=dropUntil) dragging=layerDrag=false;
             }
             else if (!held)
             {
-                dragging=false;
+                dragging=layerDrag=false;
+                pressRoot=root;
                 lastCursor=IntPtr.Zero;
                 origin=info.point;
                 bool basic=kind=="dot" || kind=="link";
@@ -244,14 +246,14 @@ namespace Hypr
             }
             held=down;
             if (!s.enabled || (info.flags&~1)!=0) { Reset(); return false; }
-            if (kind!=null) emptySince=-1;
+            if (kind!=null) { emptySince=-1; layerDrag=false; }
             if (kind=="busy") return s.context && s.busyOn;
             if (kind=="working") return s.context && s.workingOn;
-            bool drag=down || dragging;
+            bool drag=down || dragging || layerDrag;
             Effect glyph=drag && kind==null ? Identify(info.cursor) : Effect.Other;
             if ((info.cursor!=IntPtr.Zero && info.cursor==forbidden) || glyph==Effect.Forbidden)
             {
-                emptySince=-1; dragging=false;
+                emptySince=-1; dragging=layerDrag=false;
                 if(info.flags!=1 || !s.context)return false;
                 kind="forbidden";
                 return true;
@@ -259,6 +261,16 @@ namespace Hypr
             if (!drag) return true;
             bool missing=info.flags==0 || glyph==Effect.Empty || glyph==Effect.Transparent;
             if (!missing) emptySince=-1;
+            // AE uses the dashed OLE move arrow, then can hide it for the rest of a stationary hold.
+            layerDrag=s.context && s.aeOn && root!=IntPtr.Zero && root==pressRoot &&
+                (down ? adobe=="ae" : layerDrag) && (glyph==Effect.Move || layerDrag && missing);
+            if(layerDrag)
+            {
+                dragging=false;
+                MissingPointer=missing;
+                kind=down?"aeLayerMove":"dot";
+                return true;
+            }
             if (!down)
             {
                 // OLE may restore the real pointer a few frames after button-up.
@@ -273,12 +285,12 @@ namespace Hypr
                 dragging=true;
                 return true;
             }
-            if (premiere && s.context && s.prOn && !missing && kind==null && glyph==Effect.Other)
+            if (adobe=="pr" && s.context && s.prOn && !missing && kind==null && glyph==Effect.Other)
             {
                 dragging=false;
                 return true;
             }
-            if (glyph==Effect.Copy) glyph=Effect.File;
+            if (glyph==Effect.Copy || glyph==Effect.Move) glyph=Effect.File;
             if (source==0) return glyph!=Effect.File && glyph!=Effect.Transparent;
             moved|=Math.Abs(info.point.x-origin.x)>=dx || Math.Abs(info.point.y-origin.y)>=dy;
             if (!moved && !missing) return kind!=null;
@@ -368,6 +380,32 @@ namespace Hypr
                 try
                 {
                     bool plus=id==3 || id==6 || id==1003 || id==1004;
+                    if(id==2 || id==5)
+                    {
+                        IntPtr ae=(IntPtr)7;
+                        shell.Reset(); shell.held=false; kind="move";
+                        shell.Allow(options,new Pointers.Info{flags=1},ae,ae,true,ref kind);
+                        kind=null;
+                        if(shell.Allow(options,info,ae,(IntPtr)8,true,ref kind,10,"ae"))
+                            throw new InvalidOperationException("External drag treated as layer reorder");
+                        options.aeOn=false;
+                        if(shell.Allow(options,info,ae,ae,true,ref kind,15,"ae"))
+                            throw new InvalidOperationException("AE layer replacement disabled");
+                        options.aeOn=true;
+                        if(!shell.Allow(options,info,ae,ae,true,ref kind,20,"ae") || kind!="aeLayerMove" || shell.MissingPointer)
+                            throw new InvalidOperationException("AE layer move "+id+" at "+side);
+                        foreach(int flag in new[]{0,1})
+                        {
+                            kind=null;
+                            var gap=new Pointers.Info{point=info.point,flags=flag};
+                            if(!shell.Allow(options,gap,ae,ae,true,ref kind,15000+flag,"ae") ||
+                                kind!="aeLayerMove" || !shell.MissingPointer)
+                                throw new InvalidOperationException("AE layer lost during stationary drag");
+                        }
+                        kind=null;
+                        if(!shell.Allow(options,info,ae,ae,false,ref kind,15010) || kind!="dot" || shell.MissingPointer)
+                            throw new InvalidOperationException("AE reorder release");
+                    }
                     foreach (bool enabled in new[]{false,true})
                     foreach (bool premiere in new[]{false,true})
                     foreach (int source in new[]{0,1})
@@ -376,7 +414,7 @@ namespace Hypr
                         options.context=enabled; options.prOn=premiere;
                         kind=null;
                         string expected=!enabled ? null : plus ? "prCursorID-5" : id==1 ? "forbidden" : null;
-                        if(shell.Allow(options,info,IntPtr.Zero,IntPtr.Zero,true,ref kind,0,premiere)!=(expected!=null) ||
+                        if(shell.Allow(options,info,IntPtr.Zero,IntPtr.Zero,true,ref kind,0,premiere?"pr":null)!=(expected!=null) ||
                             kind!=expected || shell.MissingPointer)
                             throw new InvalidOperationException("Windows drag cursor "+id+" at "+side);
                         if(plus && enabled)

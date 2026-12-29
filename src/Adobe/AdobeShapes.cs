@@ -55,7 +55,7 @@ namespace Hypr
             if(path!=null && path.from==a)return path.ms*.001;
             path=drawings[a].bridge;
             if(path!=null && path.from==b)return (path.travel+.2*(path.ms-path.travel))*.001;
-            if(Motion.Zoom(b))return Motion.Zoom(a) ? .13 : .175;
+            if(Motion.Zoom(b))return Motion.Zoom(a) ? .176 : .175;
             if(Motion.Zoom(a))return .175;
             bool ae=b.StartsWith("ae",StringComparison.Ordinal);
             if(Related(a,b) && !Conflicting(drawings[a],drawings[b]))
@@ -66,10 +66,14 @@ namespace Hypr
         {
             var reverse=drawings[b.toolFrom].bridge;
             if(reverse==null || reverse.from!=b.effect || b.count!=1 || b.sources[0]!=b.toolFrom)
-                return Math.Min(1,b.toolProgress+dt/ToolSeconds(b.toolFrom,b.effect,duration));
+            {
+                b.phaseSeconds=ToolSeconds(b.toolFrom,b.effect,duration)*b.toolScale;
+                return Math.Min(1,b.toolProgress+dt/b.phaseSeconds);
+            }
             // Cross the quiet settling tail quickly when leaving a fully formed tool.
             double tail=reverse.ms-reverse.travel,ms=b.toolProgress*reverse.ms;
-            double elapsed=ms-.8*Math.Min(tail,ms)+dt*1000;
+            double elapsed=ms-.8*Math.Min(tail,ms)+dt*1000/b.toolScale;
+            b.phaseSeconds=reverse.ms*.001*b.toolScale*(elapsed<.2*tail?.2:1);
             return Math.Min(1,(elapsed+Math.Min(.8*tail,4*elapsed))/reverse.ms);
         }
         internal static double ToolAngle(Body body,string kind)
@@ -233,22 +237,26 @@ namespace Hypr
             double typing=Motion.AdobeText(kind) && p.typing>0 ? p.typing/(t+p.typing) : 0;
             if(typing>0)t=Clamp(t+p.typing);
             int last=body.count;
-            double delta=last>0?body.lead:0;
+            double delta=last>0?body.lead:0,amount=body.mix;
             for(int i=0;i<last;i++)
             {
                 sources[i]=drawings[body.sources[i]];
-                shares[i]=body.weights[i]*(1-body.mix);
-                offsets[i]=body.Offset(i,delta);
+                body.Source(i,body.toolProgress,amount,delta,out shares[i],out offsets[i]);
             }
             offsets[last]=delta;
-            sources[last]=drawings[kind]; shares[last]=body.mix;
-            double pick=0, slider=0, number=0;
+            sources[last]=drawings[kind]; shares[last]=amount;
+            double pick=0, slider=0, number=0, zoom=0, spread=0;
             for(int i=0;i<=last;i++)
             {
                 string tool=i==last?kind:body.sources[i];
                 if(tool=="aePick" && motion.picked>=0)pick+=shares[i];
                 if(tool=="aeHandPointSlider")slider+=shares[i];
                 if(Motion.NumberTool(tool))number+=shares[i];
+                if(Motion.Zoom(tool))
+                {
+                    zoom+=shares[i];
+                    if(tool=="prZoomOut" || tool=="aeZoomOut")spread+=offsets[i];
+                }
             }
             // Use the visible shares, including interrupted drags, rather than restarting a clip.
             double edit=number>0 && p.bar>0 ? number*Clamp(p.bar/(6.8*Math.Sqrt(settings.size/6))) : 0;
@@ -316,7 +324,8 @@ namespace Hypr
                         double support=Math.Max(group,total);
                         double strength=Clamp(total-conflict);
                         strength+=.05*Math.Sin(2*Pi*strength);
-                        phase=Clamp((t-.18)/.82)*Math.Min(strength,total*support*support);
+                        double open=shape==drawings["prCursorID-5"] ? t : Clamp((t-.18)/.82);
+                        phase=open*Math.Min(strength,total*support*support);
                     }
                     else phase*=Clamp(total/group);
                     if(phase<=0)continue;
@@ -345,6 +354,8 @@ namespace Hypr
                         stroke.a+=side*(pull*(.21+.62*spring)*(.31+slider)-recoil);
                         stroke.x-=side*(tension*slider*.94+neck+recoil+flow*drag*.98*(1-edit));
                         stroke.w*=(1+.29*pull+.12*slider*flow)*(1-Smooth((edit-.27)/.73));
+                        // Wait for both rails to separate before adding weight to the leading bead.
+                        stroke.w*=1+.26*Clamp(side*motion.scrub)*Smooth((drag-.72)/.28)*pressure;
                         double length=Math.Abs(stroke.a-stroke.x);
                         stroke.taper=Math.Min(.14*length*length,stroke.w*(neck+.54*tension+.35*flow));
                     }
@@ -359,6 +370,21 @@ namespace Hypr
                 }
             }
             if(last>0)count=BridgeStrokes(last,count,t,pressure,.7*Clamp(motion.springValues.pressure));
+            if(zoom>.99999)
+            {
+                // Exchange width for reach on the same core, even if the wheel reverses midway.
+                double flex=spread*Smooth(t)*Math.Sqrt(body.elasticity);
+                strokes[0].w=Math.Max(.54,strokes[0].w-.84*flex);
+                strokes[0].a=Math.Max(0,strokes[0].a+.45*flex);
+                strokes[0].x=-strokes[0].a;
+                if(Norm(ink.scrollX,ink.scrollY)>.001 && p.bar==0 && p.axis==0)
+                {
+                    ink.focus=Clamp(strokes[0].tint);
+                    ink.reach=strokes[0].a*r;
+                    Paint(2*r*strokes[0].w);
+                    return;
+                }
+            }
             if(typing>0 && count>=3)
             {
                 TypeFromTool(r,typing,t);

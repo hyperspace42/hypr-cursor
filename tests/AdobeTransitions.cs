@@ -10,6 +10,26 @@ namespace Hypr
                 Math.Abs(ToolSeconds("aeHandPointSlider","aeResizeHorizontal",560)-.2072)>.0001 ||
                 Math.Abs(ToolSeconds("prHandPointSlider","prResizeHorizontal",560)-.2408)>.0001)
                 throw new InvalidOperationException("Adobe tool timing");
+            foreach(var sequence in new[]{new[]{"aePen","aePick","aePen"},new[]{"prRazor","prRazorNA","prSlip"}})
+            {
+                var b=new Body{effect=sequence[0],nextEffect=sequence[1]};
+                b.Retarget();
+                double full=ToolSeconds(b.toolFrom,b.effect,560);
+                b.toolProgress=AdvanceTool(b,560,.4*full);
+                double w=b.mix,o=b.lead;
+                b.toolProgress=AdvanceTool(b,560,.0001);
+                double dw=b.mix-w,dO=b.lead-o;
+                b.nextEffect=sequence[2];
+                b.Retarget();
+                b.toolProgress=AdvanceTool(b,560,.0001);
+                double share,shift;
+                b.Source(1,b.toolProgress,b.mix,b.lead,out share,out shift);
+                if(Math.Abs(share-w-2*dw)>.02*dw || Math.Abs(shift-o-2*dO)>.02*Math.Abs(dO))
+                    throw new InvalidOperationException("Interrupted tool lost momentum "+sequence[1]);
+                full=ToolSeconds(b.toolFrom,b.effect,560);
+                if(AdvanceTool(b,560,.82*full)!=1)
+                    throw new InvalidOperationException("Rapid tool switch did not speed up "+sequence[2]);
+            }
             var renderer=new Renderer{p=new Pose()};
             foreach(string zoom in new[]{"aeZoomIn","aeZoomOut","prZoomIn","prZoomOut"})
             {

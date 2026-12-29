@@ -54,6 +54,7 @@ namespace Hypr
             public double oval, rx, ry, transfer, tx, ty, shade;
             public double stem, stemR, gradient, hot, heat, span, toDot;
             public double flowMix, flow, power, gradientMix;
+            public double returnMix, returnStem, returnRadius;
         }
         readonly Part[] parts = new Part[5];
         Shape shape;
@@ -95,6 +96,9 @@ namespace Hypr
             Tile tile=Bounds(-e,-e,e,e);
             int n=samples;
             double lo=-shape.flow*.452, hi=shape.flow*.548;
+            double radius=shape.returnRadius,stem=shape.returnStem;
+            double tint=radius>0?Clamp(stem/radius):0;
+            double edge=Math.Min(shape.edge,radius*Lerp(.46,.3,tint));
             for(int j=tile.top;j<tile.bottom;j++,tile.x+=n*tile.bx,tile.y+=n*tile.by)
             {
                 byte* dst=bits+j*stride+tile.left*4;
@@ -130,6 +134,7 @@ namespace Hypr
                             dye=Lerp(dye,Smooth(z*1.32-.12)*Clamp(shape.power),shape.gradientMix);
                             trim=Lerp(trim,Math.Min(.46,shape.edge),shape.flowMix);
                         }
+                        if(shape.returnMix>0)d=Lerp(d,Norm(x,Math.Max(0,Math.Abs(y)-stem))-radius,shape.returnMix);
                         double outer=Clamp(.5-units*d);
                         if(outer==0)continue;
                         if(shape.transfer>0)dye=Lerp(dye,Smooth(shape.shade+x*shape.tx-y*shape.ty),shape.transfer);
@@ -139,6 +144,11 @@ namespace Hypr
                             if(shape.heat>0)shaft=Lerp(shaft,Smooth(1.43-Math.Abs(y-shape.hot)/shape.span),shape.heat);
                             dye=Lerp(dye,shaft*(1-shape.toDot),shape.gradient);
                             trim=Lerp(trim,Math.Min(shape.edge,Lerp(.3*shape.stemR,.46,shape.toDot)),shape.gradient);
+                        }
+                        if(shape.returnMix>0)
+                        {
+                            dye=Lerp(dye,tint*Smooth(.34-y/(stem+radius)),shape.returnMix);
+                            trim=Lerp(trim,edge,shape.returnMix);
                         }
                         double inner=Clamp(.5-units*(d+trim));
                         paint+=inner; alpha+=outer; color+=dye*inner;
@@ -179,6 +189,15 @@ namespace Hypr
                 if(h.path=="text")TypingCaret(t,center);
                 else if(h.path=="paste")TypingPaste(t,center,h.toDot);
                 else TypingRest(t,center);
+                if(h.settle>0)
+                {
+                    shape.returnMix=Smooth(h.settle);
+                    shape.returnStem=p.bar/r;
+                    shape.returnRadius=Math.Max(1,p.diameter*.5)/r;
+                    shape.extent=Math.Max(shape.extent,shape.returnStem+shape.returnRadius);
+                    tr.Apply(1+(xx-.34*yy)*shape.returnMix,1.34*xy*shape.returnMix,
+                        1.34*xy*shape.returnMix,1+(yy-.34*xx)*shape.returnMix);
+                }
             }
             FillShape();
         }

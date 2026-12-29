@@ -102,12 +102,11 @@ module.exports=function strokes([kind,,,names,style,variant]){
     case 'target':case 'move':
       for(let i=0;i<4;i++)tick(pi*i/2+(style==='move'?pi/4:0),style==='move'?2:1.66,2.52,style==='move'?.62:.49);
       center(.82);break;
-    case 'text':case 'textV':case 'boxText':case 'boxTextV':
+    case 'text':case 'textV':
       family='text';angle=style.endsWith('V')?pi/2:0;
       line(0,-1.81,0,1.81,.74,true,true);
       marks[0].solid=true;
       both(i=>line(-1.23,i*2.36,1.23,i*2.36,.64));
-      if(style.startsWith('box'))both(x=>both(y=>dot(x*3.13,y*2.36,.5)));
       break;
     case 'line': line(-2.3,0,2.3,0,.49);center(.9);break;
     case 'bend': both(s=>line(0,0,2*s,-1.88,.5));center();break;
@@ -167,7 +166,7 @@ module.exports=function strokes([kind,,,names,style,variant]){
     }
     default:throw Error('Undefined shape '+kind);
   }
-  if(kind==='aeHandPointSlider'||kind==='aeResizeHorizontal')marks.find(m=>m.core).solid=true;
+  if(kind==='aeHandPointSlider'||kind==='aeResizeHorizontal'||kind==='aeLayerMove')marks.find(m=>m.core).solid=true;
   const split=marks.length;
   // Keep the modifier in clear space, including at the smallest dot setting.
   let x=2.48,y=kind==='prCursorID-5'?2.48:-2.48;
@@ -195,6 +194,7 @@ module.exports=function strokes([kind,,,names,style,variant]){
   }
   if(family==='zoom'){x=2.52;y=-2.52}
   if(family==='anchor')x+=.38;
+  if(badge==='stack'){x=2.62;y=2.55}
   if(badge==='no'&&family!=='zoom')x+=family==='slip'?.88:.35;
   switch(badge){
     case '':break;
@@ -209,6 +209,7 @@ module.exports=function strokes([kind,,,names,style,variant]){
     case 'close':arc(1.04,.3,2.19,.4,false,x,y);dot(x-.82,y+.64,.49);break;
     case 'no':arc(1.18,0,pi,.39,false,x,y);line(x-.77,y+.77,x+.77,y-.77,.38);break;
     case 'copy':case 'double':both(s=>line(x+s*.79,y-.8,x+s*.79,y+.8,.42));break;
+    case 'stack':both(s=>line(x-1.08,y+s*.92,x+1.08,y+s*.92,.45));break;
     case 'more':for(let i=-1;i<=1;i++)dot(x+i*1.28,y,.45);break;
     case 'move':case 'xy':case 'bend':both(s=>dot(x+s*.76,y-s*.76,.56));break;
     case 'x':case 'y':

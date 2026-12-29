@@ -50,13 +50,21 @@
     menu.hidden=true;pair.setAttribute('aria-expanded',false);
   }
   function validate(){
+    if(app)for(const [el,other] of [[from,to],[to,from]]){
+      const wheel=other.value==='scrollX'||other.value==='scrollY';
+      for(const o of el.options){
+        const axis=o.value==='scrollX'||o.value==='scrollY';
+        o.hidden=axis&&!isZoomTool(other.value);
+        o.disabled=o.hidden||wheel&&!isZoomTool(o.value);
+      }
+    }
     run.disabled=from.value===to.value;
     run.textContent=run.disabled?tr('Выбери другое состояние'):tr('Запустить');
   }
   pair.onclick=()=>{
     if(!menu.hidden){hidePair();return}
     if(monitor.classList.contains('paired')){play(false);return}
-    const options=app?adobeTools[app]:Object.entries(labels);
+    const options=app?[...adobeTools[app],['scrollY',labels.scrollY],['scrollX',labels.scrollX]]:Object.entries(labels);
     const current=app?toolKind():previewMode;
     const fallback=app?(app==='ae'?'aePen':'prRazor'):'text';
     const initial=current===fallback?(app?app+'Hand':'typing'):fallback;

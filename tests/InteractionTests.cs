@@ -359,6 +359,25 @@ namespace Hypr
                 Check(history.ResolveTool("dot",true,(IntPtr)3,p,8400+p.x,true)=="dot","pen leaves panel");
             }
         }
+        static void CheckLayerDrag()
+        {
+            var model=new Interactions();
+            var s=new Settings {sleepDelay=1};
+            var f=new Input {kind="move",left=true,taps=1};
+            model.Reset(f.p,1,0);
+            model.Step(f,s,5,.005,1);
+            f.taps=0;f.p.y=24;f.kind="aeLayerMove";
+            for(int ms=10;ms<=1500;ms+=5)
+            {
+                model.Step(f,s,ms,.005,1);
+                Check(model.kind==f.kind,"AE layer reorder takes priority while held");
+            }
+            Check(model.motion.b.value.reaction>.99,"stationary layer reorder remains visible");
+            f.kind="dot";f.left=false;
+            model.Step(f,s,1505,.005,1);
+            Check(model.kind=="dot","release layer reorder");
+        }
+
         static void CheckTimelineZoom()
         {
             var s=new Settings {duration=1100,sleepOn=false};
@@ -400,8 +419,10 @@ namespace Hypr
                 f.zoom="prZoomIn";f.wheel=-120;run(6);
                 Check(b.value.reaction==1 && model.motion.springValues.pressure>.3,"repeat zoom pulses in place");
                 f.zoom="prZoomOut";f.wheel=120;run(27);
+                Check(b.effect=="prZoomOut" && b.mix>.8 && b.value.reaction==1,"zoom reversal responds before the rebound");
+                run(9);
                 Check(b.effect=="prZoomOut" && b.toolFrom==null && b.value.reaction==1,"timeline reversal");
-                run(57);
+                run(48);
                 double remaining=origin=="prRazor"?1-b.mix:b.value.reaction;
                 Check(remaining>.1 && remaining<.6,"zoom closing in place "+origin);
                 f.zoom="prZoomIn";f.wheel=-120;run(1);
@@ -753,6 +774,7 @@ namespace Hypr
             CheckGestures();
             CheckActionReplays();
             CheckTimelineZoom();
+            CheckLayerDrag();
             CheckEffects();
             CheckUndo();
             CheckAfterEffects();
