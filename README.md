@@ -29,7 +29,7 @@ The app requires .NET Framework 4.8. Install [Microsoft Edge WebView2 Runtime](h
 Choose a state below the preview, or open **Two states** to loop a pair at 1×, ½× or ¼× speed. Try **Text → Paste** to see a bead slide down the gradient caret. Choose **Window edge → Resize** to watch the dots turn a corner, or **Unavailable action → Drag to copy** to see the slash become a plus.
 
 - **Shape** and **Color** — Tune the dot, trail, halo and outline. Test contrast against dark, white and checkerboard backgrounds.
-- **Motion** — Compare Soft, Elastic and Precise. Adjust how far the dot and other shapes stretch independently.
+- **Motion** — Adjust a slider to see its effect on a looping preview. Choose After Effects or Premiere Pro and switch between **Before** and **After** to compare six experimental transitions. These variations run only in the preview.
 - **Typing & sleep** — Set the keystroke threshold, start delay and timeout after the last key. Preview the full sleep and wake cycle.
 - **Presets** — Share a style as a JSON file. Your startup preference, global shortcut and app exclusions stay on your machine.
 
@@ -39,7 +39,7 @@ Choose a state below the preview, or open **Two states** to loop a pair at 1×, 
 | --- | --- |
 | Windows | Link hover, text editing, resizing, scroll direction, long press and idle motion |
 | Browsers | Tab shortcuts, zoom, page loading and full-screen video, using Windows signals without an extension |
-| After Effects | 49 previews, including layer reordering and the eyedropper with a live color sample |
+| After Effects | 50 previews, including layer edges, reordering and the eyedropper with a live color sample |
 | Premiere Pro | 75 previews, including razor, trim, slip, slide and timeline zoom |
 
 Adobe tool detection varies by version. You can [map an unrecognized pointer](docs/guide.md#if-the-wrong-tool-appears) in the app. In the Start menu and taskbar menus, hypr Cursor uses a static dot and leaves your saved Windows pointer scheme intact.

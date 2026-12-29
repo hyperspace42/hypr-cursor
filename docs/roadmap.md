@@ -8,13 +8,14 @@
 - Morph between scrolling, zooming in and zooming out on Adobe timelines. Keep the pointer visible during a held layer reorder in After Effects.
 - Let the leading bead grow during a horizontal value drag in After Effects. Ease back to equal bead sizes when the drag stops.
 
-## Design review · Undo and redo
+- Keep undo and redo inside the current caret or numeric control. Preserve the existing orbit on the plain dot.
 
-Keep the existing orbit around the plain dot. Compare the following ideas in a motion study before changing the app.
+## Design review · Adobe transitions
 
-- **Use the existing shape.** Move a short accent through the caret from bottom to top on undo and reverse it on redo. For a numeric value, pass the accent from the center to the left or right bead. Keep all geometry anchored.
-- **Fit the arc to the silhouette.** Let the arc follow the outer contour of the caret or the bead group with constant clearance. Check legibility over small numbers.
-- **Return to the dot briefly.** Fold the current shape into the dot, play the existing gesture and reopen the correct shape. Check whether rapid repeats distract from editing.
+Compare **Before** and **After** in **Motion** at normal and quarter speed. Check both directions before choosing which paths to bring to the desktop.
+
+- After Effects covers numeric rails to beads, beads to text, and horizontal to vertical text.
+- Premiere Pro covers Razor to unavailable Razor, Trim In to Trim Out, and Slip to Slide.
 
 ## Planned after 2.5
 

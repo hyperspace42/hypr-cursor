@@ -28,7 +28,13 @@ function catchWheel(){
   b.velocity.scrollX=-4*b.value.scrollX;
   b.velocity.scrollY=-4*b.value.scrollY;
 }
-function advanceTrail(dt,soft,bounce){
+function pointerState(){
+  const springValues={press:0,pop:0,xx:0,xy:0,yy:0,pullX:0,pullY:0,brakeX:0,brakeY:0,recoil:0,lagX:0,lagY:0};
+  return {point:{x:0,y:0},springValues,speed:{...springValues},
+    trail:[.41,.33,.26].map(f=>({x:0,y:0,vx:0,vy:0,f})),
+    motion:{x:0,y:0,lastX:0,lastY:0,gain:0,travel:0,recoilX:0,recoilY:0,slider:{track:0,slider:0,speed:{slider:0}}}};
+}
+function advanceTrail(dt,soft,bounce,{motion,point,trail,springValues,speed},cursorBody,custom,over,down,mode){
   const style=$('feel').value,tempo=style==='soft'?1.32:style==='precise'?.67:1;
   const inertia=!custom||!over||soft?0:+stretch.value/100;
   const deform=+$('dotDeform').value*.01;
@@ -91,4 +97,21 @@ function advanceTrail(dt,soft,bounce){
     target.brakeX=(dy*dy-dx*dx)*axis;target.brakeY=-2*dx*dy*axis;
   }
   return {moving:amount<1||motion.gain>0||sliding,target,tempo};
+}
+
+function elasticStep(dt,tempo,bounce){
+  return springStep(dt,39/tempo,1-(tempo===1?.42:.23)*Math.sqrt(bounce));
+}
+function advanceStudy(state,dt,bounce){
+  // The camera follows most of the travel. Feed the full distance to the live trail solver.
+  const moving=['feel','dotDeform','otherDeform','stretch'].includes(state.control);
+  state.travel=lerp(state.travel,+moving,1-Math.exp(-dt/.1));
+  state.time+=dt;
+  const t=state.time*4.45;
+  state.point.x=130*Math.sin(t)*state.travel;
+  state.point.y=41*Math.sin(2*t)*state.travel;
+  const {tempo,target}=advanceTrail(dt,false,bounce,state,sample,true,true,false,previewMode);
+  const elastic=elasticStep(dt,tempo,bounce);
+  for(const key of ['xx','xy','yy','brakeX','brakeY'])if(key in target)
+    integrate(state.springValues,state.speed,target,key,elastic);
 }

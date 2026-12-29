@@ -87,6 +87,10 @@ module.exports=function strokes([kind,,,names,style,variant]){
       angle={horizontal:0,vertical:pi/2,diagonal:pi/4,reverse:-pi/4}[style];
       both(s=>dot(s*2.38,0,.94));center(.94);break;
     }
+    case 'edge':
+      family='resize';
+      both(i=>dot(i*2.35,0,.84));
+      line(0,-1.34,0,1.34,.71,true,true);break;
     case 'slider':
       family='resize';
       both(i=>line(i*.62,0,i*2.82,0,.53));
@@ -166,7 +170,7 @@ module.exports=function strokes([kind,,,names,style,variant]){
     }
     default:throw Error('Undefined shape '+kind);
   }
-  if(kind==='aeHandPointSlider'||kind==='aeResizeHorizontal'||kind==='aeLayerMove')marks.find(m=>m.core).solid=true;
+  if(kind==='aeHandPointSlider'||kind==='aeResizeHorizontal'||kind==='aeLayerMove'||kind==='aeTrim')marks.find(m=>m.core).solid=true;
   const split=marks.length;
   // Keep the modifier in clear space, including at the smallest dot setting.
   let x=2.48,y=kind==='prCursorID-5'?2.48:-2.48;

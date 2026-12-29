@@ -26,13 +26,14 @@ aeMoveSwap|Поменять местами|Положение|MoveSwap|swap|
 aeLayerMove|Порядок слоёв|Положение|LayerMove|dot|stack
 aeDragDropAlias|Создать ссылку|Положение|DragDropAlias|link|plus
 aeDragDropCopy|Копирование|Положение|DragDropCopy,MoveSelectCopy|layers|plus
-aeResizeHorizontal|Размер по горизонтали|Размер и поворот|ResizeHorizontal,ScaleHorizontal,ResizeHorizontal_Left,ResizeHorizontal_Right,SplitterHorizontal,SplitterHorizontalBig|horizontal|
+aeResizeHorizontal|Размер по горизонтали|Размер и поворот|ResizeHorizontal,ScaleHorizontal,SplitterHorizontal,SplitterHorizontalBig|horizontal|
 aeResizeVertical|Размер по вертикали|Размер и поворот|ResizeVertical,ScaleVertical,SplitterVertical,SplitterVerticalBig|vertical|
 aeScaleTLBR|Размер по диагонали ↘|Размер и поворот|ScaleTLBR,DirectMoveResize,MoveResize|diagonal|
 aeScaleTRBL|Размер по диагонали ↙|Размер и поворот|ScaleTRBL|reverse|
 aeRotate|Поворот|Размер и поворот|Rotate,RotateFromTop,RotateFromBottom,RotateFromLeft,RotateFromRight,RotateTopLeftCorner,RotateTopRightCorner,RotateBottomLeftCorner,RotateBottomRightCorner|rotate|
 aeRotateCopy|Вращение копии|Размер и поворот|RotateCopy|rotate|plus
 aeScissors|Лезвие|Монтаж|Scissors|razor|
+aeTrim|Край слоя|Монтаж|ResizeHorizontal_Left,ResizeHorizontal_Right|edge|
 aeSlip|Сдвиг содержимого|Монтаж|Slip|slip|
 aeStopwatch|Секундомер|Монтаж|Stopwatch|clock|
 aeCamera|Камера|Камера и 3D|Camera,CameraPan,CameraPanCenter,CameraTrackXY|camera|

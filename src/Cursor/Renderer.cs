@@ -106,6 +106,13 @@ namespace Hypr
             t.right = Math.Min(width, (int)Math.Ceiling(cx + ex));
             t.top = Math.Max(0, (int)Math.Floor(cy - ey));
             t.bottom = Math.Min(height, (int)Math.Ceiling(cy + ey));
+            if(settings.shadowOn)
+            {
+                covered.left=Math.Min(covered.left,t.left);
+                covered.right=Math.Max(covered.right,t.right);
+                covered.top=Math.Min(covered.top,t.top);
+                covered.bottom=Math.Max(covered.bottom,t.bottom);
+            }
             double inv = 1 / ((tr.a * tr.d - tr.b * tr.c) * samples);
             t.ax = tr.d * inv; t.ay = -tr.b * inv;
             t.bx = -tr.c * inv; t.by = tr.a * inv;
@@ -134,19 +141,19 @@ namespace Hypr
                 double d = dx * dx + dy * dy;
                 inv = d > 0 ? 1 / d : 0;
             }
+            public double SquaredDistance(double px,double py)
+            {
+                double a=px-x,b=py-y,f=Clamp((a*dx+b*dy)*inv);
+                a-=f*dx;b-=f*dy;
+                return a*a+b*b;
+            }
         }
         readonly Segment[] path = new Segment[48];
 
         double PathDistance(double x,double y,int count)
         {
             double best=double.MaxValue;
-            for(int i=0;i<count;i++)
-            {
-                double a=x-path[i].x,b=y-path[i].y;
-                double f=Clamp((a*path[i].dx+b*path[i].dy)*path[i].inv);
-                a-=f*path[i].dx;b-=f*path[i].dy;
-                best=Math.Min(best,a*a+b*b);
-            }
+            for(int i=0;i<count;i++)best=Math.Min(best,path[i].SquaredDistance(x,y));
             return Math.Sqrt(best);
         }
 
@@ -278,6 +285,7 @@ namespace Hypr
             public double clip;
             public double nx, ny, boundX, boundY, rhythm, glue, retire;
             public Contour trail;
+            public ActionMotion.Sweep history;
         }
         Ink ink;
 
@@ -459,7 +467,12 @@ namespace Hypr
                                 tint = Smooth(.5 + (d - incoming) / r) * ink.dye;
                                 d = Join(d, incoming, ink.neck);
                             }
-                            if (bar > 0) tint = Clamp(bar / r) * Smooth(.34 - stemY / (bar + r));
+                            if (bar > 0)
+                            {
+                                double at=stemY/(bar+r);
+                                tint=Clamp(bar/r)*Smooth(.34-at);
+                                if(ink.history.amount>0)tint=ink.history.Tint(tint,at/.78);
+                            }
                             if (ink.clip>0)
                             {
                                 double offset=Math.Abs(y+shift);
@@ -538,19 +551,29 @@ namespace Hypr
             }
         }
 
+        static double TypingBeat(int style,double time,int i)
+        {
+            if(style==0)return .5+.5*Math.Sin(time-i*1.45);
+            double phase=time*.13-i*(style==1?.18:.145);
+            phase-=Math.Floor(phase);
+            // Pulse passes the weight along once. Rhythm answers each stroke with a shorter beat.
+            if(style==1)return Bump(phase,0,.235,.74)+.105*Bump(phase,.74,.842,1);
+            return Bump(phase,0,.19,.56)+.38*Bump(phase,.49,.665,.97);
+        }
+
         void TypingLayout(double r, double t, double time, double blend, double xx, double xy, double yy)
         {
-            double pulse = body.typing == 1 ? .06 * t : 0;
-            double center = r * (1 + pulse * (1 + Math.Sin(time)));
+            double pulse = body.typing == 1 ? .245 * t : 0;
+            double center = pulse>0 ? r*(1+pulse*TypingBeat(1,time,0)) : r;
             for (int i = -1; i <= 1; i++)
             {
-                double beat = Math.Sin(time - i * 1.45), size = r * (1 + pulse * (1 + beat));
+                double beat = TypingBeat(body.typing,time,i), size = r * (1 + pulse * beat);
                 double dx = i * (size + center + p.gap) * t;
-                double dy = body.typing == 0 ? -beat * r * .82 * t : 0;
+                double dy = body.typing == 0 ? (1-2*beat) * r * .82 * t : 0;
                 glyphs[i + 1] = new Glyph {
                     x = dx * (1 + xx) + dy * xy, y = dy * (1 + yy) + dx * xy,
-                    h = body.typing == 2 ? r * (.78 + .65 * beat) * t : 0,
-                    size = size, tint = Lerp(t * (beat + 1) * .5, .52, blend)
+                    h = body.typing == 2 ? r * (.085 + 1.28 * beat) * t : 0,
+                    size = size, tint = Lerp(t * beat, .52, blend)
                 };
             }
         }
@@ -732,6 +755,12 @@ namespace Hypr
         {
             if (bits == IntPtr.Zero || width <= 0 || height <= 0 || stride < width * 4 || !(scale > 0)) return;
             this.bits = (byte*)bits; this.width = width; this.height = height; this.stride = stride;
+            if(!s.shadowOn)DrawPointer(scale,m,s,now,this.bits);
+            else DrawShadowed(scale,m,s,now);
+        }
+
+        void DrawPointer(double scale,Motion m,Settings s,double now,byte* foreground)
+        {
             this.now = now; motion = m; settings = s; body = m.b; p = body.value;
             baseColor.Set(s.color); accent.Set(s.accent); disk.Set(s.diskColor);
             // Resolve the whole outline once. The sample can be outside the chosen palette.
@@ -773,6 +802,11 @@ namespace Hypr
                 double breathing = sleeping && !s.reduced ? Math.Sin((now - body.started) * .00235) : 0;
                 double halo = 1 - .12 * press + .14 * pop - (sleeping ? (.17 - .08 * breathing) * Clamp(p.reaction) : 0);
                 Capsule(0, 0, 0, halo * (1+.24*bloom) * s.diskSize * .5, disk, 0, s.backing * .01*(1-.22*m.relaxed)*(1-m.faded));
+            }
+            if(s.shadowOn)
+            {
+                bits=foreground;
+                covered=new Tile {left=width,top=height};
             }
             if(m.web.action!=WebAction.None && BrowserAccent(m.web,s.size*.5))return;
             if(ActionAccent(m.actions,s.size*.5))return;

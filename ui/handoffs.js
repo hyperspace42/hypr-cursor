@@ -9,8 +9,8 @@ function handoffTarget(b,kind,now){
   if(kind!=='paste')b.pasting=false;
   if(!b.handoff){
     let path;
-    if(b.goal.typing&&v.typing>=.8&&v.reaction<.05&&(kind==='dot'||kind==='text'||kind==='paste')){
-      path=kind;
+    if(b.goal.typing&&v.typing>=.8&&v.reaction<.05&&(kind==='dot'||kind==='link'||kind==='text'||kind==='paste')){
+      path=kind==='link'?'dot':kind;
       b.pasting=kind==='paste';
     }else if((kind==='scrollX'||kind==='scrollY')&&b.nextEffect==='pan'&&b.effect==='pan'&&v.reaction>=.75)path='pan';
     if(path)b.handoff={path,ms:0,settle:0,phase:now,rate:clamp(duration.value/560,.55,1.6),
@@ -18,10 +18,15 @@ function handoffTarget(b,kind,now){
   }
   return b.pasting?'text':kind;
 }
+function typingClock(h){
+  const lag=h.path==='text'?113:95;
+  return h.phase+lag*(1-Math.exp(-h.ms/lag));
+}
 function advanceHandoff(b,step){
   const h=b.handoff,kind=b.requested,pan=h.path==='pan';
   const reverse=pan?kind==='pan':!h.settle&&kind==='typing'&&h.path!=='paste'&&h.ms<355;
-  const keep=pan?kind==='scrollX'||kind==='scrollY':h.path===kind||h.path==='paste'&&(kind==='text'||kind==='dot');
+  const keep=pan?kind==='scrollX'||kind==='scrollY':h.path===kind||h.path==='dot'&&kind==='link'||
+    h.path==='paste'&&(kind==='text'||kind==='dot');
   if(!step||b.replay||!pan&&b.typing!==typingChoice){b.handoff=null;return}
   const dt=step[4]*duration.value/6800;
   const field=kind==='dot'||kind==='text'||kind==='link';
@@ -33,7 +38,10 @@ function advanceHandoff(b,step){
     if(h.settle>=1)b.handoff=null;
     return;
   }
-  if(!keep&&!reverse){b.handoff=null;return}
+  if(!keep&&!reverse){
+    if(kind==='typing'&&h.path==='dot'&&h.ms>=355)b.value.typing=b.velocity.typing=0;
+    b.handoff=null;return;
+  }
   if(!h.started){
     h.started=true;h.x=b.goal.scrollX;h.y=b.goal.scrollY;
     return;
@@ -43,8 +51,10 @@ function advanceHandoff(b,step){
     h.x=lerp(h.x,b.goal.scrollX,k);h.y=lerp(h.y,b.goal.scrollY,k);
   }
   h.toDot=kind==='dot';
+  if(!reverse)h.resumeAt=0;
+  else if(!pan&&!h.resumeAt){h.resumeAt=h.ms;h.resumePhase=typingClock(h)}
   h.ms+=dt*(reverse?-1600:1000)/h.rate;
-  if(reverse)h.phase=lerp(bodyClock(b),h.phase,clamp(h.ms/155));
+  if(reverse&&h.resumeAt>0)h.phase+=lerp(bodyClock(b),h.resumePhase,smooth(clamp(h.ms/h.resumeAt)))-typingClock(h);
   if(h.ms>0&&h.ms<h.end)return;
   if(pan&&reverse){
     b.value.scrollX=b.value.scrollY=b.velocity.scrollX=b.velocity.scrollY=0;
@@ -53,8 +63,9 @@ function advanceHandoff(b,step){
     b.value.reaction=1;
   }else if(!pan){
     b.value.typing=+reverse;
-    b.value.diameter=b.goal.diameter;b.value.bar=b.goal.bar;
-    b.velocity.typing=b.velocity.diameter=b.velocity.bar=0;
+    if(h.path!=='dot'||reverse){b.value.diameter=b.goal.diameter;b.velocity.diameter=0}
+    b.value.bar=b.goal.bar;
+    b.velocity.typing=b.velocity.bar=0;
   }
   b.handoff=null;
 }
@@ -73,11 +84,11 @@ function drawHandoff(c,r,edge,shapes,field={}){
   });
   if(field.oval){ex=Math.max(ex,field.rx);ey=Math.max(ey,field.ry)}
   if(field.flow)ey=Math.max(ey,.548*field.flow+1.26);
-  const {returnMix,returnStem,returnRadius}=field;
+  const {returnMix,returnStem,returnRadius,rgb=normalRGB}=field;
   const strength=returnMix?clamp(returnStem/returnRadius):0;
   if(returnMix){ex=Math.max(ex,returnRadius);ey=Math.max(ey,returnRadius+returnStem)}
   const startX=Math.ceil((ex+.32)*perRadius),startY=Math.ceil((ey+.32)*perRadius);
-  const w=startX*2,h=startY*2,ctx=c.canvas===zoom?fine:brush;
+  const w=startX*2,h=startY*2,ctx=c.canvas===zoom||c===previewLayer?fine:brush;
   if(ctx===fine)previewKey='';
   const image=inkTile(ctx,w,h),ink=image.data;
   const {oval,rx,ry,transfer,tx,ty,shade,gradient,hot,span,heat,caret,stem,flow,depth,flowMix,gradientMix,fade}=field;
@@ -140,7 +151,7 @@ function drawHandoff(c,r,edge,shapes,field={}){
         line=lerp(line,Math.min(trim,returnRadius*lerp(.46,.3,strength)),returnMix);
       }
       const border=clamp(1-coverage+line*perRadius)*clamp(line*perRadius);
-      for(let k=0;k<3;k++)ink[index+k]=lerp(lerp(normalRGB[k],activeRGB[k],tint),borderRGB[k],border);
+      for(let k=0;k<3;k++)ink[index+k]=lerp(lerp(rgb[k],activeRGB[k],tint),borderRGB[k],border);
       ink[index+3]=255*clamp(coverage);
     }
   }
@@ -149,7 +160,7 @@ function drawHandoff(c,r,edge,shapes,field={}){
 
 function paintHandoff(c,b,xx,xy,yy){
   const h=b.handoff,t=h.ms,r=+radius.value*.5,edge=+$('edge').value;
-  const shapes=[],field={};
+  const shapes=[],field={rgb:cursorTint(b.value.ink).rgb};
   function ease(t,a=0,b=1){
     const u=clamp((t-a)/(b-a));
     return u*u*u*(10+u*(6*u-15));
@@ -184,8 +195,7 @@ function paintHandoff(c,b,xx,xy,yy){
     Object.assign(field,{depth,flow:travel*(1+.044*bump(232,373,553)),gradientMix:glide(158,406),flowMix:glide(224,425)});
   }else{
     const scale=Math.sqrt(r/3)/r,caret=2.5*scale,stem=6.8*scale;
-    const text=h.path==='text',decay=text?113:95;
-    const phase=.008*(h.phase+decay*(1-Math.exp(-t/decay)));
+    const text=h.path==='text',phase=.008*typingClock(h);
     const residual=1-glide(0,190),lift=.12*(xx+yy);
     const dots=typingLayout(1,lerp(h.amount,1,glide(0,120)),b.typing,phase,b.value.gap/r,0,xx+lift,xy,yy+lift);
     for(const dot of dots){
@@ -197,7 +207,8 @@ function paintHandoff(c,b,xx,xy,yy){
     if(h.path==='dot'){
       const hit=bump(165,251,352)+.65*bump(255,324,432);
       const reach=.16*hit+center.h,dye=center.tint*(1-ease(t,30,394))+.12*hit;
-      bar(0,cy-reach,0,cy+reach,center.size-.025*hit,dye);
+      const growth=(b.value.diameter/(2*r)-1)*glide(120,405);
+      bar(0,cy-reach,0,cy+reach,center.size+growth-.025*hit,dye);
       for(const i of [-1,1]){
         const dot=dots[1+i],delay=i===1?0:85;
         const k=ease(t,delay+30,delay+304),press=Math.sin(Math.PI*k);

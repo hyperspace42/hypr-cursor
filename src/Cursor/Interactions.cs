@@ -92,6 +92,8 @@ namespace Hypr
             bool webBusy=f.browser && s.browserLoadOn && system;
             if(webBusy) { f.kind="dot"; system=false; }
             if(f.kind=="forbidden")system=true;
+            bool handPan=context && s.aeOn && f.middle && f.kind=="aeHand" && !f.panCursor;
+            if(handPan){tracking=autoScroll=false;effect=scroll=null;}
             // A browser can keep its pan cursor for a few frames after cancellation.
             bool stopPan=tracking && autoScroll && (f.taps!=0 || f.escape);
             bool panInput=f.panCursor || f.middle && f.kind!="grab" && f.kind!="grabbing" && !Motion.Adobe(f.kind);
@@ -167,7 +169,7 @@ namespace Hypr
                 CancelTyping(); tracking=dragging=grabbing=false; effect=scroll=press=null;
                 sx=sy=editEnd=0;
             }
-            else if (!f.left)
+            else if (!f.left && !handPan)
             {
                 if (f.shortcut!=null || ((f.taps&4)!=0 && !stopPan))
                 {
@@ -271,7 +273,7 @@ namespace Hypr
             bool hadAccent=motion.actions.gesture!=EditGesture.None || motion.web.action!=WebAction.None;
             bool gesture=motion.actions.Step(f,s,last,scale,now,dt,blocked || webCommand);
             bool web=motion.web.Step(f,s,now,webBusy,blocked || motion.actions.gesture!=EditGesture.None);
-            return motion.Tick(s,kind,f.p.x/scale,f.p.y/scale,f.left,f.angle,sx,sy,now,dt) || web || gesture || hadAccent;
+            return motion.Tick(s,kind,f.p.x/scale,f.p.y/scale,f.left || handPan,f.angle,sx,sy,now,dt,f.timelineDrag) || web || gesture || hadAccent;
         }
     }
 }

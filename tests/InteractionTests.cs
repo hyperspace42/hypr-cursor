@@ -251,6 +251,8 @@ namespace Hypr
             Check(read("aeTextEdit",600)=="aeTextEdit","hover alone cannot arm a numeric editor");
             read(number,610);
             Check(read("aeResizeHorizontal",620)=="aeResizeHorizontal","immediate resize without a numeric press");
+            Check(read("aeTrim",625)=="aeTrim" && history.ResolveTool("aeResizeHorizontal",false,panel,p,630,true)=="aeTrim"
+                && read("aeResizeHorizontal",635)=="aeResizeHorizontal","keep the layer edge only through a held drag");
             read(number,700);
             Check(history.ResolveTool("aeResizeHorizontal",false,panel,p,715,true)==number &&
                 history.ResolveTool("aeResizeHorizontal",false,panel,p,1620,true)==number &&
@@ -1031,8 +1033,13 @@ namespace Hypr
             input.p.x+=30; input.panCursor=true; expect(30,"scrollX");
             input.escape=true; expect(8,"dot"); expect(8,"dot");
             input.panCursor=false; expect(8,"dot");
-            input.kind="aeHand"; input.middle=true; input.taps=4; expect(8,"middle");
-            input.p.x+=40; expect(600,"aeHand"); input.middle=false;
+            input.kind="dot"; input.middle=true; input.taps=4; expect(8,"middle");
+            input.kind="aeHand";expect(8,"aeHand");
+            input.middle=false;input.kind="dot";expect(8,"dot");
+            input.kind="aeHand"; input.middle=true; input.taps=4; expect(8,"aeHand");
+            input.p.x+=40;input.wheel=120; expect(80,"aeHand");
+            Check(!model.pan && model.motion.springValues.press>.5,"AE middle pan starts with a held hand");
+            input.middle=false;
             input.kind="grab"; expect(16,"grab");
             input.taps=1; input.left=true; expect(16,"grabbing");
             input.kind="dot"; expect(16,"grabbing");

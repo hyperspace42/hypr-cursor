@@ -245,13 +245,14 @@ namespace Hypr
             }
             offsets[last]=delta;
             sources[last]=drawings[kind]; shares[last]=amount;
-            double pick=0, slider=0, number=0, zoom=0, spread=0;
+            double pick=0, slider=0, number=0, trim=0, zoom=0, spread=0;
             for(int i=0;i<=last;i++)
             {
                 string tool=i==last?kind:body.sources[i];
                 if(tool=="aePick" && motion.picked>=0)pick+=shares[i];
                 if(tool=="aeHandPointSlider")slider+=shares[i];
                 if(Motion.NumberTool(tool))number+=shares[i];
+                if(tool=="aeTrim")trim+=shares[i];
                 if(Motion.Zoom(tool))
                 {
                     zoom+=shares[i];
@@ -262,7 +263,7 @@ namespace Hypr
             double edit=number>0 && p.bar>0 ? number*Clamp(p.bar/(6.8*Math.Sqrt(settings.size/6))) : 0;
             double drag=number-slider, pinch=4*slider*drag*Smooth(t+edit)*(1-edit);
             double closing=body.beadExit>=1 ? 1 : Smooth((body.beadExit-t)/(1-body.beadExit));
-            closing*=Smooth(drag)*(1-Smooth(edit));
+            closing*=Smooth(drag+trim)*(1-Smooth(edit));
             double flow=4*edit*(1-edit), spring=Math.Sqrt(body.elasticity);
             // As the button lifts, let the beads feed the rails without a second outward pull.
             double tension=pinch*pressure, pull=tension*pressure;
@@ -354,11 +355,12 @@ namespace Hypr
                         stroke.a+=side*(pull*(.21+.62*spring)*(.31+slider)-recoil);
                         stroke.x-=side*(tension*slider*.94+neck+recoil+flow*drag*.98*(1-edit));
                         stroke.w*=(1+.29*pull+.12*slider*flow)*(1-Smooth((edit-.27)/.73));
-                        // Wait for both rails to separate before adding weight to the leading bead.
-                        stroke.w*=1+.26*Clamp(side*motion.scrub)*Smooth((drag-.72)/.28)*pressure;
                         double length=Math.Abs(stroke.a-stroke.x);
                         stroke.taper=Math.Min(.14*length*length,stroke.w*(neck+.54*tension+.35*flow));
                     }
+                    // Resize handles use the same path but only a number or a layer edge carries weight.
+                    if(drag+trim>.72 && shape.family=="resize" && !badge)
+                        stroke.w*=1+.26*Clamp(Math.Sign(stroke.a)*motion.scrub)*Smooth((drag+trim-.72)/.28)*pressure;
                     if(!badge && shape.family=="orbit" && k==1)
                     {
                         if(count<2)continue;
@@ -403,6 +405,8 @@ namespace Hypr
             }
             strokes[0].w+=.18*fillSample*taken;
             Transform original=tr;
+            bool historyText=ink.history.amount>0 && Motion.AdobeText(kind);
+            bool historyNumber=ink.history.amount>0 && ActionMotion.NumberCursor(kind);
             int left=width,top=height,right=0,bottom=0,used=0;
             for(int i=1;i<=count;i++)
             {
@@ -410,7 +414,16 @@ namespace Hypr
                 double w=m.w*r;
                 if(w<=0)continue;
                 AdobeBrush brush=new AdobeBrush();
+                if(historyNumber)m.tint=ink.history.Tint(Clamp(m.tint),i==count?0:Math.Sign(m.x+m.a));
                 brush.color=normal.Mix(accent,Clamp(m.tint));
+                if(historyText)
+                {
+                    brush.history=ink.history;
+                    brush.stem=(drawings[kind].angle==0?1:-1)*2.36*r;
+                    brush.sample=accent;
+                    brush.color=normal;
+                    brush.tint=Clamp(m.tint);
+                }
                 if(fillSample>0)
                 {
                     if(i==count)brush.color=brush.color.Mix(Picked(),fillSample);
@@ -508,6 +521,8 @@ namespace Hypr
             public Tile tile;
             public Segment line;
             public Rgb color,sample;
+            public ActionMotion.Sweep history;
+            public double tint;
             public double dye,pulse,stem,taper;
             public double outer,inner,opacity,orbit,cos,sin,endX,endY;
             public bool arc;
@@ -543,7 +558,12 @@ namespace Hypr
                         if(taper>0)d+=taper*Smooth(1-along);
                         if(d>=outer)continue;
                         double edge=Clamp(outer-d)*opacity,ink=Clamp(inner-d)*opacity;
-                        if(dye>0)
+                        if(history.amount>0)
+                        {
+                            Rgb fill=color.Mix(sample,history.Tint(tint,y/stem));
+                            grid[i].Add(edge,ink,ref fill);
+                        }
+                        else if(dye>0)
                         {
                             // Extend the colour ramp past the round tip instead of clipping it at the line ends.
                             Rgb fill=color.Mix(sample,dye*Smooth(stem>0 ? .34-y/stem : along+.03+1.19*pulse));

@@ -1,10 +1,26 @@
-function drawNoDrop(c,r,edge,k,copy=0){
+function drawNoDrop(c,r,edge,k,copy=0,layer=false){
   const ease=t=>smooth(clamp(t));
   let outer=r*(1+1.18*k),rim=Math.min(edge,r*.46);
   const band=.56*r*ease(k/.84),slash=ease((k-.22)/.78);
   let span=(outer-rim-band*.5)*slash,angle=-Math.PI*.25;
   let w=.48*band*ease(slash/.5),x=0,y=0,stem=0,border=0;
-  if(copy){
+  if(layer){
+    const [core,upper,lower]=adobeMarks.aeLayerMove.marks;
+    const turn=clamp(k),lift=.29*r*Math.sin(Math.PI*ease(turn/.73));
+    const size=core.w+core.track.at(-1);
+    outer+=r*(size-1)*(1-turn);
+    rim=lerp(rim,Math.min(edge,.44*r*size),1-turn);
+    angle*=ease((turn-.05)/.71);
+    function rail(bar,i,outline){
+      const move=ease((turn-.095*i)/.84);
+      x=r*(1-move)*(bar.x+bar.a)*.5+lift;y=r*(1-move)*bar.y-lift;
+      span=lerp(r*(bar.a-bar.x)*.5,outer-rim-band*.5,move)*(1-.19*Math.sin(Math.PI*move));
+      const edgeWidth=Math.min(edge,.44*r*bar.w)*(1-ease((turn-.6)/.31));
+      const width=lerp(r*bar.w,band*.48+edgeWidth,move);
+      stroke(outline?width:width-edgeWidth,outline?borderColor:accent);
+    }
+    layer=outline=>{rail(upper,0,outline);rail(lower,1,outline)};
+  }else if(copy){
     const [core,line,upright]=adobeMarks['prCursorID-5'].marks;
     function sample(mark,phase,i){
       const a=mark.track,n=a.length-5,f=phase*(n/5-1),index=Math.min(Math.floor(f),n/5-2),start=5*index+i;
@@ -35,14 +51,23 @@ function drawNoDrop(c,r,edge,k,copy=0){
     if(stem>0){c.moveTo(0,-stem);c.lineTo(0,stem)}
     c.lineCap='round';c.strokeStyle=paint;c.lineWidth=2*width;c.stroke();c.restore();
   }
-  if(border)stroke(w,borderColor);
+  if(layer)layer(true);
+  else if(border)stroke(w,borderColor);
   if(rim)disc(c,0,0,outer,borderColor);
   if(band>0)disc(c,0,0,outer-rim,accent);
   disc(c,0,0,outer-rim-band,'rgb('+normalRGB.map((v,i)=>Math.round(lerp(v,face[i],ease(k/.8)))).join(',')+')');
-  if(w>0)stroke(w-border,accent);
+  if(layer)layer(false);
+  else if(w>0)stroke(w-border,accent);
   c.restore();
 }
 
+function historySweep(ms,sign){
+  const ease=t=>smooth(clamp(t)),pos=sign*(2*ease((ms-48)/338)-1);
+  const light=.96*ease(ms/102)*(1-ease((ms-358)/202));
+  const stop=x=>light*(1-ease(Math.abs(x-pos)/1.18));
+  const low=stop(-1),mid=stop(0),high=stop(1);
+  return (original,x)=>original*(1-light)+lerp(mid,x<0?low:high,ease(Math.abs(x)));
+}
 function drawExtraReaction(c,kind,elapsed,r,edge,halo,cap){
   const pi=Math.PI,ease=t=>smooth(clamp(t));
   const dot=(radius=r,tone=0)=>drawDrop(c,{...cap,diameter:2*radius},false,cursorTint(tone));
@@ -98,6 +123,19 @@ function drawExtraReaction(c,kind,elapsed,r,edge,halo,cap){
       }
     }else{
       const t=ms/560,sign=cycle%2?1:-1;
+      const shape=['dot','text','aeResizeHorizontal','aeHandPointSlider','aeTextEdit'][Math.floor(cycle/2)%5];
+      const caption=experiment.label+' · Ctrl+'+(sign<0?'Z':'Y');
+      if($('state').textContent!==caption)$('state').textContent=caption;
+      if(shape!=='dot'){
+        const history=historySweep(ms-115,sign),age=elapsed%1940;
+        const open=ease(age/180)*(1-ease((age-1690)/250));
+        if(shape==='text'){
+          const unit=Math.sqrt(r/3),diameter=lerp(2*r,5*unit,open);
+          paint(c,{...body().value,bar:6.8*unit*open,history,tail:0},c.getTransform().a,
+            {...cap,x:0,y:0,diameter},0,cursorTint());
+        }else drawAdobe(c,shape,r,accent,color,edge,open,.72,0,shape,1,{history});
+        c.restore();return;
+      }
       const turn=-pi/2+sign*pi*1.83*(1-(1+6.6*t)*Math.exp(-6.6*t));
       const span=pi*.435*rise(ms*.94)*(1-ease((ms-170)/322));
       const alpha=ease(ms/60)*(1-ease((ms-418)/142));

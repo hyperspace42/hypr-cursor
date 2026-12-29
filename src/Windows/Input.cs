@@ -90,7 +90,7 @@ namespace Hypr
         internal string kind, shortcut, zoom;
         internal WebAction web;
         internal EditGesture gesture;
-        internal bool browser, prSelect, screenshot;
+        internal bool browser, prSelect, screenshot, timelineDrag;
         internal int taps, wheel;
         internal bool left, middle, horizontal, escape, activity, editing, enter, panCursor, cancelTyping, undo;
         internal int chars;
@@ -131,6 +131,7 @@ namespace Hypr
                 numberPressed=false;
                 return "dot";
             }
+            if(down && aeTool=="aeTrim" && kind=="aeResizeHorizontal" && panel==aePanel)return aeTool;
             if(aeTool=="aeHandPointSlider" || numberPanel!=IntPtr.Zero)
             {
                 int dx=Math.Abs(p.x-aePoint.x), dy=Math.Abs(p.y-aePoint.y);
@@ -301,7 +302,9 @@ namespace Hypr
         bool slider,editField;
         int lastPid;
         string program;
-        IntPtr viewer, viewerRoot, timeline, timelineRoot, aeTimeline, aeTimelineRoot;
+        IntPtr viewer, viewerRoot, timeline, timelineRoot, aeTimeline, aeTimelineRoot, handRoot;
+        IntPtr dragPanel,dragRoot;
+        bool timelineHandle;
         bool wheelCtrl, wheelAlt;
 
         internal static string ProgramAt(IntPtr window)
@@ -366,7 +369,7 @@ namespace Hypr
             "Schnittfenster","Montage","Línea de tiempo","Linha de tempo","タイムライン","타임라인","时间轴"};
         internal bool RememberTimeline(string kind,IntPtr hwnd,IntPtr root)
         {
-            if(kind=="aeSlip" || kind=="aeScissors")
+            if(kind=="aeSlip" || kind=="aeScissors" || kind=="aeTrim")
             {
                 if((hwnd!=aeTimeline || root!=aeTimelineRoot) && SeparatePane(hwnd,root))
                 {
@@ -450,7 +453,7 @@ namespace Hypr
                     if (title.StartsWith("Export",StringComparison.OrdinalIgnoreCase) || title.StartsWith("Экспорт",StringComparison.OrdinalIgnoreCase))
                         return false;
                     if (hwnd!=root) unnamed=false;
-                    if(ae && hwnd==panel && title=="DroverLord - TabPanel Window" && AeSearchBar(hwnd))known=true;
+                    if(ae && title=="DroverLord - TabPanel Window" && AeSearchBar(hwnd))known=true;
                     foreach (string name in timelineNames)
                         if (title.Equals(name,StringComparison.OrdinalIgnoreCase) || title.StartsWith(name+":",StringComparison.OrdinalIgnoreCase))
                             known=true;
@@ -466,6 +469,23 @@ namespace Hypr
             }
             return known || unnamed || !ae && BesideTools(panel,frame,root);
         }
+        // AE shares a horizontal pointer between markers and other controls. Inspect the panel once per drag.
+        internal void CheckTimelineDrag(ref Input input,IntPtr panel,IntPtr root)
+        {
+            if(!input.timelineDrag || !input.left || input.kind!="aeResizeHorizontal")
+            {
+                dragPanel=IntPtr.Zero;
+                input.timelineDrag=false;
+                return;
+            }
+            if(panel!=dragPanel || root!=dragRoot || (input.taps&1)!=0)
+            {
+                dragPanel=panel;dragRoot=root;
+                timelineHandle=Timeline(panel,root,ae:true);
+            }
+            input.timelineDrag=timelineHandle && panel!=IntPtr.Zero;
+        }
+
         internal static void WheelAxis(ref Input input,string app,bool ctrl,bool alt,bool composition,bool timeline=false)
         {
             bool zoom=app=="pr" && alt || app=="ae" && !ctrl && !input.horizontal &&
@@ -598,10 +618,19 @@ namespace Hypr
             taps=wheel=0;
             var last=new LastInput {size=8};
             if (GetLastInputInfo(ref last)) { input.activity=lastInput!=last.time; lastInput=last.time; }
+            if (!mid || !settings.context || !settings.aeOn || handRoot!=root)handRoot=IntPtr.Zero;
             if (!settings.context) { pressed=0; browser.Clear(); return; }
             if (settings.aeOn && (input.kind=="aeZoomIn" || input.kind=="aeZoomOut"))
                 RememberViewer(targetWindow,root);
             bool timelineTool=!input.left && (settings.prOn || settings.aeOn) && RememberTimeline(input.kind,targetWindow,root);
+            CheckTimelineDrag(ref input,targetWindow,root);
+            // AE may publish the hand a frame after the button press, or briefly show the arrow mid-pan.
+            if(mid && !l && settings.aeOn && root!=IntPtr.Zero && !input.panCursor)
+            {
+                if(input.kind=="aeHand" || (input.taps&4)!=0 && AdobeApp(root)=="ae" && Timeline(targetWindow,root,false,timelineTool,true))
+                    handRoot=root;
+                if(handRoot==root && input.kind!="forbidden")input.kind="aeHand";
+            }
             int zoomWheel=wheelCtrl && !wheelAlt && !input.horizontal ? input.wheel : 0;
             if (input.wheel!=0)
             {
@@ -612,6 +641,7 @@ namespace Hypr
                     timelineWheel && Timeline(targetWindow,root,input.prSelect,timelineTool,app=="ae"));
             }
             ReadKeys(ref input,now,Down,typing,focus);
+            if(input.escape)handRoot=IntPtr.Zero;
             browser.Read(ref input,settings,root,focus,now,Down,zoomWheel);
             if (input.undo) input.undo=settings.aeOn && AdobeApp(focus)=="ae";
         }

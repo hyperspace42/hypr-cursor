@@ -162,7 +162,7 @@ namespace Hypr
         internal double undoUntil;
         internal double dragX,dragY;
         internal double scrub;
-        double scrubSpeed, scrubRate;
+        double scrubSpeed, scrubRate, lastScrub;
         bool numberHeld;
         internal double recoilX,recoilY;
         internal int picked=-1;
@@ -619,7 +619,7 @@ namespace Hypr
             else active |= pen.Step(ref p.reaction, ref u.reaction, g.reaction);
             if(zooming && p.reaction==1)p.scrollX=p.scrollY=u.scrollX=u.scrollY=0;
             active |= pen.Step(ref p.heading, ref u.heading, g.heading);
-            if (g.tail != 0 && (p.reaction > 0 && b.effect!="busy" || p.typing > 0)) p.tail = u.tail = 0;
+            if (g.tail != 0 && (p.reaction > 0 && b.effect!="busy" || p.typing > 0 || handoff.path=="dot")) p.tail = u.tail = 0;
             return active || b.toolFrom != null;
         }
 
@@ -654,7 +654,7 @@ namespace Hypr
 
         // Positions are absolute DIPs, now is in milliseconds and dt is in seconds.
         public bool Tick(Settings s, string kind, double x, double y, bool down,
-                         double angle, double sx, double sy, double now, double dt)
+                         double angle, double sx, double sy, double now, double dt, bool timelineDrag=false)
         {
             if (!placed) Place(x, y);
             if (first)
@@ -686,13 +686,31 @@ namespace Hypr
             }
             if (s.reduced || !s.context || !s.enabled || !s.longPressOn) ringAt=-1e9;
             kind = handoff.Update(b, s, kind, sx, sy, now, dt);
-            // AE shares the horizontal resize cursor with panel dividers. Arm only over a value.
+            // Only confirmed timeline drags and numeric presses can arm the shared horizontal pointer.
             numberHeld=down && NumberTool(kind) && (numberHeld || kind=="aeHandPointSlider" || b.nextEffect=="aeHandPointSlider");
             Aim(s, kind, angle, sx, sy);
             bool soft = s.reduced || !s.enabled;
+            // Hold the sampled stagger under the no-drop morph. At full closure both rails coincide.
+            if(!soft && kind=="forbidden" && b.effect=="aeLayerMove" && b.value.reaction>0)
+            {
+                if(b.count>0)
+                {
+                    // A previous tool may still be folding when the dragged layer reaches the boundary.
+                    double share=b.mix;
+                    double open=Math.Min(share+.05*Math.Sin(2*Math.PI*share),share*share*share);
+                    b.value.reaction=.18+Math.Max(0,b.value.reaction-.18)*open;
+                    b.count=0;b.toolProgress=1;b.toolFrom=null;
+                }
+                if(actions.ban>=.99)b.value.reaction=0;
+                else {b.nextEffect=b.effect;b.goal.reaction=b.value.reaction;}
+            }
+            if(!soft && kind=="aeLayerMove" && actions.ban>=.95 && b.value.reaction==0)
+            {
+                b.effect=kind;b.value.reaction=1;
+            }
             // Keep the closing track through a reversal until both paths meet again.
             if(soft || b.value.reaction<=0 || b.value.reaction>=1)b.beadExit=0;
-            if(!soft && kind=="dot" && b.effect=="aeResizeHorizontal" && b.beadExit==0)
+            if(!soft && kind=="dot" && (b.effect=="aeResizeHorizontal" || b.effect=="aeTrim") && b.beadExit==0)
                 b.beadExit=Clamp(b.value.reaction);
             double bounce = Clamp(s.spring / 100), inertia = soft ? 0 : Clamp(s.stretch / 100);
             double tempo=s.feel=="soft"?1.32:s.feel=="precise"?.67:1;
@@ -711,13 +729,17 @@ namespace Hypr
             if (inertia==0 || dot==0 || (goal == 0 && gain < .002)) gain = 0;
             Follow(s.trailSize*gain,(.008+.033*inertia)*tempo,dt,vx,vy);
             bool moving=false;
+            bool adjust=down && (kind=="aeTrim" || kind=="aeResizeHorizontal" && (numberHeld || timelineDrag));
             if(soft || s.otherDeform==0) scrub=scrubSpeed=scrubRate=0;
-            else if(numberHeld || scrub!=0 || scrubRate!=0)
+            else if(adjust || scrubSpeed!=0 || scrub!=0 || scrubRate!=0)
             {
-                bool adjust=numberHeld && kind=="aeResizeHorizontal";
-                scrubSpeed=adjust ? scrubSpeed+(Clamp(vx,-1200,1200)-scrubSpeed)*(1-Math.Exp(-dt/.023)) : 0;
-                double direction=Math.Tanh(scrubSpeed/190)*Clamp(s.otherDeform*.01,0,1.2);
-                moving |= new Spring(dt,48/tempo,.84).Step(ref scrub,ref scrubRate,direction,false);
+                // Integrate individual pixels at low speed. Shorten memory on a deliberate reversal.
+                if(adjust && vx!=0)lastScrub=now;
+                double filter=vx*scrubSpeed<0?.024:now-lastScrub>108?.014:.072;
+                scrubSpeed=adjust ? Clamp(scrubSpeed+(Clamp(vx,-480,480)-scrubSpeed)*(1-Math.Exp(-dt/filter)),-55,55) : 0;
+                if(Math.Abs(scrubSpeed)<.02)scrubSpeed=0;
+                double direction=Math.Tanh(scrubSpeed/23)*Clamp(s.otherDeform*.01,0,1.2);
+                moving |= new Spring(dt,37/tempo,.92).Step(ref scrub,ref scrubRate,direction,false);
             }
             if (soft || !s.context || !s.sleepOn || !s.wakeOn) wakeAt = -1e9;
             double idle = !soft && s.context && s.sleepOn && s.idleOn ? idleMs : 0;
@@ -737,7 +759,7 @@ namespace Hypr
             double elapsed = soft ? 0 : dt;
             Spring step = new Spring(elapsed, 6800 / s.duration, damping);
             // A negative pressure is clipped by the brush and looks like a pause followed by a second release.
-            Spring impact = !down && (NumberTool(kind) || b.beadExit>0) ? new Spring(elapsed,40/tempo,1) :
+            Spring impact = !down && (NumberTool(kind) || kind=="aeTrim" || b.beadExit>0) ? new Spring(elapsed,40/tempo,1) :
                 new Spring(elapsed,34/tempo,Math.Max(.54,damping));
             Spring elastic = new Spring(elapsed, 39/tempo, 1 - (tempo==1?.42:.23)*Math.Sqrt(bounce));
             Spring wheel = new Spring(elapsed, Clamp(8500 / s.duration, 11, 24), Math.Max(.48, damping));

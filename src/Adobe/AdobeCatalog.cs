@@ -15,6 +15,7 @@ namespace Hypr
         sealed class Raster
         {
             internal string hash="", name, kind;
+            internal bool aeHorizontal;
             internal readonly string[] matches=new string[2];
             internal string browser;
             internal int[] grid;
@@ -74,9 +75,16 @@ namespace Hypr
             if (manual.TryGetValue(image.hash,out slots) && slots[i]!=null)
                 return slots[i]=="" ? null : slots[i];
             if (!ready) return null;
-            if (image.matches[i]==null) image.matches[i]=MatchImage(tools[i],image) ?? (app=="ae"?Splitter(image):null) ?? "";
+            if (image.matches[i]==null)
+            {
+                string match=MatchImage(tools[i],image);
+                if(i==0)image.aeHorizontal=match=="aeResizeHorizontal" && (image.name=="ResizeHorizontal" || image.name=="ScaleHorizontal");
+                image.matches[i]=match ?? (app=="ae"?Splitter(image):null) ?? "";
+            }
             return image.matches[i]=="" ? null : image.matches[i];
         }
+
+        internal bool HorizontalHandle(IntPtr cursor) { return Lookup(cursor).aeHorizontal; }
 
         internal string Fingerprint(IntPtr cursor) { return Lookup(cursor).hash; }
         internal bool Visible(IntPtr cursor) { return Lookup(cursor)!=Empty; }
@@ -86,14 +94,21 @@ namespace Hypr
         internal string BrowserCursor(IntPtr cursor)
         {
             var image=Lookup(cursor);
+            if(image.browser!=null)return image.browser==""?null:image.browser;
+            var images=browserImages;
             string kind;
-            return image.browser ?? (browserImages.TryGetValue(image.hash,out kind)?kind:null);
+            if(!images.TryGetValue(image.hash,out kind))return null;
+            // Copies have no resource ID. Check the original margins and hotspot once per handle.
+            if(kind=="divider")image.browser=images.TryGetValue(ExactCursor(cursor),out kind)?kind:"";
+            return kind;
         }
 
         static string BrowserKind(int start,int id)
         {
             if (start<0) return null;
             int open=start-(start==60767?3:2);
+            if (id==open-2) return "col-resize";
+            if (id==start+11) return "row-resize";
             if (id==open) return "grab";
             if (id==open+1) return "grabbing";
             return id>=start && id<start+11?"pan":null;
@@ -101,7 +116,8 @@ namespace Hypr
 
         static int PanStart(string path)
         {
-            if (path.EndsWith(@"\chrome.dll",StringComparison.OrdinalIgnoreCase)) return 50116;
+            if (path.EndsWith(@"\chrome.dll",StringComparison.OrdinalIgnoreCase))
+                return path.IndexOf(@"\Helium\",StringComparison.OrdinalIgnoreCase)>=0 ? 50216 : 50116;
             if (path.EndsWith(@"\msedge.dll",StringComparison.OrdinalIgnoreCase)) return 60767;
             if (path.EndsWith(@"\libcef.dll",StringComparison.OrdinalIgnoreCase)) return 34066;
             return -1;
@@ -114,7 +130,8 @@ namespace Hypr
             foreach (var root in new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86,
                                        Environment.SpecialFolder.LocalApplicationData})
             foreach (string pattern in new[]{@"Google\Chrome\Application\*\chrome.dll",@"Microsoft\Edge\Application\*\msedge.dll",
-                    @"Microsoft\EdgeWebView\Application\*\msedge.dll",@"Adobe\*\CEPHtmlEngine\libcef.dll",
+                    @"Microsoft\EdgeWebView\Application\*\msedge.dll",@"imput\Helium\Application\*\chrome.dll",
+                    @"Adobe\*\CEPHtmlEngine\libcef.dll",
                     @"Adobe\*\Support Files\CEPHtmlEngine\libcef.dll"})
             {
                 string[] parts=pattern.Split('*');
@@ -131,14 +148,24 @@ namespace Hypr
                         try
                         {
                             int start=PanStart(path);
-                            for (int id=start-3;id<start+11;id++)
+                            for (int id=start-5;id<=start+11;id++)
                             for (int size=24;size<=128;size+=8)
                             {
                                 string kind=BrowserKind(start,id);
                                 if (kind==null) continue;
                                 IntPtr h=LoadImage(module,(IntPtr)id,2,size,size,0);
                                 if (h==IntPtr.Zero) continue;
-                                try { string hash=Capture(h); if (hash.Length!=0) images[hash]=kind; }
+                                try
+                                {
+                                    string hash=Capture(h);
+                                    if(hash.Length==0)continue;
+                                    if(kind=="col-resize" || kind=="row-resize")
+                                    {
+                                        images[hash]="divider";
+                                        hash=ExactCursor(h);
+                                    }
+                                    if(hash.Length!=0)images[hash]=kind;
+                                }
                                 finally { DestroyCursor(h); }
                             }
                             if (images.Count!=0) return images;
@@ -490,7 +517,7 @@ namespace Hypr
         static string MatchImage(Dictionary<string,Raster> map,Raster image)
         {
             Raster exact;
-            if (map.TryGetValue(image.hash,out exact)) return exact.kind;
+            if (map.TryGetValue(image.hash,out exact)) {image.name=exact.name;return exact.kind;}
             if (image.mass==0) return null;
             string result=null;
             double first=1,second=1;
@@ -507,7 +534,7 @@ namespace Hypr
                 if (distance<first)
                 {
                     if (target.kind!=result) second=first;
-                    first=distance; result=target.kind;
+                    first=distance; result=target.kind; image.name=target.name;
                 }
                 else if (target.kind!=result && distance<second) second=distance;
             }
@@ -531,6 +558,11 @@ namespace Hypr
 
         internal static void SelfTest()
         {
+            foreach(var pair in new[]{new[]{50116,50112,50127},new[]{50216,50212,50227},
+                                      new[]{60767,60762,60778},new[]{34066,34062,34077}})
+                if(BrowserKind(pair[0],pair[1])!="col-resize" || BrowserKind(pair[0],pair[2])!="row-resize" ||
+                    BrowserKind(pair[0],pair[1]+1)!=null || BrowserKind(pair[0],pair[2]-1)!="pan")
+                    throw new InvalidOperationException("Chromium divider resources");
             foreach(bool horizontal in new[]{true,false})
             {
                 var divider=new Raster { width=16,height=16,grid=new int[2*Side*Side] };
@@ -568,6 +600,27 @@ namespace Hypr
                         || catalog.Identify("other",icon)!=null) throw new InvalidOperationException("Adobe binding");
                     catalog.SetBindings(null);
                     if (catalog.Identify("pr",icon)!=null) throw new InvalidOperationException("Adobe unbind");
+                    catalog.ready=true;
+                    foreach(var name in new[]{"ResizeHorizontal","ScaleHorizontal","SplitterHorizontal","SplitterHorizontalBig"})
+                    {
+                        catalog.cache.Clear();
+                        catalog.tools[0][hash]=new Raster {kind="aeResizeHorizontal",name=name};
+                        var held=new Input {left=true};
+                        if(Engine.CustomCursor(catalog,"ae",icon,new Settings(),ref held)!="aeResizeHorizontal" ||
+                            held.timelineDrag==name.StartsWith("Splitter",StringComparison.Ordinal))
+                            throw new InvalidOperationException("AE marker versus panel divider");
+                    }
+                    catalog.browserImages[hash]="divider";
+                    if(catalog.BrowserCursor(icon)!=null)throw new InvalidOperationException("Unconfirmed divider");
+                    var input=new Input {angle=Math.PI/4};
+                    foreach(bool row in new[]{false,true})
+                    {
+                        catalog.cache.Clear();
+                        catalog.browserImages[ExactCursor(icon)]=row?"row-resize":"col-resize";
+                        if(Engine.CustomCursor(catalog,null,icon,new Settings(),ref input)!="resize" ||
+                            input.angle!=(row?Math.PI/2:0) || input.panCursor)
+                            throw new InvalidOperationException("Copied divider axis");
+                    }
                 }
                 finally { DestroyIcon(icon); }
             }

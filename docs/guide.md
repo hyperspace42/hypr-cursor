@@ -30,6 +30,8 @@ The **Windows**, **After Effects**, and **Premiere Pro** tabs control the previe
 
 **Shape & halo** starts with an 8 px dot, a 15 px trail and 3 px between dots. Over a link, the dot takes on the accent color and grows to 110% of its normal size. Set **Size on links** to **100%** to keep its diameter unchanged. The halo starts at 20 px and 25% opacity.
 
+Turn on **Cursor shadow** in **Shape & halo** to cast a soft shadow beneath the cursor. The halo stays clear. The shadow is off by default.
+
 **Color** lets you choose the cursor color, accent, and outline. **Halo color** becomes available when the halo is on.
 
 Under **Outline**, **Auto** uses white for dark fills, black for light fills, and gray for a mix of very light and very dark colors. During a transition, the outline stays a single color as the fill changes. Choose black, white, or a custom shade to lock the color. Set **Outline width** to zero to remove it.
@@ -38,13 +40,15 @@ Under **Outline**, **Auto** uses white for dark fills, black for light fills, an
 
 **Motion** starts with morphing enabled, the **Elastic** profile, a 560 ms transition time, 45% bounce, 55% trail inertia and 85% scroll length. **Stretch** starts at 100% for both the dot and other shapes. You can adjust them independently or try **Soft** and **Precise**. The dot stays round while dragging.
 
+Open **Motion** to start a loop. Focus a control to see a matching example, then adjust it as the animation plays. Select **Preview motion** to resume after inspecting a single cursor. On the After Effects and Premiere Pro tabs, choose a pair and switch between **Before** and **After** on the same clock. The six experimental transitions stay in the preview. The regular sliders still change the live cursor.
+
 As you sweep across controls, shapes change faster and stretch less. Slow down and the full motion returns. The trail bends through a turn while the click position stays under the pointer. Switching tools partway through a transition in After Effects or Premiere Pro carries some of the previous movement into the next shape. These adjustments happen automatically.
 
 [Compare all three profiles](https://github.com/hyperspace42/hypr-cursor/blob/main/docs/hypr-motion-profiles.mp4) along the same path at normal and quarter speed. Watch the stops and sharp turns. The numbers on the right show trail length in pixels, measured from the dot’s center.
 
 ## Typing and sleep
 
-Select **Windows → Typing** and press **1–3** to choose an animation. Set its timing in **Typing & sleep**.
+Select **Windows → Typing** and press **1–3** to choose an animation. **Pulse** passes a change in size from bead to bead. **Rhythm** follows a longer stroke with a shorter one. When typing ends over a link, the two outside beads return in sequence and the link takes on its configured size and color. Set the timing in **Typing & sleep**.
 
 | Setting | What it controls | Default |
 | --- | --- | --- |
@@ -78,7 +82,9 @@ Open **Windows → Reactions** and click a card to preview it. Cards with switch
 
 Open **Effects → General & Ae** to customize click ripples, bounce after dragging, undo and redo (**Ctrl+Z**, **Ctrl+Y**, **Ctrl+Shift+Z**), and reactions to native Windows sliders. Enable **Follow cursor** to move both left- and right-click ripples with the pointer. By default they stay where you clicked. The After Effects pen marker stays on the anchor point.
 
-Hover over a row or focus it with **Tab** to preview it. **Unavailable action** always appears when Windows signals that an action is blocked. Click the row to replay it.
+Hover over a row or focus it with **Tab** to preview it. **Unavailable action** always appears when Windows signals that an action is blocked. Click the row to replay it. **Undo and redo** move the accent along a caret or through the beads of a numeric control. The dot keeps its orbit.
+
+Click **Grab** to replay the press and release. In Chromium apps such as ChatGPT and Codex, column and row dividers use the matching horizontal or vertical resize cursor.
 
 ### Scrolling and middle-click
 
@@ -107,7 +113,7 @@ For link detection, hypr Cursor queries Windows for the role of the element unde
 
 Turn on hypr Cursor and **Motion → Morphing**. Select the editor in the top bar and enable **Replace cursors in After Effects** or **Replace cursors in Premiere Pro**.
 
-Press **1–7** to preview common tools. **All cursors** opens the catalog of 49 After Effects shapes or 75 Premiere Pro shapes. Browse by group or search by tool name or file. Hover over a card to preview the tool and its click animation. For **Zoom**, use the wheel over the preview or choose **+** or **−**.
+Press **1–7** to preview common tools. **All cursors** opens the catalog of 50 After Effects shapes or 75 Premiere Pro shapes. Browse by group or search by tool name or file. Hover over a card to preview the tool and its click animation. For **Zoom**, use the wheel over the preview or choose **+** or **−**.
 
 The click position stays fixed when you switch tools. Related tools share strokes, so switching from Razor to an unavailable Razor adds only the prohibition mark. If you switch again mid-transition, the next animation starts from the current shape.
 
@@ -115,7 +121,7 @@ The click position stays fixed when you switch tools. Related tools share stroke
 - Creating and editing text use the same icon for each orientation. You can still bind the tools separately.
 - Zoom In enlarges the accent dot. Zoom Out stretches it into a short horizontal capsule. Reverse the wheel to see the width and length rebound together. When switching between scrolling and zooming, the scroll gradient flows into the zoom shape. In **Two states**, choose either zoom direction to see the horizontal and vertical scroll options in the other list.
 - When you switch from Hand to Zoom In, the side arcs fold into the dot. In Premiere Pro, the bars move around opposite corners when switching between Slip and Slide.
-- Ordinary input fields use the same gradient caret as Windows. Horizontal and vertical type tools have matching shapes rotated by 90 degrees. Their text-frame variants have four corner dots. Typing uses the same delays as in Windows.
+- Ordinary input fields use the same gradient caret as Windows. The type tools share a shape with their matching text-frame tools. Horizontal and vertical versions are rotated by 90 degrees. Typing uses the same delays as in Windows.
 - Scrolling after typing, reversing the wheel, or moving immediately after zooming starts the next transition from the visible shape.
 
 ### Premiere Pro
@@ -128,8 +134,10 @@ Dragging a clip keeps the dot under the pointer. When Premiere Pro signals that 
 
 ### After Effects
 
-- **Reorder layers** shows two short accent lines beside the dot. The indicator stays visible when you pause mid-drag. After Effects uses the Windows move pointer with a dashed rectangle for this action. Other moves that use the same signal within the same After Effects window may also show this indicator.
-- Drag a numeric value horizontally. The bead on the side you move toward grows while the center stays fixed. Stop moving to let the beads settle back to equal sizes. Ordinary horizontal resize handles stay symmetric.
+- **Reorder layers** draws two lines in sequence. Over a blocked drop target they curve inward and merge into the slash. Move back to separate them again. The indicator stays visible when you pause mid-drag. Other moves that use the same Windows pointer in After Effects can also trigger it.
+- **Layer edge** places a short vertical bar between two beads when After Effects reports a left or right edge. A numeric drag has a round center. In both cases the leading bead grows even on slow drags. Stop moving to let the beads settle back to equal sizes. Ordinary horizontal resize handles stay symmetric.
+- Layer markers use the three-dot animation while dragging. After Effects can report the same horizontal handle for other timeline drags, so those may react too. Window borders and panel splitters keep their usual resize behavior.
+- Hold the middle button over a recognized timeline to pan with the closed hand. The browser autoscroll indicator stays out of the way.
 
 In **Effects → General & Ae**, enable the reactions for the tools you use. Both depend on recognizing the active tool.
 
@@ -184,7 +192,7 @@ For the static dot, hypr Cursor temporarily replaces the active standard pointer
 
 Open **Presets** to save a style or import and export JSON files. A preset includes shape, colors, motion, and effects. Language, startup, shortcuts, tool bindings, and exclusions stay on your computer.
 
-Upgrades keep your existing settings. To try the new defaults, save your style as a preset, then click **Reset** above the settings and confirm. This also resets your keyboard shortcut. Your saved presets and Windows startup setting stay intact.
+Upgrades keep your existing settings. **Reset** restores only the active settings tab. Within **Effects**, it applies to the selected group. Only resetting **System** resets the shortcut. Presets, app exclusions and Windows startup settings stay intact.
 
 | File | Location |
 | --- | --- |

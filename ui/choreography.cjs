@@ -48,8 +48,8 @@ function pose(shape,m,i,t,press){
     w*=u(0,.18)*(1+.68*(1-u(.16,.56))-.07*sin(pi*u(.46,.79)));
   }else if(i>=split){
     // Modifiers have their own clock. A slash follows its circle, a plus keeps its horizontal.
-    const n=i-split,delay=n*(badge==='no'?.29:.09);
-    const q=reach(delay,.7+delay*.7,.089);
+    const stack=badge==='stack',delay=(i-split)*(stack?.35:badge==='no'?.29:.09);
+    const q=reach(delay,.7+delay*(stack?.4:.7),.089);
     const distance=Math.hypot(shape.x,shape.y);
     const offset=f==='dot'||f==='link'?distance-1.6:badge==='no'||badge==='ring'?.46:.78;
     const pull=offset*(reach(0,.70,.09)-1)/distance;
@@ -327,6 +327,10 @@ module.exports=function animate(shape,style,kind){
       throw Error('Press shrank a dot: '+m.channel);
     if(shape.family==='slip'&&!badge&&!m.core && (down[1]!==-down[3] || down[0]!==down[2]))
       throw Error('Slip bars must stay centred on press');
+    if(shape.badge==='stack'&&badge){
+      const width=pose(shape,m,i,.35,0)[4];
+      if(i===shape.split?width<m.w:width>0)throw Error('Layer bars must open in sequence');
+    }
     const values=[];
     for(let n=0;n<=keys;n++)values.push(...pose(shape,m,i,n/keys,0));
     values.push(...down.map((v,k)=>v-last[k]));
@@ -334,7 +338,26 @@ module.exports=function animate(shape,style,kind){
     if(m.core?values.slice(0,4).some(Boolean)||values[4]!==1:values[4]!==0)
       throw Error('Broken dot at start of '+m.channel);
     m.track=values.map(v=>Math.round(v*10000)/10000);
-    if(kind==='aeResizeHorizontal'){
+    if(kind==='aeTrim'){
+      // Draw the edge out of the hotspot. Split the tips a beat later and catch them on the way back.
+      m.close=[];
+      for(let n=0;n<=keys;n++){
+        const t=n/keys,open=ease(t,0,.6),load=4*open*(1-open);
+        const travel=ease(t,.07,.74),bounce=ease(t,.43,.74)*(1-ease(t,.74,1));
+        if(m.core){
+          const h=1.34*open+.12*load-.09*bounce;
+          m.track.splice(n*5,5,0,-h,0,h,mix(1,m.w,open)+.08*load);
+          const close=ease(t,0,.84),merge=4*close*(1-close);
+          m.close.push(0,-1.34*close,0,1.34*close,mix(1,m.w,close)+.13*merge);
+        }else{
+          const stretch=4*travel*(1-travel),s=Math.sign(m.x);
+          const end=m.x*(travel+.075*bounce);
+          m.track.splice(n*5,5,end-s*.58*stretch,0,end,0,m.w*ease(t,.06,.47)*(1-.09*stretch+.045*bounce));
+          const close=ease(t,.12,1),w=m.w*ease(t,.14,.67),tip=mix(.62,Math.abs(m.x)+m.w,close)-w;
+          m.close.push(s*(tip-.46*4*close*(1-close)),0,s*tip,0,w);
+        }
+      }
+    }else if(kind==='aeResizeHorizontal'){
       // On release the outer edge travels inward once. The core absorbs the last bit of stretch.
       m.close=[];
       for(let n=0;n<=keys;n++){

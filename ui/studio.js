@@ -134,6 +134,8 @@
     ...reactionChecks,...document.querySelectorAll('input[type=checkbox][data-setting]')])];
   const undo=$('undo'),compare=$('compare'),edits=[];
   const setLanguage=installLanguages();
+  // Capture the shipped controls before restoring the user's preferences.
+  const defaults=snapshot();
   const keep=new Set(['language','hotkeyOn','hotkeyKey','hotkeyMods','excluded','batterySaver','gamePause','hideScreenshots','hideVideo','enabled']);
   let last=null,queued=0,gesture=null,comparing=false;
   if(!host){setLanguage('en');last=snapshot()}
@@ -237,6 +239,32 @@
   }
   compare.onclick=()=>showPrevious(!comparing);
   undo.onclick=undoEdit;
+  const prompt=$('resetPrompt');
+  $('reset').onclick=()=>{
+    showPrevious(false);
+    const tab=tabs.find(b=>b.getAttribute('aria-pressed')==='true');
+    const section=tab.getAttribute('aria-controls')==='effectsPanel'?
+      effectGroups.find(b=>b.getAttribute('aria-pressed')==='true'):tab;
+    const panel=$(section.getAttribute('aria-controls'));
+    const name=section.dataset.title||section.getAttribute('aria-label')||section.textContent.trim();
+    $('resetTitle').textContent=tr('Сбросить «{name}»?').replace('{name}',name);
+    $('resetNote').textContent=tr(panel.id==='systemPage'?
+      'Сбросятся горячая клавиша, пауза в играх, экономия заряда и настройки захвата. Автозапуск и исключения сохранятся.':
+      'Только настройки этой вкладки вернутся к исходным значениям.');
+    $('confirmReset').onclick=()=>{
+      prompt.close();
+      const data=snapshot();
+      const extra={stylePanel:['color','accent','diskColor','outline'],systemPage:['hotkeyMods','hotkeyKey']};
+      for(const key of Object.keys(defaults)){
+        if(panel.contains($(key))||extra[panel.id]?.includes(key))data[key]=defaults[key];
+      }
+      gesture=null;
+      applyControls(data);
+      save();
+    };
+    prompt.showModal();
+  };
+  $('cancelReset').onclick=()=>prompt.close();
   document.addEventListener('pointerdown',e=>{
     if(!e.target.closest('#compare'))showPrevious(false);
   },true);

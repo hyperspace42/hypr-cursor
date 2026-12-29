@@ -13,7 +13,8 @@ Read [the guide](docs/guide.md) for user-visible behavior and [the roadmap](docs
 ## Motion and input
 
 - Keep the dot's hotspot on the pointer. Apply inertia to the silhouette and companion beads. Keep clicks centered, preserve bead size when held and avoid rotation from pressure.
-- In After Effects, only a drag that began over a numeric control should enlarge a directional bead. Plain horizontal resizes share its pointer ID. Keep the two sides identical on a stationary hold.
+- In After Effects, grow the leading bead on a numeric drag, a layer edge or a horizontal marker drag on the timeline. Panel dividers stay symmetric. Test single-pixel steps, reversals and stationary holds.
+- Keep Before/After studies in the settings preview until approved. Check both endpoints against the regular renderer.
 - Inspect the outline, contrast and spacing at actual size before judging an enlarged frame. Check dark and light backgrounds. Keep the outline a single color.
 - Test short passes, mid-transition reversals, release while moving, and the final resting pose. Related shapes should share a continuous path. Preserve momentum without delaying the input. Honor reduced motion and zero stretch.
 - Keep typing thresholds, idle timing and the priority of held gestures independent of animation speed. In particular, wheel ticks during middle-button panning must keep the pan active.

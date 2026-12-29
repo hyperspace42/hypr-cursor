@@ -110,10 +110,12 @@ function penBead(c,r,t,edge){
   c.restore();
 }
 function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,action=null){
+  if(action?.ban>0&&kind==='aeLayerMove'&&mix===1&&t===1)return drawNoDrop(c,r,edge,action.ban,0,true);
   const bounce=(+spring.value-45)*.013;
   const parts=toolBlend(previous,kind,clamp(mix)).map(({kind,weight,angle,offset})=>({shape:adobeMarks[kind],weight,angle,offset}));
   const slider=parts.find(p=>p.shape===adobeMarks.aeHandPointSlider)?.weight||0;
   const drag=parts.find(p=>p.shape===adobeMarks.aeResizeHorizontal)?.weight||0;
+  const trim=parts.find(p=>p.shape===adobeMarks.aeTrim)?.weight||0;
   const numeric=slider+drag,pressure=clamp(press),elasticity=Math.sqrt(+spring.value/100);
   const pinch=4*slider*drag*smooth(clamp(t)),tension=pinch*pressure;
   const pull=tension*pressure,neck=.28*pinch*(1-pressure),leadScale=1-numeric*(1-pressure);
@@ -183,8 +185,11 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
         line.values[2]+=side*(pull*(.21+.62*elasticity)*(.31+slider)-recoil);
         line.values[0]-=side*(tension*slider*.94+neck+recoil);
         line.values[4]*=1+.29*pull;
-        line.values[4]*=1+.26*clamp(side*(action?.scrub||0))*smooth(clamp((drag-.72)/.28))*pressure;
         line.taper=Math.min(.14*(line.values[2]-line.values[0])**2,line.values[4]*(neck+.54*tension));
+      }
+      if((drag||trim)&&shape.family==='resize'&&!badge){
+        const side=Math.sign(line.values[2]);
+        line.values[4]*=1+.26*clamp(side*(action?.scrub||0))*smooth(clamp((drag+trim-.72)/.28))*pressure;
       }
       if(!badge&&shape.family==='orbit'&&k===1){
         const arc=lines.get('orbit/0');
@@ -213,6 +218,7 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
   tip.values[4]+=.18*taken+.135*tension;
   if(action?.pen)penBead(c,r,action.pen,edge);
   lines.set('core',tip);
+  if(action?.trial)trialStrokes(action.trial,lines,tip);
   c.save();c.lineCap='round';
   for(let fill=edge>0?0:1;fill<=1;fill++)for(const {values,ink,turn,squash,taper,alpha=1} of lines.values()){
     const [x,y,a,b,w,sweep]=values;
@@ -222,6 +228,13 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
     c.globalAlpha*=alpha;
     c.lineWidth=2*(w*r-(fill?Math.min(edge,.44*w*r):0));
     c.strokeStyle=!fill?tone.border:values===tip.values?washFill(c,tone,c.lineWidth/2,(y+b)*r*.5):tone.fill;
+    if(fill&&action?.history){
+      if(adobeMarks[kind].family==='text'){
+        const end=2.36*r,gradient=c.createLinearGradient(0,-end,0,end);
+        for(let i=0;i<=24;i++)gradient.addColorStop(i/24,cursorTint(action.history(tone.t,i/12-1),false).fill);
+        c.strokeStyle=gradient;
+      }else c.strokeStyle=cursorTint(action.history(tone.t,values===tip.values?0:Math.sign(x+a)),false).fill;
+    }
     if(fill&&action?.pick&&action.amount){
       const share=action.amount*smooth(t)*smooth(clamp(mix));
       const pick='rgb('+tone.rgb.map((v,i)=>Math.round(lerp(v,action.pick[i],share))).join(',')+')';

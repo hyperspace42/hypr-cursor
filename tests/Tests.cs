@@ -18,7 +18,7 @@ namespace Hypr
         static void CheckDefaults(Settings s)
         {
             Check(s.size==8 && s.trailSize==15 && s.hoverSize==110 && s.gap==3 &&
-                s.diskOn && s.diskSize==20 && s.backing==25,"default shape and halo");
+                s.diskOn && s.diskSize==20 && s.backing==25 && !s.shadowOn,"default shape and halo");
             Check(s.context && s.feel=="elastic" && s.duration==560 && s.spring==45 &&
                 s.dotDeform==100 && s.otherDeform==100 && s.stretch==55 && s.scrollSize==85,"default motion");
             Check(s.typingThreshold==4 && s.typingStartDelay==0 && s.typingDelay==500 &&
@@ -116,7 +116,7 @@ namespace Hypr
                     }
                     return true;")=="true","paint both directions of Windows transition previews");
                 Check(Js(w,@"const switches=document.querySelectorAll('input[role=switch]');
-                    return switches.length===31 && [...switches].every(el=>{
+                    return switches.length===32 && [...switches].every(el=>{
                         const knob=getComputedStyle(el,'::after');
                         return knob.position==='absolute' && 2*parseFloat(knob.top)+parseFloat(knob.height)===parseFloat(getComputedStyle(el).height);
                     })")=="true","centered switch knobs");
@@ -140,6 +140,49 @@ namespace Hypr
                     if(q('size').valueAsNumber!==13)return false;
                     q('compare').click();if(q('size').valueAsNumber!==11)return false;
                     q('undo').click();return q('size').valueAsNumber===13")=="true","speed, pair, compare and undo");
+                Check(Js(w,@"document.querySelector('[aria-controls=motionPanel]').click();
+                    if(reduce.matches)return !study;
+                    const loop=study,original=JSON.stringify(desktop);
+                    for(const id of ['feel','duration','spring','dotDeform','stretch','otherDeform','scrollSize']){
+                        const el=$(id);
+                        el.focus();el.dispatchEvent(new Event('input',{bubbles:true}));
+                        const alarm=demoTimer;
+                        el.dispatchEvent(new Event('input',{bubbles:true}));
+                        if(!loop||study!==loop||demoTimer!==alarm||study.control!==id||!motionSequence(id).includes(previewMode))return false;
+                        for(let i=0;i<36;i++)advanceStudy(study,1/144,.45);
+                        draw(zoom,true,performance.now());
+                        if(id==='stretch' && !study.motion.gain)return false;
+                    }
+                    if(JSON.stringify(desktop)!==original)return false;
+                    $('demo').click();
+                    if(study||demoTimer)return false;
+                    $('tryMotion').click();
+                    if(!study)return false;
+                    document.querySelector('[aria-controls=formPanel]').click();
+                    return !study&&!demoTimer&&$('motionHint').hidden")=="true","continuous isolated motion preview");
+                Check(Js(w,@"if(reduce.matches)return true;
+                    document.querySelector('[aria-controls=motionPanel]').click();
+                    const saved=JSON.stringify(hyprStudio.snapshot());
+                    for(const code of ['ae','pr']){
+                        $(code+'Mode').click();
+                        if(!study?.tools || $('motionTrial').hidden)return false;
+                        for(const [index,[a,b]] of trials[code].entries()){
+                            $('trialScene').selectedIndex=index;
+                            $('trialScene').dispatchEvent(new Event('change'));
+                            toolStart=previewClock()-2000;entryStart=toolStart;
+                            cancelPreview(demoTimer);demoTimer.run();
+                            const timer=demoTimer;
+                            versions[0].click();
+                            if(trialPose(toolStart+150))return false;
+                            versions[1].click();
+                            if(toolKind()!==b||trialPose(toolStart+150)?.a!==a||demoTimer!==timer)return false;
+                            draw(zoom,true,performance.now());
+                        }
+                        trialIndex[code]=0;
+                    }
+                    $('previewMode').click();
+                    document.querySelector('[aria-controls=formPanel]').click();
+                    return !study && JSON.stringify(hyprStudio.snapshot())===saved")=="true","Adobe motion comparison stays in preview");
                 Js(w,@"const q=id=>document.getElementById(id);
                     document.querySelector('[aria-controls=systemPage]').click();
                     q('recordHotkey').click();
@@ -170,7 +213,7 @@ namespace Hypr
                     for(const app of ['pr','ae']){
                         q(app+'Mode').click();
                         q('allCursors').click();
-                        if(!q('catalog').open || q('catalogItems').querySelectorAll('button').length!==(app==='ae'?49:75))return false;
+                        if(!q('catalog').open || q('catalogItems').querySelectorAll('button').length!==(app==='ae'?50:75))return false;
                         const card=q('catalogItems').children[1], icon=card.querySelector('canvas'), still=icon.toDataURL();
                         const chosen=q('catalogItems').querySelector('[aria-pressed=true]');
                         card.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));
@@ -230,6 +273,29 @@ namespace Hypr
                 Js(w,"document.getElementById('previewMode').click()");
                 Check(Js(w,@"document.querySelector('[data-pose=grab]').click();
                     return document.getElementById('state').textContent==='Рука'")=="true","grab preview");
+                Check(Js(w,@"const hold=document.querySelector('[data-pose=hold]');
+                    for(let i=0;i<2;i++){
+                        hold.click();
+                        if(reduce.matches)return sample.goal.grip===1;
+                        const at=sample.holdAt;
+                        if(at==null||sample.goal.grip)return false;
+                        aim(sample,'hold',at+490);
+                        if(!sample.goal.grip)return false;
+                        aim(sample,'hold',at+910);
+                        if(sample.goal.grip||sample.holdAt!=null)return false;
+                    }
+                    return true;")=="true","replay grab and release on each hold card click");
+                Check(Js(w,@"for(const style of [1,2]){
+                    let peak=0;
+                    for(let i=0;i<=120;i++){
+                        const dots=typingLayout(4,1,style,i/120/.13,3,0,0,0,0);
+                        for(const [a,b] of [[dots[0],dots[1]],[dots[1],dots[2]]])
+                            if(Math.abs(b.x-a.x-b.size-a.size-3)>1e-6)return false;
+                        peak=Math.max(peak,style===1?dots[1].size-4:dots[1].h);
+                    }
+                    if(peak<(style===1?.9:5))return false;
+                }
+                return true;")=="true","typing rhythm and pulse preserve bead spacing");
                 Check(Js(w,@"return [...document.querySelectorAll('#poses canvas,.choices canvas,#reactions canvas,#reactionControls canvas')].every(c=>
                     c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(x=>x>0))")=="true","preview canvas");
                 Check(Js(w,@"document.getElementById('reactionStyles').click();
@@ -275,6 +341,10 @@ namespace Hypr
                         row.dispatchEvent(new Event('pointerenter'));
                         if(experiment?.input!==el||!el.checked)return false;
                         for(const ms of [0,80,240,450,970,1290,1980,2440])drawExperiment(zoom.getContext('2d'),experiment.start+ms);
+                        if(key==='historyOn')for(const ms of [2200,3200,4100,6100,8100]){
+                            drawExperiment(zoom.getContext('2d'),experiment.start+ms);
+                            if(!$('state').textContent.endsWith(Math.floor(ms/970)%2?'Ctrl+Y':'Ctrl+Z'))return false;
+                        }
                         el.click();
                         row.dispatchEvent(new Event('pointerleave'));
                         return !experiment&&!el.checked;
@@ -350,6 +420,10 @@ namespace Hypr
                     if(!q('stylePanel').contains(q('diskPalette')) || !q('formPanel').contains(q('diskSize')))return false;
                     q('diskOn').click();
                     const disabled=q('customDisk').disabled && q('diskPalette').firstElementChild.disabled && q('diskSize').disabled;
+                    if(q('shadowOn').disabled||q('shadowOn').checked||!q('formPanel').contains(q('shadowOn')))return false;
+                    q('shadowOn').click();
+                    if(!window.hyprStudio.snapshot().shadowOn)return false;
+                    q('shadowOn').click();
                     q('diskOn').click();
                     return disabled && !q('customDisk').disabled && !q('diskSize').disabled;")=="true","halo color and size controls");
                 Check(Js(w,@"const follow=$('followRipple');
@@ -394,20 +468,49 @@ namespace Hypr
                     q('reset').click();if(!q('resetPrompt').open)return false;
                     q('cancelReset').click();if(q('size').valueAsNumber!==9)return false;
                     q('reset').click();q('confirmReset').click();
-                    return !q('resetPrompt').open;")=="true","reset confirmation and cancellation");
+                    if(q('size').valueAsNumber!==8||q('context').checked||q('hotkeyOn').checked||outline!=='#2475ac')return false;
+                    q('undo').click();
+                    if(q('size').valueAsNumber!==9)return false;
+                    q('reset').click();q('confirmReset').click();
+                    return !q('resetPrompt').open;")=="true","shape-only reset, cancellation and undo");
                 Wait(()=>app.settings.enabled && app.settings.size==8,"reset");
+                Check(Js(w,@"document.querySelector('[aria-controls=motionPanel]').click();
+                    $('duration').value=900;
+                    $('reset').click();
+                    if(!$('resetTitle').textContent.includes($('panelTitle').textContent))return false;
+                    $('confirmReset').click();
+                    return $('context').checked && $('duration').value==='560' && !$('hotkeyOn').checked;")=="true","motion-only reset");
+                Wait(()=>app.settings.context && app.settings.duration==560,"motion defaults");
+                app.Flush();
+                var motionReset=storage.Load();
+                Check(motionReset.outline=="#2475ac" && motionReset.accent=="#ffc64d" && !motionReset.hotkeyOn &&
+                    !motionReset.ripple && motionReset.hotkeyKey==75 && motionReset.typingThreshold==7,"other tabs preserved on disk");
+                Check(Js(w,@"function reset(id){
+                        document.querySelector('[aria-controls='+id+']').click();
+                        $('reset').click();$('confirmReset').click();
+                    }
+                    reset('effectsPanel');
+                    if(!$('ripple').checked||$('browserOpenOn').checked||$('cutOn').checked)return false;
+                    reset('browserEffects');
+                    reset('timingPanel');reset('stylePanel');
+                    if(!$('browserOpenOn').checked||$('hotkeyOn').checked||!$('batterySaver').checked)return false;
+                    reset('systemPage');
+                    return !$('batterySaver').checked && $('hotkeyOn').checked && hotkeyMods===7 && hotkeyKey===70 &&
+                        excluded[0]==='Example.exe' && !$('startup').checked;")=="true","separate effect groups, colors, timing and system");
+                Wait(()=>app.settings.hotkeyOn && app.settings.hotkeyKey==70 && !app.settings.batterySaver,"system reset");
                 app.Flush();
                 var reset=storage.Load();
                 Check(reset.ripple && !reset.followRipple,"restore stationary ripples by default");
-                Check(!EyeSampler.Supported || reset.hideScreenshots && reset.hideVideo,"reset keeps capture options");
+                Check(!reset.hideScreenshots && !reset.hideVideo && !startup.Active,"system defaults preserve startup");
                 Check(reset.outline=="auto" && Js(w,"return borderColor==='#ffffff'")=="true","reset outline");
                 CheckDefaults(reset);
-                Check(reset.longPressOn && reset.busyOn && reset.workingOn,"reset reactions");
+                Check(!reset.longPressOn && !reset.busyOn && !reset.workingOn && reset.typingChoice==2,
+                    "tab resets leave gallery choices alone");
                 Check(reset.releaseOn && reset.pickOn && reset.penOn,"reset effects");
                 Check(reset.browserOpenOn && reset.browserCloseOn && reset.browserSwitchOn &&
                     reset.browserLoadOn && reset.browserVideoOn,"reset browser reactions");
-                Check(reset.enabled && reset.hotkeyOn && reset.aeOn && reset.prOn &&
-                    reset.bindings.ContainsKey("prSlip"),"reset keeps custom mapping");
+                Check(reset.enabled && reset.hotkeyOn && !reset.aeOn && !reset.prOn &&
+                    reset.bindings.ContainsKey("prSlip"),"reset keeps app switches and custom mapping");
                 log.WriteLine("OK WebView2 bridge, themes, choices, live toggle, isolated startup, PNG, autosave, reopen, reset");
                 w.Basic(new InvalidOperationException("test renderer exit"));
                 Check(!w.ready && w.refreshBasic!=null && w.web.IsDisposed,"fallback after WebView2 failure");
@@ -533,6 +636,13 @@ namespace Hypr
                     list.Text="Таймлайн: Test";
                     Check(input.Timeline(list.Handle,host.Handle) && !input.Timeline(pane.Handle,host.Handle),"Premiere timeline only");
                     Check(input.Timeline(list.Handle,host.Handle,ae:true),"localized AE timeline");
+                    var marker=new Input {kind="aeResizeHorizontal",left=true,timelineDrag=true};
+                    input.CheckTimelineDrag(ref marker,list.Handle,host.Handle);
+                    Check(marker.timelineDrag,"named AE handle on the timeline");
+                    input.CheckTimelineDrag(ref marker,pane.Handle,host.Handle);
+                    Check(!marker.timelineDrag,"ordinary panel resize");
+                    input.CheckTimelineDrag(ref marker,list.Handle,host.Handle);
+                    Check(!marker.timelineDrag,"panel splitter in the timeline");
                     list.Text="";
                     Check(!input.RememberTimeline("aeHandPointSlider",list.Handle,host.Handle) &&
                         !input.Timeline(list.Handle,host.Handle,ae:true) &&
@@ -578,6 +688,63 @@ namespace Hypr
             var pixels=new byte[w*w*4];
             fixed(byte* ptr=pixels)renderer.Draw((IntPtr)ptr,w,w,w*4,2,motion,s,now);
             return pixels;
+        }
+
+        static void ShadowTest()
+        {
+            var renderer=new Renderer();
+            var m=new Motion();
+            var s=new Settings {reduced=true,diskOn=false};
+            m.Reset(0,0);
+            m.Tick(s,"dot",0,0,false,0,0,0,0,.01);
+            byte[] flat=Raster(renderer,m,s);
+            s.shadowOn=true;
+            byte[] shadow=Raster(renderer,m,s);
+            int center=4*(40*80+40),below=center+4*80*10+3;
+            Check(shadow[below]>shadow[below-4*80*21] && shadow[below]>shadow[below+4*80*3] &&
+                shadow[below+4*80*3]>0 && flat[below]==0,"soft downward shadow");
+            for(int i=0;i<4;i++)Check(flat[center+i]==shadow[center+i],"shadow preserves the hotspot");
+            s.diskOn=true;s.diskSize=26;
+            byte[] halo=Raster(renderer,m,s);
+            s.shadowOn=false;
+            flat=Raster(renderer,m,s);
+            for(int i=center+4*80*21;i<flat.Length;i++)Check(flat[i]==halo[i],"halo casts no shadow");
+        }
+
+        static void HistorySweepTest()
+        {
+            var renderer=new Renderer();
+            var s=new Settings {diskOn=false,size=8,edge=1,color="#101010",accent="#ff3010"};
+            foreach(string kind in new[]{"text","aeTextEdit","prVerticalText","aeHandPointSlider","aeResizeHorizontal","prHandPointSlider","prResizeHorizontal"})
+            foreach(EditGesture key in new[]{EditGesture.Undo,EditGesture.Redo})
+            {
+                var motion=new Motion();
+                s.reduced=true;
+                motion.Tick(s,kind,0,0,false,0,0,0,0,.005);
+                s.reduced=false;
+                var basis=Raster(renderer,motion,s,0);
+                var f=new Input{kind=kind,gesture=key};
+                var a=motion.actions;
+                a.Step(f,s,f.p,1,0,.005,false);
+                bool vertical=kind=="text" || kind=="aeTextEdit";
+                foreach(int ms in new[]{103,330})
+                {
+                    var frame=Raster(renderer,motion,s,ms);
+                    double moment=0;
+                    for(int i=0;i<80*80;i++)
+                    {
+                        int j=4*i;
+                        Check(frame[j+3]==basis[j+3],"history silhouette "+kind);
+                        moment+=((vertical?i/80:i%80)-39.5)*(frame[j+2]-frame[j]);
+                    }
+                    Check(moment*(key==EditGesture.Undo?1:-1)*(ms<200?1:-1)>500,"history direction "+kind+" "+ms);
+                }
+                var prior=Raster(renderer,motion,s,340);
+                f.gesture=key==EditGesture.Undo?EditGesture.Redo:EditGesture.Undo;
+                a.Step(f,s,f.p,1,340,.005,false);
+                Check(prior.SequenceEqual(Raster(renderer,motion,s,340)),"history reversal "+kind);
+                Check(basis.SequenceEqual(Raster(renderer,motion,s,900)),"history recovery "+kind);
+            }
         }
 
         static void WheelExitTest()
@@ -792,10 +959,39 @@ namespace Hypr
             Check(edge==47 && motion.b.value.reaction==0,"numeric exit settles at the base dot radius");
         }
 
+        static void LayerEdgeTest(Renderer renderer)
+        {
+            Check(AdobeTools.Kind("ae","ResizeHorizontal_Left")=="aeTrim" &&
+                AdobeTools.Kind("ae","ResizeHorizontal_Right")=="aeTrim" &&
+                AdobeTools.Kind("ae","ResizeHorizontal")=="aeResizeHorizontal","separate layer edge resources");
+            foreach(int hz in new[]{60,144,240})
+            foreach(string kind in new[]{"aeTrim","aeHandPointSlider","aeResizeHorizontal","marker"})
+            {
+                var options=new Settings {diskOn=false,size=8};
+                var model=new Motion();
+                double dt=1.0/hz;
+                for(int i=0;i<3*hz;i++)
+                {
+                    int x=(int)(Math.Min(1,Math.Max(0,i*dt-1))*16);
+                    model.Tick(options,kind=="marker" || kind=="aeHandPointSlider" && i>hz?"aeResizeHorizontal":kind,
+                        x,0,i>=hz,0,0,0,1000*i*dt,dt,kind=="marker" && i>=hz);
+                    if(i==hz-1 && kind=="aeTrim")
+                    {
+                        byte[] edge=Raster(renderer,model,options,1000);
+                        Check(edge[(40*80+40)*4+3]==255 && edge[(53*80+40)*4+3]>180,"layer edge has a vertical stem");
+                    }
+                    if(i==hz*2-1)Check(kind=="aeResizeHorizontal"?model.scrub==0:model.scrub>.35,
+                        "fine adjustment follows sparse pixels at "+hz);
+                }
+                Check(Math.Abs(model.scrub)<.001,"stationary handles settle");
+            }
+        }
+
         static void RetargetTest()
         {
             var renderer=new Renderer();
             HeldNumberTest(renderer);
+            LayerEdgeTest(renderer);
             var motion=new Motion();
             var s=new Settings { reduced=true,diskOn=false };
             foreach(bool pressed in new[]{true,false})
@@ -875,7 +1071,7 @@ namespace Hypr
         static void OptionsTest(Preferences prefs)
         {
             var s=new Settings { feel="soft",dotDeform=166,otherDeform=-5,hotkeyMods=3,hotkeyKey=74,
-                excluded=new[]{"Example.exe"},hideScreenshots=true,hideVideo=true,followRipple=true,adaptiveOn=true }.Validate();
+                excluded=new[]{"Example.exe"},hideScreenshots=true,hideVideo=true,followRipple=true,adaptiveOn=true,shadowOn=true }.Validate();
             Check(s.dotDeform==150 && s.otherDeform==0 && SystemPolicy.Matches(s.excluded,"example.EXE") &&
                 !SystemPolicy.Matches(s.excluded,"other.exe"),"deformation and app exclusions");
             Check(SystemPolicy.Rate(240,false,false)==240 && SystemPolicy.Rate(240,true,false)==90 &&
@@ -893,11 +1089,13 @@ namespace Hypr
                 "portable style contains no system settings");
             Check(!data.Contains("forbiddenOn") && !data.Contains("fastScrollOn") && !data.Contains("\"profile\"") &&
                 !data.Contains("textChoice"),"retired preset options");
-            File.WriteAllText(path,data.Replace("\"followRipple\":true,","").Replace("\"cutOn\":","\"textChoice\":2,\"profile\":1,\"forbiddenOn\":false,\"fastScrollOn\":false,\"cutOn\":"));
+            File.WriteAllText(path,data.Replace("\"followRipple\":true,","").Replace("\"shadowOn\":true,","")
+                .Replace("\"cutOn\":","\"textChoice\":2,\"profile\":1,\"forbiddenOn\":false,\"fastScrollOn\":false,\"cutOn\":"));
             library.Import(path);
             library=new Presets(prefs);
             Check(library.items.Count==2 && library.items[0].name=="Test (2)" &&
                 !(bool)library.items[0].style["followRipple"] && (bool)library.items[1].style["followRipple"] &&
+                !(bool)library.items[0].style["shadowOn"] && (bool)library.items[1].style["shadowOn"] &&
                 (string)library.items[0].style["feel"]=="soft" && !library.items[0].style.ContainsKey("profile") &&
                 !library.items[0].style.ContainsKey("textChoice"),"preset round trip");
             library.items[0].style["enabled"]=false;
@@ -1054,7 +1252,7 @@ namespace Hypr
                 Check(!scene.AnyVisible(),"disabled");
                 s.enabled=true;
                 var tools=new Settings { reduced=true,diskOn=false };
-                Check(AdobeTools.tools.Count==124,"complete tool library");
+                Check(AdobeTools.tools.Count==125,"complete tool library");
                 foreach (string app in new[]{"ae","pr"})
                     foreach (string name in new[]{"Move","MoveCrossArrow","DirectSelect","ObjectSelection"})
                         Check(AdobeTools.Kind(app,name)==app+"Select","selection dot for "+app+name);
@@ -1171,8 +1369,8 @@ namespace Hypr
                 {
                     Motion.SelfTest(); Wave.SelfTest(); OutlineTest(); RetargetTest(); InteractionTests.Run(); AdobeCatalog.SelfTest(); ShellCursors.SelfTest();
                     BrowserTransitions.Run(); HandoffTests.Run(); Renderer.CheckToolBridges();
-                    WheelExitTest(); LoadingTransitionTests.Run(); ResizeTransitionTests.Run(); DragTransitionTests.Run();
-                    MotionTests.Run();
+                    HistorySweepTest(); WheelExitTest(); LoadingTransitionTests.Run(); ResizeTransitionTests.Run(); DragTransitionTests.Run();
+                    MotionTests.Run(); ShadowTest();
                     log.WriteLine("OK adaptive response, direct resize transitions and loading inertia at 60/144/240 Hz");
                     log.WriteLine("OK scroll into motion, resize turns, busy orbit and blocked-to-copy transitions");
                     log.WriteLine("OK typing, paste, autoscroll, tab reversals and Adobe tool transitions");

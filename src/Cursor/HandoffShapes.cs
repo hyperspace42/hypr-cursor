@@ -172,8 +172,7 @@ namespace Hypr
             {
                 double ratio=Math.Sqrt(settings.size/6)/r;
                 shape.stem=6.8*ratio; shape.stemR=2.5*ratio;
-                double lag=h.path=="text"?113:95;
-                double phase=.008*(h.phase+lag*(1-Math.Exp(-t/lag)));
+                double phase=.008*h.TypingClock;
                 double lift=.12*(xx+yy);
                 TypingLayout(r,Lerp(h.amount,1,Glide(t,0,120)),phase,0,xx+lift,xy,yy+lift);
                 // Fold the running typing style into the same three moving beads.
@@ -207,7 +206,8 @@ namespace Hypr
             double hit=Bump(t,165,251,352)+.65*Bump(t,255,324,432);
             double h=.16*hit+center.h, y=glyphs[1].y*(1-Ease(t,0,185));
             double tint=center.tint*(1-Ease(t,30,394))+.12*hit;
-            Bar(0,y-h,0,y+h,center.size-.025*hit,tint);
+            double growth=(p.diameter/settings.size-1)*Glide(t,120,405);
+            Bar(0,y-h,0,y+h,center.size+growth-.025*hit,tint);
             for(int i=-1;i<=1;i+=2)
             {
                 Glyph dot=glyphs[i+1];

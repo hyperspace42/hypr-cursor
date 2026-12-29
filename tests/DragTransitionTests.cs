@@ -43,6 +43,33 @@ namespace Hypr
             if(!detached || Math.Abs(previous)>.1)
                 throw new InvalidOperationException("No-drop slash did not leave and return to the center");
 
+            foreach(int hz in new[]{60,144,240})
+            {
+                model.Reset(input.p,1,0);
+                double last=0;
+                for(int i=1;i<=hz*3;i++)
+                {
+                    double time=i*1000.0/hz;
+                    bool block=time>500 && time<=1050 || time>1650 && time<=1730 || time>1810 && time<=2150;
+                    input.kind=block?"forbidden":"aeLayerMove";
+                    model.Step(input,options,time,1.0/hz,1);
+                    if(time<420)continue;
+                    Array.Clear(frame,0,frame.Length);
+                    fixed(byte* ptr=frame)renderer.Draw((IntPtr)ptr,n,n,n*4,2,model.motion,options,time);
+                    double sum=0,moment=0;
+                    for(int j=0;j<n*n;j++)
+                    {
+                        double red=frame[j*4+2]-frame[j*4];
+                        sum+=red;moment+=red*(j%n+j/n+1-n)*.5;
+                    }
+                    double center=moment/Math.Max(1,sum);
+                    if(sum<3000 || i*1000.0/hz>450 && Math.Abs(center-last)>680.0/hz ||
+                        time>970 && time<1050 && Math.Abs(center)>.15 || time>2800 && center<19)
+                        throw new InvalidOperationException("Layer reorder/no-drop discontinuity at "+time+" ms, "+hz+" Hz");
+                    last=center;
+                }
+            }
+
             model.Reset(input.p,1,0);
             input.kind="prCursorID-5";
             for(int ms=5;ms<=400;ms+=5)

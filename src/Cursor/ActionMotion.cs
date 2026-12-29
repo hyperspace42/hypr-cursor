@@ -9,13 +9,25 @@ namespace Hypr
         internal EditGesture gesture;
         internal double start,ban;
         double banSpeed;
-        bool copyDrag;
+        bool badgeDrag;
         internal double slider;
         double trackVelocity,sliderVelocity;
         internal bool onTrack;
+        internal bool inline;
+        internal struct Sweep
+        {
+            public double amount,low,mid,high;
+
+            public double Tint(double original,double position)
+            {
+                double end=position<0?low:high;
+                return original*(1-amount)+mid+(end-mid)*Ease(Math.Abs(position));
+            }
+        }
         internal struct Pose
         {
             public double angle,span,orbit,visible;
+            public Sweep sweep;
         }
         Pose from;
         double turnSpeed;
@@ -37,6 +49,18 @@ namespace Hypr
             double ms=Math.Max(0,now-start);
             Pose v=new Pose();
             double direction=gesture==EditGesture.Undo?-1:1;
+            if(inline)
+            {
+                // Carry the three visible stops into a repeat, even midway through a reversal.
+                double pos=direction*(2*Ease((ms-48)/338)-1);
+                double enter=Ease(ms/102),fade=1-Ease((ms-358)/202);
+                double keep=(1-enter)*fade,light=.96*enter*fade;
+                v.sweep.amount=keep*from.sweep.amount+light;
+                v.sweep.low=keep*from.sweep.low+light*(1-Ease((1+pos)/1.18));
+                v.sweep.mid=keep*from.sweep.mid+light*(1-Ease(Math.Abs(pos)/1.18));
+                v.sweep.high=keep*from.sweep.high+light*(1-Ease((1-pos)/1.18));
+                return v;
+            }
             double t=ms/560,launch=Rise(ms*.94);
             // The head accelerates before its tail catches up. Preserve tangential speed on a repeat.
             v.angle=from.angle+turnSpeed*ms*Math.Exp(-ms/62)+
@@ -52,7 +76,7 @@ namespace Hypr
         {
             gesture=EditGesture.None;
             ban=banSpeed=0;
-            copyDrag=false;
+            badgeDrag=false;
             slider=trackVelocity=sliderVelocity=0;
             onTrack=false;
         }
@@ -68,12 +92,12 @@ namespace Hypr
             bool forbidden=f.kind=="forbidden";
             if(s.reduced){Reset();ban=forbidden?1:0;return false;}
             double oldBan=ban,oldSlider=slider;
-            copyDrag=f.kind=="prCursorID-5" || forbidden && copyDrag;
+            badgeDrag=f.kind=="prCursorID-5" || f.kind=="aeLayerMove" || forbidden && badgeDrag;
             if(forbidden || ban>0)
             {
-                // Keep the slash alive while the copy badge travels out from the hotspot.
-                double rate=copyDrag?Math.Max(12,Math.Min(26,9800/s.duration)):forbidden?24:32;
-                double damping=copyDrag?1-.05*Math.Sqrt(s.spring*.01):forbidden?1-.36*Math.Sqrt(s.spring*.01):.82;
+                // Both drag badges use the slash as a shared stroke, even through a reversal.
+                double rate=badgeDrag?Math.Max(12,Math.Min(26,9800/s.duration)):forbidden?24:32;
+                double damping=badgeDrag?1-.05*Math.Sqrt(s.spring*.01):forbidden?1-.36*Math.Sqrt(s.spring*.01):.82;
                 new Motion.Spring(dt,rate,damping).Step(ref ban,ref banSpeed,forbidden?1:0);
             }
             onTrack=f.kind=="slider" && s.sliderOn;
@@ -95,14 +119,21 @@ namespace Hypr
                 gesture=EditGesture.None;
             if(!blocked && !f.left && !f.middle && f.taps==0 && Enabled(f.gesture,s))
             {
-                bool repeat=gesture!=EditGesture.None;
+                bool inside=f.kind=="text" || Motion.AdobeText(f.kind) || NumberCursor(f.kind);
+                bool repeat=gesture!=EditGesture.None && inline==inside;
                 Pose prior=repeat?At(now):new Pose {angle=-Math.PI*.5,orbit=1.12};
                 Pose last=repeat?At(now-1):prior;
                 turnSpeed=prior.angle-last.angle;
                 from=prior;
+                inline=inside;
                 gesture=f.gesture;start=now;
             }
             return gesture!=EditGesture.None || oldBan!=ban || oldSlider!=slider;
+        }
+
+        internal static bool NumberCursor(string kind)
+        {
+            return Motion.NumberTool(kind) || kind=="prHandPointSlider" || kind=="prResizeHorizontal";
         }
     }
 
@@ -111,41 +142,65 @@ namespace Hypr
         // Resolve the rim, coloured band and slash together so shared edges are sampled only once.
         void NoDrop(double r,double amount)
         {
-            bool copying=this.body.effect=="prCursorID-5" && this.body.count==0 && p.reaction>0;
+            bool layer=this.body.effect=="aeLayerMove";
+            bool dragging=(layer || this.body.effect=="prCursorID-5") && this.body.count==0 && p.reaction>0;
             double outer=r*(1+1.18*amount),edge=Math.Min(settings.edge,r*.46);
             double band=.56*r*Smooth(amount/.84),slash=Smooth((amount-.22)/.78);
             double reach=(outer-edge-.5*band)*slash/Math.Sqrt(2);
             double width=.48*band*Smooth(slash/.5),aa=Lerp(unit,unit/samples,Smooth(amount/.55));
             double extent=outer,badge=0,rimWidth=0;
             int arms=0;
-            if(copying)
+            double second=0,secondRim=0;
+            if(dragging)
             {
-                // Sample the actual incoming / outgoing plus, including a reversal halfway through its launch.
-                double phase=Clamp(p.reaction),press=Clamp(motion.springValues.press);
+                double phase=layer?Clamp((p.reaction-.18)/.82):Clamp(p.reaction),press=Clamp(motion.springValues.press);
                 var marks=drawings[this.body.effect].marks;
                 var core=new StrokePose();var line=new StrokePose();var upright=new StrokePose();
                 core.Add(marks[0],p.reaction,press,1,0,settings.spring,0);
                 line.Add(marks[1],phase,press,1,0,settings.spring,0);
                 upright.Add(marks[2],phase,press,1,0,settings.spring,0);
                 double k=Clamp(amount),travel=1-k,join=Smooth(p.reaction/.16);
-                double lift=Smooth(k/.055)*Smooth(p.reaction/.32);
                 outer+=r*(core.w-1)*travel;
                 edge=Lerp(edge,Math.Min(settings.edge,.44*r*core.w),travel);
-                double x=r*travel*join*Lerp((line.x+line.a)*.5,2.48,lift);
-                double y=r*travel*join*Lerp(line.y,2.48,lift);
-                double angle=-Pi*.25*Lerp(1,Smooth((k-.14)/.7),join);
-                double c=Math.Cos(angle),s=Math.Sin(angle);
-                double half=r*Lerp((line.a-line.x)*.5,.98,lift);
-                double span=Lerp(reach*Math.Sqrt(2),Lerp(half,outer-edge-.5*band,k),join);
-                double stem=r*Lerp((upright.b-upright.y)*.5,.98,lift)*Smooth((travel-.42)/.51);
-                path[0].Set(x-span*c,y-span*s,x+span*c,y+span*s);
-                path[1].Set(x+stem*s,y-stem*c,x-stem*s,y+stem*c);
-                arms=stem>0?2:1;
-                double radius=Lerp(width,r*Lerp(Lerp(line.w,.43,lift),.48*.56,k),join);
-                double detached=Smooth(travel/.27)*join;
-                badge=radius+Math.Min(settings.edge,.44*radius)*Smooth((k-.2)/.4)*detached;
-                rimWidth=Math.Min(settings.edge,.44*badge)*detached;
-                extent=Math.Max(outer,Math.Max(x,y)+Math.Max(span,stem)+badge);
+                if(layer)
+                {
+                    // The upper rail leads. Its partner follows the bend and joins it as a single slash.
+                    double angle=-Pi*.25*Smooth((k-.05)/.71),bend=.29*r*Math.Sin(Pi*Smooth(k/.73));
+                    double cs=Math.Cos(angle),sn=Math.Sin(angle);
+                    for(int i=0;i<2;i++)
+                    {
+                        StrokePose bar=i==0?line:upright;
+                        double move=Smooth((k-.095*i)/.84),leave=1-move;
+                        double x=r*leave*(bar.x+bar.a)*.5+bend,y=r*leave*bar.y-bend;
+                        double span=Lerp(r*(bar.a-bar.x)*.5,outer-edge-.5*band,move)*(1-.19*Math.Sin(Pi*move));
+                        double rim=Math.Min(settings.edge,.44*r*bar.w)*(1-Smooth((k-.6)/.31));
+                        double w=Lerp(r*bar.w,band*.48+rim,move);
+                        if(i==0){badge=w;rimWidth=rim;}
+                        else {second=w;secondRim=rim;}
+                        path[i].Set(x-span*cs,y-span*sn,x+span*cs,y+span*sn);
+                        extent=Math.Max(extent,Math.Max(x,y)+span+w);
+                    }
+                    arms=1;
+                }
+                else
+                {
+                    double lift=Smooth(k/.055)*Smooth(p.reaction/.32);
+                    double x=r*travel*join*Lerp((line.x+line.a)*.5,2.48,lift);
+                    double y=r*travel*join*Lerp(line.y,2.48,lift);
+                    double angle=-Pi*.25*Lerp(1,Smooth((k-.14)/.7),join);
+                    double c=Math.Cos(angle),s=Math.Sin(angle);
+                    double half=r*Lerp((line.a-line.x)*.5,.98,lift);
+                    double span=Lerp(reach*Math.Sqrt(2),Lerp(half,outer-edge-.5*band,k),join);
+                    double stem=r*Lerp((upright.b-upright.y)*.5,.98,lift)*Smooth((travel-.42)/.51);
+                    path[0].Set(x-span*c,y-span*s,x+span*c,y+span*s);
+                    path[1].Set(x+stem*s,y-stem*c,x-stem*s,y+stem*c);
+                    arms=stem>0?2:1;
+                    double radius=Lerp(width,r*Lerp(Lerp(line.w,.43,lift),.48*.56,k),join);
+                    double detached=Smooth(travel/.27)*join;
+                    badge=radius+Math.Min(settings.edge,.44*radius)*Smooth((k-.2)/.4)*detached;
+                    rimWidth=Math.Min(settings.edge,.44*badge)*detached;
+                    extent=Math.Max(outer,Math.Max(x,y)+Math.Max(span,stem)+badge);
+                }
             }
             Rgb face=Math.Abs(baseColor.luma-accent.luma)>=78000 ? baseColor :
                 accent.luma>=128000 ? new Rgb(18,18,18) : new Rgb(248,248,248);
@@ -166,12 +221,19 @@ namespace Hypr
                         double cover=Clamp(.5+d*aa);
                         double body=Clamp(.5+(d-edge)*aa);
                         double hole=Math.Min(body,Clamp(.5+(d-edge-band)*unit));
-                        if(copying)
+                        if(dragging)
                         {
                             double gap=badge-PathDistance(x,y,arms);
                             double opacity=Clamp(2*badge*aa);
                             double paint=Clamp(.5+(gap-rimWidth)*aa)*opacity;
                             cover=Math.Max(cover,Clamp(.5+gap*aa)*opacity);
+                            if(layer && second>0)
+                            {
+                                gap=second-Math.Sqrt(path[1].SquaredDistance(x,y));
+                                opacity=Clamp(2*second*aa);
+                                paint=Math.Max(paint,Clamp(.5+(gap-secondRim)*aa)*opacity);
+                                cover=Math.Max(cover,Clamp(.5+gap*aa)*opacity);
+                            }
                             body=Math.Max(body,paint);
                             hole=Math.Min(hole,body-paint);
                         }
@@ -201,6 +263,7 @@ namespace Hypr
             }
             if(a.gesture==EditGesture.None)return false;
             var pose=a.At(now);
+            if(a.inline){ink.history=pose.sweep;return false;}
             double radius=pose.orbit*r,thickness=.36*r*(.48+.52*pose.visible),ext=radius+thickness;
             Stroke(Bounds(-ext,-ext,ext,ext),0,thickness,accent,Math.Min(settings.edge,.42*thickness),
                 pose.visible,radius,pose.angle,pose.span);

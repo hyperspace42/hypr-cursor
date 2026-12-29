@@ -282,6 +282,11 @@ namespace Hypr
         {
             if (!s.context) return null;
             string browser=catalog.BrowserCursor(cursor);
+            if (browser=="col-resize" || browser=="row-resize")
+            {
+                f.angle=browser=="row-resize" ? Math.PI/2 : 0;
+                return "resize";
+            }
             if (browser=="pan")
             {
                 f.panCursor=true;
@@ -290,6 +295,7 @@ namespace Hypr
             if (browser!=null) return browser;
             if (!AdobeEnabled(s,app)) return null;
             string kind=catalog.Identify(app,cursor);
+            if(f.left && kind=="aeResizeHorizontal")f.timelineDrag=catalog.HorizontalHandle(cursor);
             f.prSelect=kind=="prSelect";
             if (kind=="aeSelect" || f.prSelect) return "dot";
             return kind ?? (catalog.Visible(cursor)?"dot":null);
@@ -400,7 +406,10 @@ namespace Hypr
                                     (EyeSampler.Supported && (s.hideScreenshots || s.hideVideo) || !InsideStudio(window,root,f.p)))
                                 {
                                     if (kind==null && info.flags==1 && info.cursor!=IntPtr.Zero && s.context)
+                                    {
                                         kind=CustomCursor(adobe,mouse.AdobeApp(root),info.cursor,s,ref f);
+                                        if(kind=="resize")lastAngle=f.angle;
+                                    }
                                     if (kind==null) kind=ShellFallback(info,scene.pointer.IsShell(root));
                                     if(s.context && s.aeOn && root==focus && mouse.SpaceDown && mouse.AdobeApp(root)=="ae")
                                         history.PlaybackKey(now);

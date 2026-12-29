@@ -171,10 +171,15 @@ function drawExperiment(c,now){
   c.save();
   c.translate(zoom.width*.5,zoom.height*.5+12*unit);
   c.scale(scale,scale);
+  const back=c;
+  c=cursorLayer(back);
   c.lineCap='round';
   const muted=getComputedStyle(root).getPropertyValue('--muted');
   function halo(press=0){
-    if(disk)disc(c,0,0,disk*.5*(1-.12*press),diskColor,+$('backing').value/100);
+    if(!disk)return;
+    if(c!==back){back.save();back.setTransform(c.getTransform())}
+    disc(back,0,0,disk*.5*(1-.12*press),diskColor,+$('backing').value/100);
+    if(c!==back)back.restore();
   }
   const cap={diameter:d,length:0,bend:0};
   if(ring){
@@ -245,7 +250,8 @@ function drawExperiment(c,now){
     if(enabled)recoilTransform(c,-(3+4*bounce**.55)*releaseSpring(dt,bounce)[1],0,Math.min(1,+$('dotDeform').value*.01));
     drawDrop(c,cap,false,cursorTint());
   }
-  c.restore();
+  if(c!==back)compositeCursor(back,c,scale);
+  back.restore();
 }
 $('reactionControls').addEventListener('click',event=>{
   const button=event.target.closest('[data-reaction]');
