@@ -20,6 +20,7 @@ namespace Hypr
                     double time=i*dt,x=time<.5?80*time:40-640*Math.Min(.5,time-.5),y=Math.Min(30,60*time);
                     model.Tick(options,kind,x,y,time<1.5,0,0,0,time*1000,dt,kind=="aeResizeHorizontal");
                     var drag=model.toolDrag;
+                    if(model.toolDrag.stride!=0)throw new InvalidOperationException("Unexpected numeric mode on "+kind);
                     if(i==hz/2)
                     {
                         Array.Clear(pixels,0,pixels.Length);
@@ -50,9 +51,62 @@ namespace Hypr
             }
         }
 
+        static void CheckNumberPace()
+        {
+            var renderer=new Renderer();
+            foreach(int hz in new[]{60,144,240})
+            foreach(string app in new[]{"ae","pr"})
+            {
+                var s=new Settings { diskOn=false,reduced=true };
+                var m=new Motion();
+                double dt=1.0/hz,x=0;
+                m.Tick(s,app+"HandPointSlider",0,0,true,0,0,0,0,dt);
+                s.reduced=false;
+                for(int i=1;i<=3*hz;i++)
+                {
+                    int stage=(i-1)/hz;
+                    double step=stage==0?16:stage==1?-540:0;
+                    x+=step*dt;
+                    double now=i*1000*dt;
+                    m.Tick(s,app+"ResizeHorizontal",Math.Round(x),0,true,0,0,0,now,dt);
+                    if(stage==2 && m.toolDrag.stride<-.05)
+                        throw new InvalidOperationException("Fast scrub collapsed into precision at rest");
+                    if(i%hz!=0)continue;
+                    var pixels=Tests.Raster(renderer,m,s,now);
+                    var left=renderer.strokes[1];
+                    var right=renderer.strokes[2];
+                    if(pixels[4*(40*80+40)+3]!=255 || m.point.x!=Math.Round(x) ||
+                        (stage==0 && (m.toolDrag.stride>-.72 || right.a>2.54 || right.w<=left.w)) ||
+                        (stage==1 && (left.x-left.a<1 || right.w>=left.w)) ||
+                        (stage==2 && (Math.Abs(m.toolDrag.stride)>.001 || Math.Abs(left.w-right.w)>.001)))
+                        throw new InvalidOperationException("Numeric adjustment "+app+" "+stage+" at "+hz);
+                }
+                if(app!="ae")continue;
+                for(int sign=-1;sign<=1;sign+=2)
+                {
+                    for(int i=1;i<=hz/2;i++)
+                    {
+                        x+=(sign<0?640:16)*dt;
+                        m.Tick(s,"aeResizeHorizontal",x,0,true,0,0,0,3500+sign*250+i*dt*1000,dt,false,sign);
+                    }
+                    if(sign*m.toolDrag.stride<.99)throw new InvalidOperationException("Numeric modifier lost at "+hz);
+                }
+                for(int i=1;i<=5;i++)
+                    m.Tick(s,"aeHandPointSlider",x,0,false,0,0,0,4250+i*5,.005);
+                double release=m.toolDrag.stride;
+                m.Tick(s,"aeResizeHorizontal",x-1,0,true,0,0,0,4276,.001);
+                if(release<.5 || Math.Abs(m.toolDrag.stride-release)>.04)
+                    throw new InvalidOperationException("Repress interrupted scrub release at "+hz);
+                s.otherDeform=0;
+                m.Tick(s,"aeResizeHorizontal",x+5,0,true,0,0,0,4300,dt,false,1);
+                if(m.toolDrag.stride!=0)throw new InvalidOperationException("Numeric drag ignored zero deformation");
+            }
+        }
+
         internal static void CheckToolBridges()
         {
             CheckToolDrags();
+            CheckNumberPace();
             if(Math.Abs(ToolSeconds("aePen","aePick",560)-.2296)>.0001 ||
                 Math.Abs(ToolSeconds("aeHandPointSlider","aeResizeHorizontal",560)-.207)>.0001 ||
                 Math.Abs(ToolSeconds("prHandPointSlider","prResizeHorizontal",560)-.207)>.0001)

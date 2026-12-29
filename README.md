@@ -2,19 +2,19 @@
 
 An animated cursor for Windows 10 and 11. One dot stretches into a drop as you scroll, splits into three beads as you type and picks up the color under the After Effects eyedropper. The click stays exactly where you point.
 
-[**Download 3.1 for Windows x64**](https://github.com/hyperspace42/hypr-cursor/releases/download/v3.1.0/hypr-Cursor-3.1.0-Windows-x64.zip) · [Release notes](https://github.com/hyperspace42/hypr-cursor/releases/latest) · [User guide](docs/guide.md) · [Build and test](#build-and-test)
+[**Download 3.3 for Windows x64**](https://github.com/hyperspace42/hypr-cursor/releases/download/v3.3.0/hypr-Cursor-3.3.0-Windows-x64.zip) · [Release notes](https://github.com/hyperspace42/hypr-cursor/releases/tag/v3.3.0) · [User guide](docs/guide.md) · [Build and test](#build-and-test)
 
-[![Watch hypr Cursor in motion. The pointer changes shape as you select text, move windows and edit in After Effects and Premiere Pro.](docs/cursor-in-motion.gif)](docs/cursor-in-motion.mp4)
+[![hypr Cursor 3.3 in motion. Watch the dot react to clicks, scrolling, typing, shortcuts, window movement and Adobe editing tools.](docs/cursor-in-motion.gif)](docs/cursor-in-motion.mp4)
 
-[**Watch the highlights** · 40 seconds · 60 fps](docs/cursor-in-motion.mp4)
+[**Watch all 26 scenes** · 71 seconds · 60 fps](docs/cursor-in-motion.mp4)
 
-Windows at 0:00 · After Effects at 0:21 · Premiere Pro at 0:30
+Windows at 0:00 · Browser tabs at 0:52 · After Effects at 0:55 · Premiere Pro at 1:04
 
-## 3.1 · Fluid Motion
+## What's new in 3.3
 
-- **Change direction mid-gesture.** Reverse a resize or switch between Slip and Slide in Premiere Pro. The next shape picks up the movement of the previous one. Quick changes settle sooner.
-- **Click in quick succession.** Overlapping waves respond to each other. When Windows finishes loading, the moving bead settles back into the dot. Browser reloads keep their familiar arc.
-- **[Replay the last 10 seconds](docs/guide.md#cursor-replay).** Enable **Cursor replay** from the tray, then slow down a transition or step through it frame by frame. Recording is off by default and stays in memory until you save or discard it.
+- **Preview a gesture.** Open **Effects → Mouse** and choose a left, right or middle click, a long press, or a drag release. Replay it at ¼× speed. Keyboard shortcuts and app effects now have their own tabs.
+- **See what a shortcut did.** Press **Ctrl+A** while typing to turn the three dots into selection handles. Press **Ctrl+C** to bring the handles into a pair of dots. **Ctrl+F** opens a small magnifier. The cursor also responds to volume changes and Ctrl-drag.
+- **[Check performance](docs/guide.md#diagnostics).** Open **System → Diagnostics** for a 30-second graph of cursor updates, the average frame interval, display refresh rate, CPU usage and memory. Sampling stops when you leave the tab.
 
 ## What you can do
 
@@ -22,7 +22,8 @@ Windows at 0:00 · After Effects at 0:21 · Premiere Pro at 0:30
 - **Save and move.** Press **Ctrl+S** over the dot to pull in a bead of color. Drag a window by its title bar and four dots take the weight, then spring back together on release.
 - **Switch tools.** The Zoom tool has a persistent magnifier. Wheel zoom keeps the smaller dot. In After Effects and Premiere Pro, the cursor follows the direction of a rotation, a pen drag or a timeline edit.
 - **Use a different style in each app.** Assign a preset to an executable in **Presets → App profiles**. The style follows the window under the pointer. Other apps keep your global style.
-- **Choose when to update.** Under **System → Updates**, check for a stable GitHub release or let the app check daily. **Update and restart** verifies the download and replaces the portable app in place. You can turn automatic checks off.
+- **[Replay the last 10 seconds](docs/guide.md#cursor-replay).** Enable **Cursor replay** from the tray, then slow down a transition or step through it frame by frame. Recording is off by default and stays in memory until you save or discard it.
+- **Choose when to update.** Under **System → Settings → Updates**, check for a stable GitHub release or let the app check daily. **Update and restart** verifies the download and replaces the portable app in place. You can turn automatic checks off.
 
 ## Get started
 
@@ -34,7 +35,7 @@ The portable executable is unsigned. It requires .NET Framework 4.8. Install [Mi
 
 ## Make it yours
 
-![English settings with an enlarged typing preview, Windows cursor gallery and shape, halo and shadow controls](docs/interface.png)
+![Hold preview with a coral arc around the cursor, the Windows reactions gallery and five mouse gesture controls](docs/interface.png)
 
 Start with an 8 px dot and a coral accent. Adjust the outline in **Color** and compare it on dark, white and checkerboard backgrounds. Open **Motion** to tune timing, bounce and inertia while the preview plays. **Reset** affects only the current tab.
 

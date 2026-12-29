@@ -5,10 +5,28 @@ function reactionThumbnails(){
 }
 function stopExperiment(){
   if(!experiment)return;
+  if(experiment.click)mark(clickButtons,-1);
   experiment=null;
   delete $('monitor').dataset.experiment;
   evaluate();
 }
+const clickButtons=[...document.querySelectorAll('#clickPreviews [data-click]')];
+function previewClickEffect(click,label){
+  if(app||$('bench').hidden)setTest(false);
+  play(false);
+  const index=clickButtons.findIndex(button=>button.dataset.click===click);
+  mark(clickButtons,index);
+  experiment={click,input:null,start:previewClock(),pose:body(),track:pointerState(),
+    get label(){return clickButtons[index]?.textContent.trim()||label}};
+  $('monitor').dataset.experiment=click;
+  evaluate();
+}
+for(const button of clickButtons)
+  button.onclick=()=>previewClickEffect(button.dataset.click,button.textContent.trim());
+const clickSettings=[ripple,followRipple,$('releaseOn'),$('longPressOn')];
+for(const input of clickSettings)input.addEventListener('change',()=>{
+  if(experiment?.click)previewClickEffect(experiment.click,experiment.label);
+});
 const effectGroups=[...$('effectGroups').children];
 effectGroups.forEach((button,i)=>{
   const group=$(button.getAttribute('aria-controls'));
@@ -24,6 +42,10 @@ for(const input of $('effectsPanel').querySelectorAll('input,#forbidden')){
   const row=input.closest('.toggle');
   function preview(){
     if($('bench').hidden||input.closest('[hidden]'))return;
+    if(experiment?.click){
+      if(clickSettings.includes(input))return;
+      stopExperiment();
+    }
     experiment={input,label:row.querySelector('span').firstChild.textContent,start:previewClock()};
     $('monitor').dataset.experiment=input.id;
     evaluate();
@@ -148,14 +170,113 @@ function browserAccent(c,kind,elapsed,r,edge){
   const size=r*(.94-.29*ramp(stretch/1.82))*life;
   tabStroke(size);
 }
+function selectionSpan(ms,flex){
+  const ramp=t=>smooth(clamp(t));
+  return (ramp(ms/164)+.19*flex*ramp(ms/138)*(1-ramp((ms-138)/119)))*(1-ramp((ms-234)/239));
+}
+function shortcutShape(c,p,kind,ms,weight=1){
+  const ramp=t=>smooth(clamp(t)),flex=Math.sqrt(+spring.value*.01),r=+radius.value*.5;
+  if(kind==='selectAllOn'){
+    const all=selectionSpan(ms,flex);
+    const rebound=.095*flex*weight*ramp((ms-413)/51)*(1-ramp((ms-464)/96));
+    c.scale(1+rebound,1+rebound);
+    return {...p,all,handles:weight};
+  }
+  const search=ramp(ms/144)*(1-ramp((ms-332)/228))*weight;
+  const lens=r*(1.95+.19*flex*ramp(ms/132)*(1-ramp((ms-132)/143)));
+  const aperture=.9*r*ramp((ms-61)/118)*(1-ramp((ms-330)/132))*weight;
+  const extend=ramp((ms-64)/143)*(1-ramp((ms-279)/119));
+  const stick=r*extend*(3.22+.26*flex*(1-ramp((ms-186)/104)))*ramp(weight);
+  const bound=Math.max(lens,stick*Math.SQRT1_2+.53*r,p.boundX||0,p.boundY||0);
+  return {...p,search,lens,aperture,stick,boundX:bound,boundY:bound};
+}
+function typingToShortcut(p,from,ms,carry,xx=0,xy=0,yy=0){
+  const glide=(a,b)=>{
+    const t=clamp((ms-a)/(b-a));
+    return .67*smooth(t)+.33*t*t*t*(10+t*(6*t-15));
+  };
+  const select=from.kind==='selectAllOn',r=+radius.value*.5,flex=Math.sqrt(+spring.value*.01);
+  const clock=from.at+74*(1-Math.exp(-ms/74)),lift=.12*(xx+yy);
+  const keys=typingLayout(r,from.amount,from.style,clock*.008,p.gap,0,xx+lift,xy,yy+lift);
+  for(const [i,dot] of keys.entries()){
+    const delay=i===2?17:0,k=glide(delay,140+delay);
+    dot.y*=1-k;
+    if(i===1){
+      dot.h*=1-k;dot.tint*=1-k;dot.size=lerp(dot.size,(select?.494:1)*r,k);
+    }else{
+      const reach=select?1.5*r+.4*p.gap:1.28*r;
+      const bounce=glide(45+delay,128+delay)*(1-glide(128+delay,218+delay))*flex;
+      dot.x=lerp(dot.x,(i-1)*reach*(1+(select?.19:.08)*bounce),k);
+      dot.h=lerp(dot.h,select?r*(1.08+.13*bounce):0,k);
+      dot.size=lerp(dot.size,r*(select?.65:.56),k);
+      dot.tint=lerp(dot.tint,1,k);
+    }
+  }
+  return {...p,keys,keyMix:carry*(1-glide(135,192)),reachX:select?(1.006*r+.4*p.gap)*glide(9,148):0,
+    boundX:5*r+p.gap,boundY:3*r};
+}
+function shortcutTone(p,tone){
+  return cursorTint(tone.t*(1-smooth(clamp(p.all||0))*(p.handles??1))*(1-(p.search||0)),false);
+}
+function drawShortcut(c,kind,p,scale,cap,tone,ms,q=0,weight=1){
+  if(kind==='ctrlDragOn'){
+    const r=+radius.value*.5;
+    paint(c,{...p,offsetX:1.84*r*q,lift:-r*q*(1.15-.56*Math.sin(Math.PI*q)),bead:.81*r*smooth(clamp(q/.78)),
+      dye:smooth(clamp(q)),neck:r*.93*Math.sin(Math.PI*clamp(q))},scale,cap,0,tone);
+    return;
+  }
+  const ink=shortcutShape(c,p,kind,ms,weight);
+  paint(c,ink,scale,cap,0,shortcutTone(ink,tone));
+}
+function drawClickEffect(c,back,scale,elapsed,ms){
+  // Use the real cursor springs and release ring on an isolated preview clock.
+  const {click,pose:b,track}=experiment,soft=reduce.matches;
+  const dt=clamp((elapsed-(b.previewAt??0))/1000,0,.064);
+  b.previewAt=elapsed;
+  const wave=click==='left'||click==='right',right=click==='right';
+  const age=(wave?ms%1125:ms)-100;
+  const release=age-(click==='longPress'?1380:90);
+  const pressed=!soft&&!right&&click!=='middle'&&age>=0&&release<0;
+  const hold=click==='longPress'&&pressed&&age>=420&&$('longPressOn').checked;
+  const middle=click==='middle'&&(soft||age>=0&&age<effectDuration('middle'));
+  const kind=!morph.checked?'dot':wave?'link':hold?'longPress':middle?'middle':'dot';
+  aim(b,kind,elapsed);
+  const bounce=(+spring.value*.01)**.55,damping=1-.69*bounce;
+  const step=soft?null:springStep(dt,6800/+duration.value,damping);
+  const wheel=soft?null:springStep(dt,clamp(8500/+duration.value,11,24),Math.max(.48,damping));
+  const {springValues:v,speed}=track;
+  if(pressed&&!track.down){speed.press=32;speed.pop=0}
+  if(!pressed&&track.down)speed.pop=20*bounce;
+  track.down=pressed;
+  const feel=$('feel').value,tempo=feel==='soft'?1.32:feel==='precise'?.67:1;
+  integrate(v,speed,{press:+pressed},'press',soft?null:springStep(dt,34/tempo,Math.max(.54,damping)));
+  integrate(v,speed,{pop:0},'pop',wheel);
+  if(wave){b.value.ink=b.goal.ink;b.value.diameter=b.goal.diameter}
+  stepBody(b,step,wheel);
+  const start=wave&&!soft?(ms<1125?-1:1)*1.2*+radius.value:0;
+  const x=start*(1-2*smooth(clamp((age-95)/345)));
+  if(c!==back){back.save();back.translate(x,0)}
+  c.save();c.translate(x,0);
+  render(c,b,scale,0,true,false,track,back);
+  c.restore();
+  if(c!==back)back.restore();
+  if(!soft&&click!=='middle'&&ripple.checked&&(!right||morph.checked)&&age>=0&&age<470){
+    c.save();c.translate(followRipple.checked?x:start,0);
+    drawRipple(c,{start:0,inward:right,diameter:b.value.diameter,ink:kind==='link'||right?accent:color},[],age);
+    c.restore();
+  }
+}
 function drawExperiment(c,now){
-  const {input,start}=experiment,kind=input.id,enabled=input.checked&&!reduce.matches;
-  const elapsed=reduce.matches?0:Math.max(0,now-start),ms=elapsed%2250;
+  const {input,start,click}=experiment,kind=click||input.id;
+  const enabled=!reduce.matches&&(click?kind!=='releaseOn'||$('releaseOn').checked:input.checked);
+  const command=kind==='selectAllOn'||kind==='findOn';
+  const elapsed=reduce.matches?0:Math.max(0,now-start),ms=elapsed%(enabled&&command?3460:2250);
   const ease=(a,b)=>smooth(clamp((ms-a)/(b-a)));
   const d=+radius.value,r=d/2,edge=+$('edge').value;
   const disk=$('diskOn').checked?+$('diskSize').value:0;
   const sliderRoom=kind==='sliderOn'?4.7*d+1.8*+$('gap').value:0;
-  const ring=input===ripple||input===followRipple?clamp(d*3.5,20,50):0;
+  const ring=click==='left'||click==='right'?clamp(d*3.5*+$('hoverSize').value/100,20,50):
+    input===ripple||input===followRipple?clamp(d*3.5,20,50):0;
   const factor=clamp(Math.min((zoom.clientHeight-85)/Math.max(5*d,disk+2*d,sliderRoom,1.32*ring),
     (zoom.clientWidth-48)/Math.max(7*d,disk+4*d,sliderRoom,1.32*ring+2.4*d)),.5,21);
   const unit=zoom.width/zoom.clientWidth,scale=factor*unit;
@@ -175,7 +296,9 @@ function drawExperiment(c,now){
     if(c!==back)back.restore();
   }
   const cap={diameter:d,length:0,bend:0};
-  if(ring){
+  if(click&&click!=='releaseOn'){
+    drawClickEffect(c,back,scale,elapsed,ms);
+  }else if(ring){
     const inward=ms>=1125,age=ms%1125-120;
     const at=time=>(inward?1:-1)*1.2*d*(1-2*smooth(clamp((time-25)/405)));
     const x=reduce.matches?0:at(age);
@@ -186,6 +309,36 @@ function drawExperiment(c,now){
         c.save();c.translate(wave.x,0);drawRipple(c,wave,group,age);c.restore();
       }
     }
+  }else if(kind==='volumeOn'){
+    halo();
+    if(enabled)drawVolumePreview(c,elapsed,r,edge);
+    drawDrop(c,cap,false,cursorTint());
+  }else if(command&&ms>=2250){
+    const age=ms-2770,shape={...cap,x:0,y:0};
+    halo();
+    if(age<0)typingDots(c,r,ease(2250,2540),typingChoice,false,+$('gap').value,0,0,0,0,cursorTint(),now);
+    else{
+      let p=body().value;
+      if(age<192)p=typingToShortcut(p,{kind,style:typingChoice,at:now-age,amount:1},age,1);
+      drawShortcut(c,kind,p,scale,shape,cursorTint(),age);
+    }
+  }else if(command||kind==='ctrlDragOn'){
+    const age=ms<1330?ms-300:ms-1330,drag=kind==='ctrlDragOn';
+    const p=body().value,shape={...cap,x:0,y:0};
+    if(kind==='selectAllOn'||kind==='findOn'){
+      const caret=ease(924,1190)*(1-ease(1950,2220)),unit=Math.sqrt(d/6);
+      p.bar=6.8*unit*caret;shape.diameter=lerp(d,5*unit,caret);
+    }
+    let q=0;
+    if(drag&&enabled){
+      c.translate(d*1.52*(ease(290,1150)-ease(1440,2060)),0);
+      q=ms<1380?1-springStep(Math.max(0,ms-356)/1000,32,1-.6*Math.sqrt(+spring.value*.01))[0]:
+        Math.max(0,springStep((ms-1380)/1000,25,.86)[0]);
+    }
+    halo();
+    if(enabled&&(drag?q>0:age>=0&&age<560))drawShortcut(c,kind,p,scale,shape,cursorTint(),age,q);
+    else if(p.bar)paint(c,p,scale,shape,0,cursorTint());
+    else drawDrop(c,cap,false,cursorTint());
   }else if(kind==='saveOn'){
     halo();
     const age=ms<1330?ms-300:ms-1330;
@@ -256,7 +409,7 @@ function drawExperiment(c,now){
   }else{
     const push=ease(245,875),back=ease(1450,2080);
     const press=ease(80,212)*(1-ease(214,265));
-    c.translate(d*3.25*(push-back-.5),0);
+    if(!reduce.matches)c.translate(d*3.25*(push-back-.5),0);
     const bounce=+spring.value/100;
     const dt=Math.max(0,ms-908)/1000;
     const pop=enabled?4*bounce**.55*springStep(dt,clamp(8500/+duration.value,11,24),Math.max(.48,1-.69*bounce**.55))[1]:0;

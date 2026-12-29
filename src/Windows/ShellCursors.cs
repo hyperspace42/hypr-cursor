@@ -31,9 +31,11 @@ namespace Hypr
         [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool GetIconInfoEx(IntPtr cursor,ref Icon info);
         [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr handle);
 
-        enum Effect { Other, Forbidden, File, Move, Copy, Transparent, Empty }
-        static Effect OleEffect(int id)
+        enum Effect { Other, Forbidden, File, Move, Copy, Arrow, Transparent, Empty }
+        static Effect DragEffect(int id)
         {
+            if(id==105)return Effect.Arrow;
+            if(id==104 || id==1003 || id==1004)return Effect.Copy;
             if(id==2 || id==5)return Effect.Move;
             return id==1 ? Effect.Forbidden : id==3 || id==6 ? Effect.Copy : Effect.File;
         }
@@ -45,15 +47,15 @@ namespace Hypr
         XY origin;
         int source;
         uint sourceThread;
-        double dropUntil, emptySince=-1;
-        bool held=true, moved, dragging, layerDrag;
+        double dropUntil, copyUntil, emptySince=-1;
+        bool held=true, moved, dragging, layerDrag, archive;
         IntPtr lastCursor,pressRoot;
         Effect effect;
         internal bool MissingPointer { get; private set; }
 
         static IntPtr DragCursor(int id,int size)
         {
-            IntPtr module=GetModuleHandle(id>=1000?"shell32.dll":"ole32.dll");
+            IntPtr module=GetModuleHandle(id>=1000?"shell32.dll":id>=100?"comctl32.dll":"ole32.dll");
             return module==IntPtr.Zero ? IntPtr.Zero : LoadImage(module,(IntPtr)id,2,size,size,0);
         }
 
@@ -62,14 +64,14 @@ namespace Hypr
             this.fingerprint=fingerprint;
             // OLE 1 is forbidden. 2..4 and 5..7 are move, copy and link in two colour depths.
             foreach (int size in new[]{0,GetSystemMetrics(13)})
-            foreach (int id in new[]{1,2,3,4,5,6,7,1003,1004})
+            foreach (int id in new[]{1,2,3,4,5,6,7,104,105,1003,1004})
             {
                 IntPtr cursor=DragCursor(id,size);
                 if (cursor==IntPtr.Zero) continue;
                 try
                 {
                     string hash=AdobeCatalog.Capture(cursor);
-                    if (hash.Length!=0) effects[hash]=id>=1000?Effect.Copy:OleEffect(id);
+                    if (hash.Length!=0) effects[hash]=DragEffect(id);
                 }
                 finally { DestroyCursor(cursor); }
             }
@@ -89,7 +91,9 @@ namespace Hypr
                 if (info.color!=IntPtr.Zero) DeleteObject(info.color);
                 string library=Path.GetFileName(info.module);
                 if (String.Equals(library,"ole32.dll",StringComparison.OrdinalIgnoreCase) && info.id>=1 && info.id<=7)
-                    return effect=OleEffect(info.id);
+                    return effect=DragEffect(info.id);
+                if (String.Equals(library,"comctl32.dll",StringComparison.OrdinalIgnoreCase) && (info.id==104 || info.id==105))
+                    return effect=DragEffect(info.id);
                 if (String.Equals(library,"shell32.dll",StringComparison.OrdinalIgnoreCase))
                 {
                     if (info.id==1003 || info.id==1004) return effect=Effect.Copy;
@@ -180,28 +184,43 @@ namespace Hypr
         {
             return String.Equals(process,Commander(host)?"OneCommander":"explorer",StringComparison.OrdinalIgnoreCase);
         }
+        static bool ArchiveManager(string process)
+        {
+            switch(process.ToLowerInvariant())
+            {
+                case "nanazip.modern.filemanager": case "nanazip": case "7zfm": case "winrar": return true;
+                default: return false;
+            }
+        }
         int Source(IntPtr target,IntPtr root,bool basic)
         {
             string host=Class(root);
+            bool list=false;
             if (!Commander(host))
             {
-                if (host!="CabinetWClass" && host!="ExploreWClass" && host!="Progman" && host!="WorkerW") return 0;
                 // Exclude Explorer's address bar, rename controls and tabs.
                 string leaf=Class(target);
-                if (leaf!="SysListView32" && leaf!="DirectUIHWND" && leaf!="SHELLDLL_DefView" && leaf!="SysTreeView32") return 0;
-                if (leaf=="DirectUIHWND")
+                if (host!="CabinetWClass" && host!="ExploreWClass" && host!="Progman" && host!="WorkerW")
+                {
+                    if(leaf!="SysListView32" && leaf!="NanaZip::Panel" && leaf!="7-Zip::Panel" && leaf!="RarFileList")return 0;
+                    list=true;
+                }
+                else if (leaf=="DirectUIHWND")
                 {
                     for (int i=0;i<12 && target!=IntPtr.Zero && target!=root && Class(target)!="SHELLDLL_DefView";i++)
                         target=GetAncestor(target,1);
                     if (target==IntPtr.Zero || target==root || Class(target)!="SHELLDLL_DefView") return 0;
                 }
+                else if (leaf!="SysListView32" && leaf!="SHELLDLL_DefView" && leaf!="SysTreeView32") return 0;
             }
             int pid;
             uint thread=GetWindowThreadProcessId(root,out pid);
             if (thread==0) return 0;
             try
             {
-                using (var p=Process.GetProcessById(pid)) if (!Owner(host,p.ProcessName)) return 0;
+                using (var p=Process.GetProcessById(pid))
+                    if (list ? !ArchiveManager(p.ProcessName) : !Owner(host,p.ProcessName)) return 0;
+                archive=list;
                 if (basic && Engine.InClient(root,origin)) sourceThread=thread;
                 return pid;
             }
@@ -222,7 +241,7 @@ namespace Hypr
         internal void Reset()
         {
             held=true; moved=dragging=layerDrag=MissingPointer=false; source=0; lastCursor=pressRoot=IntPtr.Zero;
-            emptySince=-1; sourceThread=0;
+            emptySince=-1; sourceThread=0; copyUntil=0; archive=false;
         }
 
         // False keeps Windows in control, even over an Adobe window or taskbar.
@@ -233,11 +252,11 @@ namespace Hypr
             {
                 source=0; moved=false; sourceThread=0; emptySince=-1;
                 if ((dragging || layerDrag) && held) dropUntil=now+120;
-                if (now>=dropUntil) dragging=layerDrag=false;
+                if (now>=dropUntil) dragging=layerDrag=archive=false;
             }
             else if (!held)
             {
-                dragging=layerDrag=false;
+                dragging=layerDrag=archive=false;
                 pressRoot=root;
                 lastCursor=IntPtr.Zero;
                 origin=info.point;
@@ -246,14 +265,16 @@ namespace Hypr
             }
             held=down;
             if (!s.enabled || (info.flags&~1)!=0) { Reset(); return false; }
+            if(!down || !s.context || kind!=null && kind!="dot")copyUntil=0;
             if (kind!=null) { emptySince=-1; layerDrag=false; }
             if (kind=="busy") return s.context && s.busyOn;
             if (kind=="working") return s.context && s.workingOn;
             bool drag=down || dragging || layerDrag;
             Effect glyph=drag && kind==null ? Identify(info.cursor) : Effect.Other;
+            if(glyph==Effect.Arrow && !archive && source==0)glyph=Effect.Other;
             if ((info.cursor!=IntPtr.Zero && info.cursor==forbidden) || glyph==Effect.Forbidden)
             {
-                emptySince=-1; dragging=layerDrag=false;
+                emptySince=-1; copyUntil=0; dragging=layerDrag=false;
                 if(info.flags!=1 || !s.context)return false;
                 kind="forbidden";
                 return true;
@@ -266,23 +287,29 @@ namespace Hypr
                 (down ? adobe=="ae" : layerDrag) && (glyph==Effect.Move || layerDrag && missing);
             if(layerDrag)
             {
+                copyUntil=0;
                 dragging=false;
                 MissingPointer=missing;
                 kind=down?"aeLayerMove":"dot";
                 return true;
             }
+            // Archive managers may offer a move when handing off extracted temporary files.
+            bool fileArrow=s.context && (archive && glyph==Effect.Move || glyph==Effect.Arrow);
             if (!down)
             {
                 // OLE may restore the real pointer a few frames after button-up.
-                if (!missing && glyph==Effect.Copy && s.context) { kind="dot"; return true; }
+                if (!missing && (glyph==Effect.Copy && s.context || fileArrow)) { kind="dot"; return true; }
                 if (!missing) { dragging=false; return true; }
                 MissingPointer=true;kind="dot";return true;
             }
-            // Share the clip-add artwork with Windows copy drags, independently of Adobe settings.
-            if (glyph==Effect.Copy && !missing && s.context)
+            // Bridge only neutral frames between copy reports. An explicit effect wins immediately.
+            if(glyph==Effect.Copy && (!missing || archive) && s.context)copyUntil=now+120;
+            else if(glyph==Effect.Move || glyph==Effect.File || !missing && kind!="dot" && !fileArrow)copyUntil=0;
+            if(now<copyUntil || fileArrow)
             {
-                kind="prCursorID-5";
+                kind=now<copyUntil?"prCursorID-5":"dot";
                 dragging=true;
+                MissingPointer=missing;
                 return true;
             }
             if (adobe=="pr" && s.context && s.prOn && !missing && kind==null && glyph==Effect.Other)
@@ -307,13 +334,52 @@ namespace Hypr
             if (!confirmed && !missing) { dragging=false; return true; }
             dragging=confirmed;
             MissingPointer=missing;
-            if (!missing) return false;
+            if (!missing) return kind=="dot";
             kind="dot";
             return true;
         }
 
+        static void ArchiveDragTest()
+        {
+            if(!ArchiveManager("NanaZip.Modern.FileManager") || !ArchiveManager("7zFM") || !ArchiveManager("WinRAR") ||
+                ArchiveManager("NanaZip.Universal.Console") || ArchiveManager("AfterFX"))
+                throw new InvalidOperationException("Archive manager process matching");
+            var shell=new ShellCursors(AdobeCatalog.Capture){source=1,archive=true};
+            var options=new Settings();
+            var point=new XY(shell.dx+2,0);
+            double now=0;
+            Action<int,string> sample=(id,want)=>{
+                IntPtr cursor=id==0 ? IntPtr.Zero : id>=32000 ? Pointers.LoadCursor(IntPtr.Zero,(IntPtr)id) : DragCursor(id,0);
+                if(cursor==IntPtr.Zero && id!=0)
+                {
+                    if(id==104 || id==105)return;
+                    throw new InvalidOperationException("Missing drag resource "+id);
+                }
+                try
+                {
+                    var info=new Pointers.Info {flags=id==0?0:1,cursor=cursor,point=point};
+                    string kind=id==32512?"dot":null;
+                    now+=16;
+                    if(shell.Allow(options,info,IntPtr.Zero,IntPtr.Zero,true,ref kind,now)!=(want!=null) ||
+                        kind!=want || shell.MissingPointer!=(id==0))
+                        throw new InvalidOperationException("Archive cursor "+id+" at "+now+": "+kind+" vs "+want);
+                }
+                finally { if(id>0 && id<32000)DestroyCursor(cursor); }
+            };
+            const string plus="prCursorID-5";
+            sample(3,plus); sample(0,plus); sample(32512,plus); sample(105,plus);
+            now+=130;
+            sample(32512,"dot"); sample(104,plus); sample(6,plus); sample(2,"dot");
+            sample(5,"dot"); sample(105,"dot"); sample(6,plus); sample(1,"forbidden"); sample(32512,"dot");
+            sample(3,plus); sample(4,null); sample(7,null); sample(3,plus); sample(32513,null);
+            sample(3,plus); sample(32648,"forbidden");
+            options.context=false;
+            sample(2,null); sample(6,null);
+        }
+
         internal static void SelfTest()
         {
+            ArchiveDragTest();
             const string core="Windows.UI.Core.CoreWindow";
             if(!ShellPanel("StartMenuExperienceHost",core) || !ShellPanel("ShellExperienceHost",core) ||
                 !ShellPanel("explorer","Xaml_WindowedPopupClass") || !ShellPanel("explorer","Shell_TrayWnd") ||

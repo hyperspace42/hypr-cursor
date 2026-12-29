@@ -20,6 +20,7 @@ namespace Hypr
         public int hotkeyMods=7,hotkeyKey=70;
         public bool browserZoomOn=true,historyOn=true,cutOn=true,sliderOn=true;
         public bool saveOn=true,weightOn=true;
+        public bool selectAllOn=true,findOn=true,ctrlDragOn=true,volumeOn=true;
         public int typingChoice;
         public int typingThreshold=4, typingStartDelay, typingDelay=500, sleepDelay=10;
         public bool context=true, diskOn=true, shadowOn, ripple=true, followRipple, enabled=true, hotkeyOn=true, light;

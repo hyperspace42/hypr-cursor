@@ -26,30 +26,76 @@ select{appearance:none;max-width:100%;font-size:13px;background:var(--raised) ur
 #motionPanel h3{margin-top:0}
 #sleepTiming label.toggle{margin-top:10px}
 #timingPanel #trySleep{color:var(--active);background:var(--tint)}
-#effectGroups{margin-inline:8px;display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:4px;background:var(--raised);border-radius:11px}
-#effectGroups button{font-size:13px;gap:4px;min-height:32px;color:var(--muted)}
-#effectGroups .tabMark{background:var(--surface)}
-#effectGroups button[aria-pressed=true]{color:var(--fg)}
-#commonEffects,#browserEffects{display:grid}
+.subtabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;padding:4px;background:var(--raised);border-radius:11px}
+.subtabs button{font-size:12.5px;gap:5px;min-height:32px;color:var(--muted);border-radius:8px}
+.subtabs svg{width:16px;height:16px}
+.subtabs .tabMark{background:var(--surface);box-shadow:0 1px 3px #0001}
+.subtabs button:is(:hover,[aria-pressed=true]){color:var(--fg)}
+#effectGroups{margin-inline:8px;grid-template-columns:1fr 1.1fr 1.36fr}
+#effectsPanel>div[aria-labelledby]{display:grid}
 #effectsPanel{gap:10px;margin-inline:-8px}
-#effectsPanel .toggle{padding:10px 8px;text-align:left;border-radius:9px}
+#effectsPanel .toggle{padding:9px 8px;text-align:left;border-radius:9px}
 #effectsPanel .toggle:is(:hover,:focus-within){background:var(--hover)}
 #effectsPanel .toggle small{font-size:12px}
 #forbidden>small{color:var(--active)}
-#aeEffectsTitle{margin:14px 8px 2px;display:flex;align-items:center;gap:8px;padding:16px 0 5px;border-top:1px solid var(--line)}
-#systemPage{gap:21px}
+#appEffects [role=heading]{margin:10px 8px 4px;display:flex;align-items:center;font-size:13px;font-weight:625}
+#appEffects [role=heading]:not(:first-child){border-top:1px solid var(--line);padding-top:18px}
+.clickTitle{margin:11px 8px 10px;flex-wrap:wrap;gap:3px;font-size:13px}
+.clickTitle small{font-size:11px;margin:0}
+#clickPreviews{display:grid;grid-template-columns:repeat(3,1fr) 1.18fr 1.45fr;gap:4px;margin:0 8px 10px}
+#clickPreviews button{flex-direction:column;gap:6px;border-radius:9px;font-size:11px;height:61px;
+  background:var(--raised);box-shadow:inset 0 0 0 1px transparent;color:var(--muted)}
+#clickPreviews svg{width:22px;height:22px;stroke:var(--fg);stroke-width:1.55}
+#clickPreviews .ink{fill:var(--active);stroke:none}
+#clickPreviews button:hover{color:var(--fg);box-shadow:inset 0 0 0 1px var(--line)}
+#clickPreviews button[aria-pressed=true]{color:var(--active);background:var(--tint);box-shadow:inset 0 0 0 1px var(--accent)}
+#systemPage{gap:16px}
+#systemSettings{display:grid;gap:0}
+#systemSettings>.toggle{padding-block:10px}
+#systemSettings>.toggle:first-child{padding-top:4px}
+#systemSettings details{border-top:1px solid var(--line)}
+#systemSettings details:first-of-type{margin-top:12px}
+#systemSettings summary{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:570;min-height:48px;cursor:pointer}
+#systemSettings summary svg{color:var(--muted);width:17px}
+#systemSettings summary small{margin:0 0 0 auto;font-size:11.5px}
+#systemSettings summary:after{content:"";width:6px;height:6px;border-right:1.5px solid var(--muted);
+  border-bottom:1.5px solid var(--muted);transform:rotate(45deg);margin:0 3px 3px;transition:transform .19s var(--ease)}
+#systemSettings details[open] summary:after{transform:translateY(3px) rotate(225deg)}
+#systemSettings summary:is(:hover,:focus-visible) svg,#systemSettings details[open] summary svg,#updates:has(.available) #currentBuild{color:var(--active)}
+.options{display:grid;gap:10px;padding:1px 0 18px}
+#pickExe{justify-self:start}
 #recordHotkey{justify-content:space-between;text-align:left;gap:7px;flex:auto}
 #recordHotkey svg{height:14px;width:14px;color:var(--muted)}
 #recordHotkey.listening,#recordHotkey:hover svg{color:var(--active)}
 #hotkeyText{font-size:11px}
 #hotkeyText kbd{padding:2px 4px}
-#systemPage .line{margin-bottom:-12px}
-#systemPage p{margin-bottom:-10px}
-#updates{display:grid;gap:12px}
-#updates .line{margin-bottom:0}
-#updates h3{margin:0;padding:0;border:0}
-.releaseInfo{display:flex;align-items:baseline;gap:8px;font-size:12px;color:var(--muted)}
-#currentBuild{padding:3px 6px;background:var(--raised);border-radius:5px;color:var(--fg);font-weight:600}
+.releaseInfo{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}
+#releasePage{flex:none}
+#diagnostics{display:grid;gap:14px}
+#metricsStatus{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:550}
+#metricsStatus:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--faint)}
+#metricsStatus.live:before{background:var(--accent)}
+#diagnosticsPause{padding:7px 12px;font-size:12px;background:var(--raised)}
+#diagnosticsPause:hover{color:var(--active)}
+.metricsPlot{background:var(--nav);border:1px solid var(--line);border-radius:14px;padding:14px 15px}
+.metricsPlot small{margin:0}
+.reading{font-size:13px;color:var(--active);line-height:1.2}
+#fps{font-size:38px;letter-spacing:-.05em;color:var(--fg);font-weight:590}
+#fpsChart{display:block;width:100%;height:clamp(58px,10vh,96px);margin:7px 0}
+.metricsPlot .line small{font-size:11px}
+#diagnostics dl{margin:0}
+#diagnostics dl div{display:flex;justify-content:space-between;gap:6px;align-items:center;padding:11px 0;font-size:13px}
+#diagnostics dl div+div{border-top:1px solid var(--line)}
+#diagnostics dd{margin:0;white-space:nowrap;font-weight:610}
+#diagnostics p+p{margin-top:-6px}
+.inspector:has(#systemPage:not([hidden]) #diagnostics:not([hidden])) :is(#editsDock,#reset){display:none}
+@media(max-width:1139px){
+  #clickPreviews button{font-size:10px}
+  .subtabs button{font-size:11.5px}
+  .clickTitle small{font-size:10px}
+  #systemSettings summary{gap:6px}
+  #systemSettings summary small{font-size:11px}
+}
 #updateAction{font-weight:600;font-size:13px;border-radius:9px;padding:11px;background:var(--raised)}
 #updateAction:hover{color:var(--active)}
 #updateAction.available{background:var(--accent);color:var(--on-accent)}

@@ -175,6 +175,7 @@ namespace Hypr
         internal bool ambientOnly;
         internal BrowserMotion web=new BrowserMotion();
         internal ActionMotion actions=new ActionMotion();
+        internal VolumeMotion volume;
         internal Handoff handoff;
         internal double ringAt=-1e9, ringSize, ringPower, ringSweep;
         internal const double ZoomHold=320,ZoomRise=160;
@@ -246,6 +247,7 @@ namespace Hypr
             pickAt=-1e9; picked=-1; picking=false;
             web.Reset();
             actions.Reset();
+            volume=new VolumeMotion();
             handoff = new Handoff();
             speed = new Springs();
             springValues = new Springs();
@@ -620,6 +622,10 @@ namespace Hypr
             if(!soft && s.weightOn && s.otherDeform>0 && (g.cross>0 && g.grip>0 ||
                 p.cross>0 && p.grip>0 && g.tail>0 && g.ink==0 && g.reaction==0))
                 pen=new Spring(dt,g.grip>0?40:15,1-.45*Math.Sqrt(b.elasticity));
+            if(!soft && actions.gesture>=EditGesture.SelectAll && (now<actions.start || p.typing>0))
+                pen=new Spring(dt,40,.75);
+            if(!soft && actions.Leaving(EditGesture.SelectAll) && (b.nextEffect=="copy" || b.nextEffect=="cut"))
+                pen=new Spring(dt,37,.84);
             if(from!="wheel" || g.tail==0)wheelCatch=false;
             bool returning=from=="wheel" && g.tail!=0 && g.reaction==0;
             double releaseRate=Clamp(rate*1.35,13,21)+8*gain;
@@ -740,7 +746,7 @@ namespace Hypr
 
         // Positions are absolute DIPs, now is in milliseconds and dt is in seconds.
         public bool Tick(Settings s, string kind, double x, double y, bool down,
-                         double angle, double sx, double sy, double now, double dt, bool timelineDrag=false)
+                         double angle, double sx, double sy, double now, double dt, bool timelineDrag=false,int numericMode=0)
         {
             if (!placed) Place(x, y);
             if (first)
@@ -754,7 +760,7 @@ namespace Hypr
             if(down && !held)
             {
                 pressX=x;pressY=y;
-                if(kind!=toolDrag.origin)toolDrag=new AdobeDrag {origin=kind};
+                if(kind!=toolDrag.origin)toolDrag.Begin(kind);
             }
             held=down;
             dragging=down && (dragging || Length(x-pressX,y-pressY)>4);
@@ -775,7 +781,7 @@ namespace Hypr
                 b.value.reaction=b.velocity.reaction=b.fold=0;
             }
             if (s.reduced || !s.context || !s.enabled || !s.longPressOn) ringAt=-1e9;
-            kind = handoff.Update(b, s, kind, sx, sy, now, dt);
+            kind = handoff.Update(b, s, kind, sx, sy, now, dt,actions.gesture>=EditGesture.SelectAll);
             // Only confirmed timeline drags and numeric presses can arm the shared horizontal pointer.
             numberHeld=down && NumberTool(kind) && (numberHeld || Slider(kind) || Slider(b.nextEffect));
             Aim(s, kind, angle, sx, sy);
@@ -822,6 +828,7 @@ namespace Hypr
             bool exiting=toolDrag.origin!=null && kind!=toolDrag.origin && b.value.reaction>0 &&
                 (b.effect==toolDrag.origin || b.count>0);
             bool moving=toolDrag.Step(s,exiting?toolDrag.origin:kind,down && !exiting,timelineDrag,x-pressX,y-pressY,vx,dt,tempo);
+            moving|=toolDrag.Adjust(s,numberHeld && Horizontal(kind),kind=="aeResizeHorizontal"?numericMode:0,vx,dt,tempo);
             if(!down && !moving)toolDrag.origin=null;
             bool adjust=down && (kind=="aeTrim" || Horizontal(kind) && (numberHeld || timelineDrag));
             if(soft || s.otherDeform==0) scrub=scrubSpeed=scrubRate=0;

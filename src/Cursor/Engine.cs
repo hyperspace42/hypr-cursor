@@ -188,10 +188,10 @@ namespace Hypr
             }
             return before!=m.picked || age<440 && !(age==195 && f.left);
         }
-        internal void Frame(Input f,Settings s,double now,double dt,double scale,IntPtr panel=default(IntPtr))
+        internal bool Frame(Input f,Settings s,double now,double dt,double scale,IntPtr panel=default(IntPtr))
         {
             Capture(s,now,f.screenshot);
-            if (f.kind==null || !s.enabled) { Hide(); return; }
+            if (f.kind==null || !s.enabled) { Hide(); return false; }
             if (s!=last)
             {
                 // Reserve room for the outermost Adobe modifier during a spring overshoot.
@@ -218,9 +218,9 @@ namespace Hypr
                 contrast.Update(f.p,s,now,scale):null;
             changed|=renderer.adaptiveBorder!=border;
             renderer.adaptiveBorder=border;
-            if (shrinkAt>=0 || fresh || rescale || pointer.NeedsRedraw || moving || changed || s!=last || before!=state.kind ||
-                f.p.x!=previous.x || f.p.y!=previous.y || f.taps!=0)
-                Draw(s,now,scale,f.p);
+            bool presented=shrinkAt>=0 || fresh || rescale || pointer.NeedsRedraw || moving || changed || s!=last ||
+                before!=state.kind || f.p.x!=previous.x || f.p.y!=previous.y || f.taps!=0;
+            if(presented)Draw(s,now,scale,f.p);
             shrinkAt=-1;
             bool pen=s.context && s.penOn && PointerHistory.Pen(state.kind) && (state.kind[0]=='p'?s.prOn:s.aeOn);
             if (!s.reduced)
@@ -241,11 +241,15 @@ namespace Hypr
                 if (!s.reduced && (w.penBorder!=null ?
                     s.context && (s.aeOn || s.prOn) && s.penOn && Wave.Pen(l.bits,l.width,l.stride,w.scale,now-w.start,w.diameter,w.color,w.penBorder,s.edge) :
                     s.ripple && Wave.Draw(l.bits,l.width,l.stride,w,rings,now)))
+                {
                     l.Present(w.point,pointer.Handle);
+                    presented=true;
+                }
                 else { l.Hide(); w.color=null; }
             }
             if(history!=null)history.Sample(state.kind,state.motion,s,now,scale,f.p,rings);
             moving=changed; lastScale=scale; last=s; previous=f.p;
+            return presented;
         }
         internal bool AnyVisible()
         {
@@ -324,6 +328,7 @@ namespace Hypr
 
         internal volatile Settings settings;
         internal volatile CursorHistory replay;
+        internal volatile CursorDiagnostics diagnostics;
         internal IntPtr studio;
         internal volatile int[] scrollRail;
         readonly Action<string> onError;
@@ -342,6 +347,7 @@ namespace Hypr
             {
                 using (var scene=new Scene())
                 using (var mouse=new InputWindow())
+                using (var volume=new VolumeMonitor())
                 using (var visibility=new Visibility((en,ru)=>settings.T(en,ru)))
                 using (var clock=new FrameClock())
                 {
@@ -469,12 +475,15 @@ namespace Hypr
                                 display.Update(f.p,now,scene.pointer.DisplayChanged);
                                 scene.pointer.DisplayChanged=false;
                             }
+                            f.volume=volume.Read(s.enabled && s.context && s.volumeOn && !s.reduced,now);
+                            bool presented;
                             if (f.kind==null)
                             {
                                 scene.Capture(s,now,f.screenshot);
                                 visibility.Menu(menuRole,s,display.scale);
                                 visibility.Cover(false);
-                                if(!video || !scene.ShrinkVideo(f.p,now) || !scene.pointer.EnsureAbove(root,f.p,now))
+                                presented=video && scene.ShrinkVideo(f.p,now);
+                                if(!presented || !scene.pointer.EnsureAbove(root,f.p,now))
                                 { scene.Hide(); mouse.Clear(mouse.browser.CanResume(root,now)); history.Clear(); }
                             }
                             else
@@ -482,7 +491,7 @@ namespace Hypr
                                 if (s.context && !shell.MissingPointer)
                                     mouse.Refine(ref f,target,f.kind=="move" && AdobeEnabled(s,mouse.AdobeApp(root)));
                                 scene.history=historyBuffer;
-                                scene.Frame(f,s,now,dt,display.scale,f.browser?root:target);
+                                presented=scene.Frame(f,s,now,dt,display.scale,f.browser?root:target);
                                 scene.history=null;
                                 // SysDragImage is transparent to WindowFromPoint but can still cover the pointer.
                                 if (scene.pointer.EnsureAbove(root,f.p,now))
@@ -504,6 +513,8 @@ namespace Hypr
                                 }
                             }
                             bool quiet=s.enabled && now>=fastUntil && !scene.Animating && !f.left && !f.middle;
+                            var meter=diagnostics;
+                            if(meter!=null)meter.Tick(presented,scene.pointer.visible,quiet,display.refresh);
                             int rate=quiet?display.quiet:now<fastUntil?display.active:display.steady;
                             bool saving=s.enabled && policy.Saving(s,now);
                             clock.Wait(!s.enabled?20:SystemPolicy.Rate(rate,saving,quiet),quiet,s.enabled && !quiet && !saving);

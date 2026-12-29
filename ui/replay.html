@@ -35,7 +35,7 @@ main{position:relative;background:#1c1c20;border-radius:20px;overflow:hidden;bor
 </style>
 <header>
  <div class="group"><svg viewBox="0 0 24 24" style="width:28px;height:28px"><path d="M12 3a9 9 0 1 0 9 9" stroke="#ff796b" stroke-width="4.7" fill="none" stroke-linecap="round"/><circle fill="#a396ff" cx="19" cy="5" r="3.3"/></svg><h1 id="title"></h1></div>
- <div class="group"><small>hypr Cursor · 3.1</small><button id="save" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span id="exportLabel"></span></button></div>
+ <div class="group"><small>hypr Cursor · 3.2</small><button id="save" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span id="exportLabel"></span></button></div>
 </header>
 <main><canvas id="stage"></canvas><div id="state"></div><small id="frame"></small><button id="mode"></button><div id="normal">1 : 1<canvas id="actual"></canvas></div></main>
 <section>
@@ -61,6 +61,8 @@ const labels={
   middle:tr('Middle click','Средняя кнопка'),pan:tr('Auto-scroll','Автопрокрутка'),longPress:tr('Long press','Удержание'),
   copy:tr('Copy','Копирование'),cut:tr('Cut','Вырезание'),paste:tr('Paste','Вставка'),
   Undo:tr('Undo','Отмена'),Redo:tr('Redo','Повтор'),Save:tr('Save','Сохранение'),
+  SelectAll:tr('Select all','Выделить всё'),Find:tr('Find','Поиск'),
+  ctrlDrag:tr('Ctrl + drag','Перетаскивание с Ctrl'),volume:tr('Volume','Громкость'),
   Open:tr('New tab','Новая вкладка'),Close:tr('Close tab','Закрытие вкладки'),Next:tr('Next tab','Следующая вкладка'),
   Previous:tr('Previous tab','Предыдущая вкладка'),Load:tr('Loading','Загрузка'),Complete:tr('Loaded','Загружено'),
   ZoomIn:tr('Zoom in','Приближение'),ZoomOut:tr('Zoom out','Отдаление'),ZoomReset:tr('Reset zoom','Сброс масштаба')

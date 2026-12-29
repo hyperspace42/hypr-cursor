@@ -90,6 +90,9 @@ namespace Hypr
         internal string kind, shortcut, zoom, prResource;
         internal WebAction web;
         internal EditGesture gesture;
+        internal VolumeChange volume;
+        internal bool ctrl;
+        internal int numericMode;
         internal bool browser, prSelect, screenshot, timelineDrag;
         internal int taps, wheel;
         internal bool left, middle, horizontal, escape, activity, editing, enter, panCursor, cancelTyping, undo;
@@ -331,7 +334,7 @@ namespace Hypr
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
         [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string type,string title);
         [DllImport("user32.dll",EntryPoint="GetWindowLongW")] static extern int GetWindowLong(IntPtr hwnd,int index);
-        static readonly Func<int,bool> Down=key=>GetAsyncKeyState(key)<0;
+        internal static readonly Func<int,bool> Down=key=>GetAsyncKeyState(key)<0;
 
         readonly StringBuilder className=new StringBuilder(128);
         IntPtr target;
@@ -605,6 +608,7 @@ namespace Hypr
         XY lastPoint;
         double checkKeysUntil;
         bool horizontal, copy, paste, undo, redo, cut, save, left, right, middle;
+        bool selectAll,find;
         bool watchShots, shotPulse, shotHeld;
         internal static bool ScreenshotChord(Func<int,bool> down)
         {
@@ -663,7 +667,7 @@ namespace Hypr
             taps=wheel=0; pressed=0;
             if(!retainBrowser)browser.Clear();
             // A press that began over a custom pointer is not a new click on return.
-            left=right=middle=copy=paste=undo=redo=cut=save=true;
+            left=right=middle=copy=paste=undo=redo=cut=save=selectAll=find=true;
         }
         internal void ReadPointer(ref Input input)
         {
@@ -710,10 +714,14 @@ namespace Hypr
         {
             bool still=input.p.x==lastPoint.x && input.p.y==lastPoint.y;
             lastPoint=input.p;
-            input.escape=(input.left || input.middle || input.panCursor) && down(27);
+            bool esc=down(27);
+            input.escape=(input.left || input.middle || input.panCursor) && esc;
             bool ctrl=down(17), c=ctrl && down(67), v=ctrl && down(86);
             bool system=down(18) || down(91) || down(92);
-            bool z=ctrl && down(90), y=ctrl && down(89), x=ctrl && down(88), shift=ctrl && down(16);
+            bool z=ctrl && down(90), y=ctrl && down(89), x=ctrl && down(88), shift=down(16);
+            bool a=down(65),f=down(70);
+            input.ctrl=ctrl && !system && !shift;
+            input.numericMode=input.left && !system && ctrl!=shift ? (ctrl?-1:1) : 0;
             bool saving=ctrl && down(83);
             input.gesture=EditGesture.None;
             if(!system)
@@ -721,10 +729,13 @@ namespace Hypr
                 if(z && !undo) input.gesture=shift?EditGesture.Redo:EditGesture.Undo;
                 else if(y && !redo && !shift) input.gesture=EditGesture.Redo;
                 else if(saving && !save && !shift) input.gesture=EditGesture.Save;
+                else if(input.ctrl && a && !selectAll) input.gesture=EditGesture.SelectAll;
+                else if(input.ctrl && f && !find) input.gesture=EditGesture.Find;
             }
             input.undo=input.gesture==EditGesture.Undo;
             undo=z; redo=y; save=saving;
-            input.cancelTyping|=down(9) || down(27);
+            selectAll=a; find=f;
+            input.cancelTyping|=down(9) || esc;
             bool suppress=ctrl || system || input.cancelTyping;
             if (!system)
             {

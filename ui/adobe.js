@@ -61,6 +61,13 @@ function toolBlend(previous,kind,progress,captureMs=0){
 function conflicting(a,b){
   return a.corner&&a.corner===b.corner&&!!a.marks[a.split].orbit!==!!b.marks[b.split].orbit;
 }
+function adjustBead(v,dots,pressure,scrub,stride){
+  const side=Math.sign(v[2]),lead=clamp(side*scrub),weight=smooth(clamp((dots-.72)/.28))*pressure;
+  const gap=.30*stride*weight,pull=smooth(clamp(stride))*lead*weight;
+  v[4]*=1+.26*lead*weight;
+  v[0]+=side*(gap+.10*pull);
+  v[2]+=side*(gap+1.25*pull);
+}
 function shiftBead(v,travel,slip){
   const side=Math.sign(v[2]),lead=clamp(side*travel);
   v[0]+=side*lead;v[2]+=side*lead;
@@ -143,7 +150,7 @@ function bridgeStrokes(parts,t,press,wheel,tip,lines,scrub,action,travel,kind){
         }
         if(path.from==='aeHandPointSlider'||path.from==='aeResizeHorizontal')shiftBead(values,travel,false);
         const dots=path.from==='aeHandPointSlider'?mix:path.from==='aeResizeHorizontal'?1-mix:0;
-        if(dots>.72)values[4]*=1+.26*clamp(Math.sign(values[2])*scrub)*smooth(clamp((dots-.72)/.28))*press;
+        if(dots>.72)adjustBead(values,dots,press,scrub,action?.stride||0);
         values[4]*=railsMatch?smooth(clamp(2*amount)):amount;
         const taper=values.length===7?values.splice(5)[1]:0;
         lines.set(k,{values,ink:path.from==='prIn'?(opposing?0:.38*press):1,turn:0,taper});
@@ -171,6 +178,12 @@ function dragStretch(v,press,t,ban=0){
   return {x:k*(v.xx-.34*v.yy),y:k*(v.yy-.34*v.xx)};
 }
 function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,action=null){
+  if(action?.numeric>0){
+    previous=kind;kind=kind.slice(0,2)+'ResizeHorizontal';mix=action.numeric;
+  }else if(previous.adjust&&mix<1){
+    const release=1-smooth(clamp(mix*2));
+    action={...action,scrub:previous.adjust.scrub*release,stride:previous.adjust.stride*release};
+  }
   if(action?.ban>0&&kind==='aeLayerMove'&&mix===1&&t===1)return drawNoDrop(c,r,edge,action.ban,0,true,action.stretch);
   const bounce=(+spring.value-45)*.013;
   const parts=toolBlend(previous,kind,clamp(mix)).map(({kind,weight,angle,offset})=>({shape:adobeMarks[kind],weight,angle,offset}));
@@ -263,10 +276,8 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
         line.values[4]*=1+.29*pull;
         line.taper=Math.min(.14*(line.values[2]-line.values[0])**2,line.values[4]*(neck+.54*tension));
       }
-      if((drag||trim)&&shape.family==='resize'&&!badge){
-        const side=Math.sign(line.values[2]);
-        line.values[4]*=1+.26*clamp(side*(action?.scrub||0))*smooth(clamp((drag+trim-.72)/.28))*pressure;
-      }
+      if(drag+trim>.72&&shape.family==='resize'&&!badge)
+        adjustBead(line.values,drag+trim,pressure,action?.scrub||0,drag*(action?.stride||0));
       if(travel&&!badge){
         const v=line.values;
         if(shape.motion==='prSlide'){

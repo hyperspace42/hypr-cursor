@@ -20,6 +20,7 @@ function renderHotkey(){
 }
 function renderExcluded(){
   const list=document.getElementById('excludedList');
+  document.getElementById('exceptionCount').textContent=excluded.length;
   list.replaceChildren();
   for(const exe of excluded){
     const row=document.createElement('div'),remove=document.createElement('button');
@@ -45,6 +46,8 @@ function renderExcluded(){
     update.onclick=()=>send(data.install?'installUpdate':'checkUpdate');
     if(data.focus){
       systemTab.click();
+      el('systemSettingsTab').click();
+      el('updates').open=true;
       el('updates').scrollIntoView({block:'center'});
       update.focus({preventScroll:true});
     }
@@ -52,6 +55,8 @@ function renderExcluded(){
   el('releasePage').onclick=()=>send('releasePage');
   const shots=el('hideScreenshots'),video=el('hideVideo'),captureHint=el('captureHint');
   function renderCapture(){
+    el('captureSummary').textContent=shots.disabled?'—':tr(shots.checked?
+      video.checked?'Без курсора':'Скрыт на снимках':video.checked?'Скрыт в видео':'С курсором');
     const text=tr(shots.disabled?'Требуется Windows 10 версии 2004 или новее':
       shots.checked===video.checked?'На экране курсор и волны останутся видны. Работает в совместимых приложениях.':
       shots.checked?'При нажатии Win + Shift + S или Print Screen курсор может на миг исчезнуть и из записи. Для других снимков действует настройка видео.':

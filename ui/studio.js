@@ -88,7 +88,7 @@
   });
 
   // Move one marker from its current onscreen position, even on a rapid reversal.
-  for(const group of document.querySelectorAll('.tabs,.switch,#families,#effectGroups')){
+  for(const group of document.querySelectorAll('.tabs,.switch,#families,.subtabs')){
     const selected=()=>group.querySelector('button[aria-pressed=true]');
     const marker=document.createElement('i');
     marker.className='tabMark';marker.setAttribute('aria-hidden','true');

@@ -163,26 +163,45 @@
       <button class="action" id="trySleep">Показать цикл сна</button>
     </div>
     <div class="panel" id="effectsPanel" hidden>
-      <div id="effectGroups" role="group" aria-label="Группа эффектов">
-        <button id="commonGroup" aria-controls="commonEffects" aria-pressed="true">Общие и Adobe</button>
-        <button id="browserGroup" aria-controls="browserEffects" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/><circle cx="19" cy="6" r="3.3" fill="var(--punch)" stroke="none"/></svg>Браузеры
-        </button>
+      <div id="effectGroups" class="subtabs" role="group" aria-label="Группа эффектов">
+        <button id="commonGroup" aria-controls="commonEffects" aria-pressed="true">Мышь</button>
+        <button id="keyGroup" aria-controls="keyEffects" aria-pressed="false">Клавиши</button>
+        <button id="browserGroup" aria-controls="appEffects" aria-pressed="false">Программы</button>
       </div>
       <div id="commonEffects" role="group" aria-labelledby="commonGroup">
+        <div class="line clickTitle"><strong>Клики и жесты</strong><small>Нажмите для просмотра</small></div>
+        <div id="clickPreviews" role="group" aria-label="Просмотр кликов и жестов">
+          <button data-click="left" aria-pressed="false" title="Левая кнопка мыши">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M5 11h14M12 2v9"/><path class="ink" d="M6 10V9a6 6 0 0 1 5-6v7Z"/></svg>ЛКМ</button>
+          <button data-click="right" aria-pressed="false" title="Правая кнопка мыши">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M5 11h14M12 2v9"/><path class="ink" d="M18 10V9a6 6 0 0 0-5-6v7Z"/></svg>ПКМ</button>
+          <button data-click="middle" aria-pressed="false" title="Клик колёсиком">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="7"/><rect class="ink" x="10.4" y="5" width="3.2" height="6.8" rx="1.6"/></svg>СКМ</button>
+          <button data-click="longPress" aria-pressed="false" title="Удержание левой кнопки">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle class="ink" cx="12" cy="12" r="4"/><path d="M12 3a9 9 0 1 1-8.3 5.5"/></svg>Зажать</button>
+          <button data-click="releaseOn" aria-pressed="false" title="При отпускании после перетаскивания">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5c4 0 4 14 9 14s4-10 9-10"/><circle class="ink" cx="19" cy="9" r="3.5"/></svg>Отпустить</button>
+        </div>
         <label class="toggle"><span>Волна при клике<small>Левая и правая кнопки мыши</small></span><input id="ripple" role="switch" type="checkbox" checked></label>
         <label class="toggle"><span>Волна за курсором<small>Следует за мышью после клика</small></span><input id="followRipple" role="switch" type="checkbox" data-setting></label>
         <label class="toggle"><span>Отскок<small>При отпускании после перетаскивания</small></span><input id="releaseOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Вес окна<small>При захвате и отпускании окна</small></span><input id="weightOn" type="checkbox" role="switch" checked></label>
+        <label class="toggle"><span>Перетаскивание с Ctrl<small>Вторая точка при движении</small></span><input id="ctrlDragOn" type="checkbox" role="switch" checked></label>
+        <label class="toggle"><span>Ползунки<small>Растяжение вдоль шкалы</small></span><input id="sliderOn" type="checkbox" role="switch" checked></label>
+        <button id="forbidden" class="toggle" title="Показать анимацию запрета"><span>Недоступное действие<small>Когда Windows показывает запрет</small></span><small>Всегда</small></button>
+      </div>
+      <div id="keyEffects" role="group" aria-labelledby="keyGroup" hidden>
+        <label class="toggle"><span>Выделить всё<small>Ctrl + A</small></span><input id="selectAllOn" type="checkbox" role="switch" checked></label>
+        <label class="toggle"><span>Поиск<small>Ctrl + F</small></span><input id="findOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Сохранение<small>Ctrl + S</small></span><input id="saveOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Отмена и повтор<small>Ctrl + Z · Ctrl + Y · Ctrl + Shift + Z</small></span><input id="historyOn" type="checkbox" role="switch" checked></label>
-        <button id="forbidden" class="toggle" title="Показать анимацию запрета"><span>Недоступное действие<small>Когда Windows показывает запрет</small></span><small>Всегда</small></button>
-        <label class="toggle"><span>Ползунки<small>Растяжение вдоль шкалы</small></span><input id="sliderOn" type="checkbox" role="switch" checked></label>
+        <label class="toggle"><span>Громкость<small>Уровень звука и выключение</small></span><input id="volumeOn" type="checkbox" role="switch" checked></label>
+      </div>
+      <div id="appEffects" role="group" aria-labelledby="browserGroup" hidden>
         <div id="aeEffectsTitle" role="heading" aria-level="3">After Effects &amp; Premiere Pro</div>
         <label class="toggle"><span>Пипетка<small>Показывает цвет под курсором</small></span><input id="pickOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Перо<small>Точка отмечает новую вершину</small></span><input id="penOn" type="checkbox" role="switch" checked></label>
-      </div>
-      <div id="browserEffects" role="group" aria-labelledby="browserGroup" hidden>
+        <div role="heading" aria-level="3">Браузеры</div>
         <label class="toggle"><span>Открытие вкладки<small>Ctrl + T · Ctrl + Shift + T</small></span><input id="browserOpenOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Закрытие вкладки<small>Ctrl + W</small></span><input id="browserCloseOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Смена вкладки<small>Ctrl + Tab · Ctrl + Shift + Tab</small></span><input id="browserSwitchOn" type="checkbox" role="switch" checked></label>
@@ -192,6 +211,11 @@
       </div>
     </div>
     <div class="panel" id="systemPage" hidden>
+    <div id="systemGroups" class="subtabs" role="group" aria-label="Система" hidden>
+      <button id="systemSettingsTab" aria-controls="systemSettings" aria-pressed="true">Настройки</button>
+      <button id="diagnosticsTab" aria-controls="diagnostics" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 13h5l3-9 4.5 16 3-9 1 2H22"/></svg>Диагностика</button>
+    </div>
+    <div id="systemSettings">
     <label class="startup toggle" title="При закрытии окно сворачивается в трей.">
       <span>Запускать с Windows<small>При закрытии окно сворачивается в трей.</small></span>
       <input id="startup" type="checkbox" role="switch" aria-label="Запускать с Windows" disabled>
@@ -205,21 +229,55 @@
     </div>
     <label class="toggle"><span>Пауза в играх<small>Когда Windows распознаёт полноэкранную игру или игра ограничивает движение мыши</small></span><input id="gamePause" type="checkbox" role="switch" data-setting checked></label>
     <label class="toggle"><span>Экономия заряда<small>На батарее до 90 обновлений в секунду, в покое до 30</small></span><input id="batterySaver" type="checkbox" role="switch" data-setting></label>
-    <section id="updates" hidden>
-      <div class="line"><h3>Обновления</h3><button id="releasePage" class="libLink">GitHub ↗</button></div>
+    <details id="captureOptions">
+      <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4"/><circle cx="12" cy="12" r="4"/></svg>Захват экрана<small id="captureSummary"></small></summary>
+      <div class="options">
+        <label class="toggle"><span>Скрывать на скриншотах</span><input id="hideScreenshots" type="checkbox" role="switch" aria-describedby="captureHint" data-setting checked></label>
+        <label class="toggle"><span>Скрывать при записи видео</span><input id="hideVideo" type="checkbox" role="switch" aria-describedby="captureHint" data-setting></label>
+        <p id="captureHint" role="status"></p>
+      </div>
+    </details>
+    <details id="exceptions">
+      <summary><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18m-12 5h6"/></svg>Исключения<small id="exceptionCount">0</small></summary>
+      <div class="options">
+        <p>Над окнами этих приложений останется их собственный курсор.</p>
+        <div class="entry"><input type="text" id="exeName" autocomplete="off" maxlength="220" placeholder="Например, game.exe" aria-label="Имя приложения"><button id="addExe">Добавить</button></div>
+        <button id="pickExe" class="libLink">Выбрать EXE</button>
+        <div id="excludedList"></div>
+      </div>
+    </details>
+    <details id="updates" hidden>
+      <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 0 1 15-5l2 2m.5-5v5h-5M21 14a9 9 0 0 1-15 5l-2-2m-.5 5v-5h5"/></svg>Обновления<small id="currentBuild"></small></summary>
+      <div class="options">
       <label class="toggle"><span>Проверять автоматически<small>Только уведомления. Установка по кнопке.</small></span><input id="checkUpdates" type="checkbox" role="switch" data-setting checked></label>
-      <div class="releaseInfo"><span id="currentBuild"></span><span id="releaseStatus" role="status"></span></div>
+      <div class="releaseInfo"><span id="releaseStatus" role="status"></span><button id="releasePage" class="libLink">GitHub ↗</button></div>
       <button id="updateAction" disabled></button>
-    </section>
-    <h3>Захват экрана</h3>
-    <label class="toggle"><span>Скрывать на скриншотах</span><input id="hideScreenshots" type="checkbox" role="switch" aria-describedby="captureHint" data-setting checked></label>
-    <label class="toggle"><span>Скрывать при записи видео</span><input id="hideVideo" type="checkbox" role="switch" aria-describedby="captureHint" data-setting></label>
-    <p id="captureHint" role="status"></p>
-    <div class="line"><h3>Исключения</h3><button id="pickExe" class="libLink">Выбрать EXE</button></div>
-    <p>Над окнами этих приложений останется их собственный курсор.</p>
-    <div class="entry"><input type="text" id="exeName" autocomplete="off" maxlength="220" placeholder="Например, game.exe" aria-label="Имя приложения"><button id="addExe">Добавить</button></div>
-    <div id="excludedList"></div>
+      </div>
+    </details>
       <div id="systemNote" role="status"></div>
+    </div>
+    <section id="diagnostics" aria-labelledby="diagnosticsTab" hidden>
+      <div class="line"><strong id="metricsStatus" role="status">Измеряю…</strong><button id="diagnosticsPause">Пауза</button></div>
+      <div class="metricsPlot">
+        <small>Частота отрисовки курсора</small>
+        <div class="reading"><span id="fps">—</span> FPS</div>
+        <svg id="fpsChart" viewBox="0 0 270 82" preserveAspectRatio="none" aria-hidden="true">
+          <defs><linearGradient id="chartTint" x1="0" x2="0" y1="0" y2="1"><stop stop-color="var(--accent)" stop-opacity=".26"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+          <path d="M0 5H270M0 41H270M0 77H270" stroke="var(--line)" stroke-dasharray="3 4" stroke-width="1"/>
+          <path id="fpsArea" fill="url(#chartTint)" stroke="none"/><path id="fpsLine" stroke="var(--accent)" stroke-width="2"/>
+          <circle id="fpsPoint" cx="266" cy="77" r="3" fill="var(--accent)" stroke="none" visibility="hidden"/>
+        </svg>
+        <div class="line"><small>30 с назад</small><small>Сейчас</small></div>
+      </div>
+      <dl>
+        <div><dt>Интервал кадров</dt><dd id="frameMs">—</dd></div>
+        <div><dt>Частота монитора</dt><dd id="refreshHz">—</dd></div>
+        <div><dt>Процессор</dt><dd id="cpuUsage">—</dd></div>
+        <div><dt>Память</dt><dd id="memoryUsage">—</dd></div>
+      </dl>
+      <p id="metricsHint"></p>
+      <p>Нагрузка указана для основного процесса hypr Cursor. Измерения идут только при открытой вкладке.</p>
+    </section>
     </div>
     </div>
     <div id="editsDock"></div>

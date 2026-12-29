@@ -2,13 +2,50 @@ using System;
 
 namespace Hypr
 {
-    internal enum EditGesture { None, Undo, Redo, Save }
+    internal enum EditGesture { None, Undo, Redo, Save, SelectAll, Find }
 
     internal sealed class ActionMotion
     {
         internal ActionMotion Snapshot() { return (ActionMotion)MemberwiseClone(); }
         internal EditGesture gesture;
         internal double start,ban;
+        internal struct Pulse
+        {
+            public double age,weight,at;
+            internal Pulse Release(double now)
+            {
+                double t=Math.Max(0,now-at);
+                return new Pulse {age=age+42*(1-Math.Exp(-t/42)),weight=weight*(1-Ease(t/176))};
+            }
+        }
+        Pulse resume,handles,lens;
+
+        internal bool Leaving(EditGesture key)
+        {
+            return key==EditGesture.SelectAll?handles.weight>0:key==EditGesture.Find && lens.weight>0;
+        }
+
+        internal Pulse Sample(EditGesture key,double now)
+        {
+            if(key!=gesture)return (key==EditGesture.SelectAll?handles:lens).Release(now);
+            double ms=now-start;
+            if(resume.weight==0)return new Pulse {age=ms,weight=1};
+            return new Pulse {age=ms+resume.age*(1-Ease(ms/235)),weight=1-(1-resume.weight)*(1-Ease(ms/132))};
+        }
+
+        internal double typingAt,typingAmount;
+        internal EditGesture typingTarget;
+
+        internal void FromTyping(Body b,Handoff handoff,double now)
+        {
+            if(handoff.path!=null){start+=96;return;}
+            if(b.value.typing<.8 || b.value.bar>.1 || b.value.reaction>.05 || b.goal.typing<=0 || resume.weight>0)return;
+            typingAt=now;
+            typingAmount=Math.Min(1,b.value.typing);
+            typingTarget=gesture;
+        }
+        internal double duplicate,badgeSource,badgeAt;
+        double duplicateRate;
         double banSpeed;
         bool badgeDrag;
         internal double slider;
@@ -76,7 +113,10 @@ namespace Hypr
         internal void Reset()
         {
             gesture=EditGesture.None;
+            typingTarget=EditGesture.None;
+            resume=handles=lens=new Pulse();
             ban=banSpeed=0;
+            duplicate=duplicateRate=badgeSource=0;
             badgeDrag=false;
             slider=trackVelocity=sliderVelocity=0;
             onTrack=false;
@@ -84,16 +124,31 @@ namespace Hypr
 
         internal static bool Enabled(EditGesture key,Settings s)
         {
-            if(key==EditGesture.Save)return s.saveOn && !(s.hotkeyOn && s.hotkeyMods==2 && s.hotkeyKey==83);
-            return key!=EditGesture.None && s.historyOn;
+            bool reserved=s.hotkeyOn && s.hotkeyMods==2;
+            if(key==EditGesture.Save)return s.saveOn && !(reserved && s.hotkeyKey==83);
+            if(key==EditGesture.SelectAll)return s.selectAllOn && !(reserved && s.hotkeyKey==65);
+            if(key==EditGesture.Find)return s.findOn && !(reserved && s.hotkeyKey==70);
+            return (key==EditGesture.Undo || key==EditGesture.Redo) && s.historyOn;
         }
 
-        internal bool Step(Input f,Settings s,XY previous,double scale,double now,double dt,bool blocked)
+        internal bool Step(Input f,Settings s,XY previous,double scale,double now,double dt,bool blocked,bool copying=false)
         {
             if(!s.enabled || !s.context){Reset();return false;}
             bool forbidden=f.kind=="forbidden";
             if(s.reduced){Reset();ban=forbidden?1:0;return false;}
             double oldBan=ban,oldSlider=slider;
+            double oldCopy=duplicate;
+            bool surface=f.kind=="dot" || f.kind=="link";
+            if(blocked && !forbidden || !s.ctrlDragOn || f.escape || now-badgeAt>400)badgeSource=0;
+            if(f.kind=="prCursorID-5" && duplicate>0 && !blocked && s.ctrlDragOn && !f.escape)
+            {
+                badgeSource=duplicate;
+                badgeAt=now;
+            }
+            if(blocked || !surface || !s.ctrlDragOn || f.escape)duplicate=duplicateRate=0;
+            else if(copying || duplicate!=0 || duplicateRate!=0)
+                new Motion.Spring(dt,copying?32:25,copying?1-.6*Math.Sqrt(s.spring*.01):.86)
+                    .Step(ref duplicate,ref duplicateRate,copying?1:0);
             badgeDrag=f.kind=="prCursorID-5" || f.kind=="aeLayerMove" || forbidden && badgeDrag;
             if(forbidden || ban>0)
             {
@@ -116,14 +171,23 @@ namespace Hypr
                 tension.Step(ref slider,ref sliderVelocity,target,false);
             }
 
-            if(blocked || f.left || f.middle || f.cancelTyping || f.taps!=0 || f.wheel!=0 || gesture==EditGesture.Save && f.kind!="dot" ||
-                f.editing || f.shortcut!=null || !Enabled(gesture,s) || now-start>=560)
+            bool plain=surface || f.kind=="text";
+            bool retiring=handles.weight>0 || lens.weight>0;
+            if(handles.weight>0 && (now-handles.at>=176 || !Enabled(EditGesture.SelectAll,s)))handles=new Pulse();
+            if(lens.weight>0 && (now-lens.at>=176 || !Enabled(EditGesture.Find,s)))lens=new Pulse();
+            EditGesture old=gesture;
+            double oldStart=start;
+            Pulse current=old>=EditGesture.SelectAll?Sample(old,now):new Pulse();
+            if(blocked || f.left || f.middle || f.cancelTyping || f.taps!=0 || f.wheel!=0 ||
+                gesture==EditGesture.Save && f.kind!="dot" || gesture>=EditGesture.SelectAll && !plain ||
+                f.editing || f.chars>0 || f.shortcut!=null || !Enabled(gesture,s) || now-start>=560)
                 gesture=EditGesture.None;
-            if(!blocked && !f.left && !f.middle && f.taps==0 && Enabled(f.gesture,s))
+            if(!blocked && !f.left && !f.middle && f.taps==0 && f.wheel==0 && f.shortcut==null &&
+                (f.gesture<EditGesture.SelectAll || plain) && Enabled(f.gesture,s))
             {
-                if(gesture==EditGesture.Save && f.gesture==gesture)return true;
+                if(gesture>=EditGesture.Save && f.gesture==gesture)return true;
                 bool inside=f.kind=="text" || Motion.AdobeText(f.kind) || Motion.NumberTool(f.kind);
-                bool repeat=gesture!=EditGesture.None && gesture!=EditGesture.Save && inline==inside;
+                bool repeat=(gesture==EditGesture.Undo || gesture==EditGesture.Redo) && inline==inside;
                 Pose prior=repeat?At(now):new Pose {angle=-Math.PI*.5,orbit=1.12};
                 Pose last=repeat?At(now-1):prior;
                 turnSpeed=prior.angle-last.angle;
@@ -131,7 +195,21 @@ namespace Hypr
                 inline=inside;
                 gesture=f.gesture;start=now;
             }
-            return gesture!=EditGesture.None || oldBan!=ban || oldSlider!=slider;
+            if(gesture!=old)
+            {
+                // A rapid A → F → A reversal resumes the handles still on screen.
+                resume=new Pulse();
+                if(gesture==EditGesture.SelectAll){resume=handles.Release(now);handles=new Pulse();}
+                if(gesture==EditGesture.Find){resume=lens.Release(now);lens=new Pulse();}
+            }
+            if(old>=EditGesture.SelectAll && old!=gesture && now-oldStart<560 && Enabled(old,s))
+            {
+                current.at=now;
+                if(old==EditGesture.SelectAll)handles=current;
+                else lens=current;
+            }
+            if(now-typingAt>=192 || typingTarget!=gesture && !Leaving(typingTarget))typingTarget=EditGesture.None;
+            return gesture!=EditGesture.None || retiring || old!=gesture || oldBan!=ban || oldSlider!=slider || duplicate!=oldCopy;
         }
 
     }
@@ -171,6 +249,13 @@ namespace Hypr
                 StretchDrag(ref line,!layer);
                 StretchDrag(ref upright,!layer);
                 double k=Clamp(amount),travel=1-k,join=Smooth(p.reaction/.16);
+                if(!layer && motion.actions.badgeSource>0)
+                {
+                    double seed=CopyBadge(ref line,phase);
+                    join=Lerp(join,1,seed);
+                    double scale=1+seed*travel*(1-phase)*(-.16*press+.18*motion.springValues.pop);
+                    tr.Scale(scale,scale);
+                }
                 outer+=r*(core.w-1)*travel;
                 edge=Lerp(edge,Math.Min(settings.edge,.44*r*core.w),travel);
                 if(layer)
@@ -266,6 +351,29 @@ namespace Hypr
             }
         }
 
+        void Shortcut(EditGesture key,double r,double ms,double weight=1)
+        {
+            double flex=Math.Sqrt(settings.spring*.01);
+            if(key==EditGesture.SelectAll)
+            {
+                double outwards=Smooth(ms/164)+.19*flex*Smooth(ms/138)*(1-Smooth((ms-138)/119));
+                double gather=Smooth((ms-234)/239);
+                ink.all=outwards*(1-gather);
+                ink.handles=weight;
+                normal=normal.Mix(baseColor,Smooth(ink.all)*weight);
+                double rebound=.095*flex*weight*Smooth((ms-413)/51)*(1-Smooth((ms-464)/96));
+                tr.Scale(1+rebound,1+rebound);
+                return;
+            }
+            // Open the lens in the existing shape. Retract its handle before the center closes.
+            ink.search=Smooth(ms/144)*(1-Smooth((ms-332)/228))*weight;
+            ink.lens=r*(1.95+.19*flex*Smooth(ms/132)*(1-Smooth((ms-132)/143)));
+            ink.aperture=.9*r*Smooth((ms-61)/118)*(1-Smooth((ms-330)/132))*weight;
+            double extend=Smooth((ms-64)/143)*(1-Smooth((ms-279)/119));
+            ink.stick=r*extend*(3.22+.26*flex*(1-Smooth((ms-186)/104)))*Smooth(weight);
+            normal=normal.Mix(baseColor,ink.search);
+        }
+
         bool ActionAccent(ActionMotion a,double r)
         {
             if(a.ban>0)
@@ -273,7 +381,24 @@ namespace Hypr
                 NoDrop(r,a.ban);
                 return true;
             }
-            if(a.gesture==EditGesture.None)return false;
+            if(a.duplicate>0 && p.reaction<=0 && p.typing<=0)
+            {
+                double q=a.duplicate;
+                var bead=CopyBead(q);
+                ink.offsetX=r*bead.x;
+                ink.lift=-r*bead.y;
+                ink.bead=r*bead.w;
+                ink.dye=bead.tint;
+                ink.boundX=ink.offsetX+r;
+                ink.neck=r*.93*Math.Sin(Pi*Clamp(q));
+            }
+            for(EditGesture key=EditGesture.SelectAll;key<=EditGesture.Find;key++)
+            {
+                if(a.gesture!=key && !a.Leaving(key))continue;
+                var pulse=a.Sample(key,now);
+                Shortcut(key,r,pulse.age,pulse.weight);
+            }
+            if(a.gesture==EditGesture.None || a.gesture>=EditGesture.SelectAll)return false;
             if(a.gesture==EditGesture.Save)
             {
                 double ms=now-a.start,arrive=Smooth(ms/105),fall=Smooth((ms-82)/222);

@@ -42,7 +42,7 @@
   .tabs{padding-top:12px;padding-bottom:12px}
   .tabs button{height:59px}
   .panel,#typingTiming,#haloOptions{gap:11px}
-  #diskPanel,#outlineControls,.panel h3,#systemPage .line{padding-top:12px}
+  #diskPanel,#outlineControls,.panel h3{padding-top:12px}
   #haloOptions,.palette{margin-top:9px}
   #editsDock{padding-block:9px}
   #edits button{height:32px}

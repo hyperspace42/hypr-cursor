@@ -19,7 +19,7 @@ namespace Hypr
             "typingChoice typingThreshold typingStartDelay typingDelay sleepDelay color accent diskColor outline "+
             "feel dotDeform otherDeform adaptiveOn context diskOn shadowOn ripple followRipple releaseOn pickOn penOn browserOpenOn browserCloseOn "+
             "browserSwitchOn browserLoadOn browserVideoOn browserZoomOn historyOn saveOn weightOn cutOn sliderOn longPressOn "+
-            "busyOn workingOn sleepOn wakeOn idleOn").Split(' ');
+            "busyOn workingOn sleepOn wakeOn idleOn selectAllOn findOn ctrlDragOn volumeOn").Split(' ');
         readonly JavaScriptSerializer json;
         readonly string file;
         internal readonly List<Item> items;
@@ -86,7 +86,7 @@ namespace Hypr
         }
         void Validate(Item item)
         {
-            // Drop retired options before validating older 2.2 presets.
+            // Drop retired options before validating older presets.
             if(item!=null && item.style!=null)
             {
                 item.style.Remove("forbiddenOn");
@@ -94,10 +94,13 @@ namespace Hypr
                 item.style.Remove("profile");
                 item.style.Remove("textChoice");
                 item.style.Remove("keyEffectsOn");
+                item.style.Remove("escapeOn");
                 if(!item.style.ContainsKey("followRipple"))item.style["followRipple"]=false;
                 if(!item.style.ContainsKey("shadowOn"))item.style["shadowOn"]=false;
                 if(!item.style.ContainsKey("saveOn"))item.style["saveOn"]=ui.saveOn;
                 if(!item.style.ContainsKey("weightOn"))item.style["weightOn"]=ui.weightOn;
+                foreach(string id in new[]{"selectAllOn","findOn","ctrlDragOn","volumeOn"})
+                    if(!item.style.ContainsKey(id))item.style[id]=typeof(Settings).GetField(id).GetValue(ui);
             }
             if(item==null || item.format!=Format || item.style==null || item.style.Count!=Fields.Length)
                 throw new InvalidDataException(ui.T("Choose a compatible hypr Cursor preset","Нужен совместимый пресет hypr Cursor"));

@@ -20,7 +20,7 @@ namespace Hypr
             }
         }
 
-        internal string Update(Body b, Settings s, string kind, double sx, double sy, double now, double dt)
+        internal string Update(Body b, Settings s, string kind, double sx, double sy, double now, double dt,bool shortcut)
         {
             if (s.reduced || !s.enabled || !s.context)
             {
@@ -32,7 +32,7 @@ namespace Hypr
             bool wheel = kind == "scrollX" || kind == "scrollY";
             if (path == null)
             {
-                if (b.goal.typing > 0 && p.typing >= .8 && p.reaction < .05 &&
+                if (!shortcut && b.goal.typing > 0 && p.typing >= .8 && p.reaction < .05 &&
                     (kind == "dot" || kind == "link" || kind == "text" || kind == "paste"))
                 {
                     path = kind == "link" ? "dot" : kind;
@@ -61,7 +61,7 @@ namespace Hypr
                     path == "paste" && (kind == "text" || kind == "dot");
                 // Carry the current contour into the live spring pose when the pointer leaves a field.
                 bool field = kind == "dot" || kind == "text" || kind == "link";
-                bool redirect = !keep || path == "paste" && ms > 451 && toDot != (kind == "dot");
+                bool redirect = shortcut || !keep || path == "paste" && ms > 451 && toDot != (kind == "dot");
                 if (!pan && field && !b.replay && b.typing == s.typingChoice && (settle > 0 || redirect))
                 {
                     settle = Math.Min(1, settle + dt / .096);

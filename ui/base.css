@@ -48,7 +48,7 @@ header{justify-content:space-between;padding:0 var(--gutter);gap:10px;background
 .light #brandInk stop:last-child{stop-color:#3a2036}
 .switch{gap:4px;align-self:stretch}
 .switch button{font-size:13px;font-weight:540;height:38px;padding:0 14px;color:var(--muted)}
-:is(.tabs,.switch,#effectGroups,#families) button{position:relative;isolation:isolate}
+:is(.tabs,.switch,.subtabs,#families) button{position:relative;isolation:isolate}
 .tabMark{position:absolute;inset:0;pointer-events:none;z-index:-1;border-radius:inherit;transform-origin:0 0}
 .switch .tabMark{background:var(--raised);box-shadow:inset 0 0 0 1px var(--line)}
 .switch [aria-pressed=true]{color:var(--fg)}
@@ -93,7 +93,7 @@ aside{grid-area:settings;display:grid;grid-template-columns:minmax(0,1fr) var(--
 #panels{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 var(--pad) 20px}
 .panel,#haloOptions,#typingTiming{display:grid;gap:17px}
 .panel{padding-top:3px}
-.panel h3,#diskPanel,#outlineControls,#systemPage .line{margin-top:5px;padding-top:20px;border-top:1px solid var(--line)}
+.panel h3,#diskPanel,#outlineControls{margin-top:5px;padding-top:20px;border-top:1px solid var(--line)}
 .setting,.toggle{font-weight:510;font-size:13.5px;line-height:1.28}
 .toggle{min-height:34px}
 .value{font-size:12px;letter-spacing:0;border-radius:6px;min-width:55px;flex:none;background:var(--raised);padding:4px 8px;text-align:center}

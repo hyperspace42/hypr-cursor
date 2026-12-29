@@ -281,7 +281,8 @@ namespace Hypr
             public double axis, xx, xy, yy, scrollX, scrollY;
             public double duplicate, lift, offsetX, bead, dye, neck;
             public double focus, reach;
-            public double selection;
+            public double selection,all,handles,search,lens,aperture,stick;
+            public double keys,reachX;
             public bool dots;
             public double clip;
             public double nx, ny, boundX, boundY, rhythm, glue, retire;
@@ -417,6 +418,43 @@ namespace Hypr
             double inkRadius = r * (1 + .26 * depth);
             double spanWheel=Math.Max(front,back);
             double ramp=Math.Max(1.45*r*ink.focus,front+back);
+            double handle=0,halfHeight=0,spread=0,reveal=0,fold=0,splitY=0,bandHeight=0;
+            if(ink.all>0)
+            {
+                // Split the stem, keeping a narrow band of selection between its two ends.
+                double dot=settings.size*.5;
+                // Roll each handle into its matching clipboard bead before releasing the bridge.
+                double outwards=1-ink.handles;
+                bool pairExit=p.reaction>0 && (body.effect=="copy" || body.effect=="cut");
+                fold=pairExit?Smooth(outwards/.9):0;
+                reveal=Smooth(ink.all/.58)*Smooth(ink.handles/(pairExit?.26:.52));
+                handle=Lerp(.65*dot,r,fold);
+                halfHeight=Lerp(bar,1.08*dot,Smooth(ink.all))*(1-fold)*(1-.66*ink.search);
+                bandHeight=.494*dot-r*Smooth(fold/.9);
+                spread=ink.all*(1.5*dot+.4*p.gap)*(1-.76*ink.search);
+                if(pairExit)
+                {
+                    double angle=body.effect=="cut"?Pi*.25*fold:0;
+                    double reach=Lerp(spread,r+p.gap*.5,fold);
+                    spread=reach*Math.Cos(angle);
+                    splitY=reach*Math.Sin(angle);
+                }
+                else spread*=1-.78*outwards;
+                ink.boundX=Math.Max(ink.boundX,spread+handle);
+                ink.boundY=Math.Max(ink.boundY,halfHeight+handle+splitY);
+            }
+            double shaftRadius=.265*settings.size,innerEdge=0;
+            double rimJoin=ink.keys>0?.52*r*Math.Sin(Pi*ink.search):0;
+            double lensStem=ink.search>0 && bar>0 && xSpan<=.001?Smooth(ink.search/.23)*Smooth(bar/r)*
+                (1-Smooth(Math.Max(Math.Max(reveal,ink.keys),Math.Max(depth,Math.Max(ink.clip,p.typing))))):0;
+            if(ink.search>0)
+            {
+                double limit=Math.Max(ink.lens,ink.stick*Math.Sqrt(.5)+shaftRadius);
+                ink.boundX=Math.Max(ink.boundX,limit);
+                ink.boundY=Math.Max(ink.boundY,limit);
+            }
+            if((ink.clip>0 || ink.dots) && (ink.search>0 || reveal>0))
+                ink.boundX=ink.boundY=Norm(ink.boundX,ink.boundY);
             double ex = Math.Max(Math.Max(r + xSpan, inkRadius + Math.Abs(ux) * spanWheel), ink.boundX) + 1;
             double ey = Math.Max(Math.Max(r + xSpan + Math.Max(bar,beadY+shift), inkRadius + Math.Abs(uy) * spanWheel), ink.boundY) + 1;
             if(ink.clip>0)ex=Math.Max(ex,r+Math.Abs(sin)*stem+1);
@@ -428,6 +466,13 @@ namespace Hypr
                              Math.Max(ex,trail.maxX+r),Math.Max(ey-Math.Min(0,ink.lift),trail.maxY+r));
 
             double edge = Math.Min(settings.edge, r * Lerp(.46, .3, Clamp(stem / r))) * unit;
+            if(reveal>0)edge=Lerp(edge,Math.Min(settings.edge,.41*handle)*unit,reveal);
+            if(ink.keys>0)edge=Lerp(edge,Math.Min(settings.edge,.46*glyphs[1].size)*unit,ink.keys*(1-Smooth(ink.all)));
+            if(ink.search>0)
+            {
+                edge=Lerp(edge,Math.Min(settings.edge,.42*shaftRadius)*unit,ink.search);
+                innerEdge=Math.Min(edge,.48*ink.aperture*unit);
+            }
             if(ink.focus>0)edge=Lerp(edge,Math.Min(settings.edge,.44*r)*unit,ink.focus);
             double edgeFactor = Clamp(edge);
             double fusion = xSpan < 1.45 * r ? Math.Sin(Pi * xSpan / (1.45 * r)) * r : 0;
@@ -554,9 +599,60 @@ namespace Hypr
                                 if(tail<d)tint*=1-Smooth((d-tail)/r);
                                 d=Join(d,tail,junction);
                             }
+                            double ax=stemX,ay=stemY;
+                            if(ink.dots && (reveal>0 || ink.search>0))
+                            {
+                                ax=px*ink.ny-py*ink.nx;
+                                ay=px*ink.nx+py*ink.ny;
+                            }
+                            if(reveal>0)
+                            {
+                                double dx=Math.Abs(ax)-spread;
+                                double end=Norm(dx,Math.Max(0,Math.Abs(ay+(ax<0?-splitY:splitY))-halfHeight))-handle;
+                                // The flat band runs behind both handles. Only its exposed span is visible.
+                                double band=Math.Max(dx,Math.Abs(ay)-bandHeight);
+                                d=Lerp(d,Math.Min(end,band)+r,reveal);
+                                double color=Clamp(.5+(dx+handle)*unit-edge);
+                                tint=Lerp(tint,Lerp(color,ax<0?0:1,fold),reveal);
+                            }
+                            double rim=0;
+                            if(ink.keys>0)
+                            {
+                                Glyph mid=glyphs[1];
+                                double form=Norm(Math.Max(0,Math.Abs(ax)-ink.reachX),Math.Max(0,Math.Abs(ay-mid.y)-mid.h))-mid.size;
+                                double color=mid.tint;
+                                for(int k=0;k<=2;k+=2)
+                                {
+                                    Glyph dot=glyphs[k];
+                                    double limb=Norm(ax-dot.x,Math.Max(0,Math.Abs(ay-dot.y)-dot.h))-dot.size;
+                                    color=Lerp(color,dot.tint,Clamp(.5-limb*unit-edge));
+                                    if(ink.search>0)rim=k==0?limb:Math.Min(rim,limb);
+                                    else form=Math.Min(form,limb);
+                                }
+                                d=Lerp(d,r+form,ink.keys);
+                                tint=Lerp(tint,color,ink.keys);
+                            }
+                            double line=edge;
+                            if(ink.search>0)
+                            {
+                                double radial=Norm(ax,ay);
+                                double face=Lerp(d-r,radial-ink.lens,ink.search);
+                                if(lensStem>0)face=Lerp(face,Norm(ax,Math.Max(0,Math.Abs(ay)-bar*(1-ink.search)))-
+                                    Lerp(r,ink.lens,ink.search),lensStem);
+                                if(ink.keys>0)face=Lerp(face,Join(face,rim,rimJoin),ink.keys);
+                                double along=(ax+ay)*Math.Sqrt(.5);
+                                double shaft=Norm((ax-ay)*Math.Sqrt(.5),along-Clamp(along,0,ink.stick))-Math.Min(shaftRadius,ink.stick);
+                                d=r+(ink.stick>0?Math.Min(face,shaft):face);
+                                if(ink.aperture>0 && r+ink.aperture-radial>d)
+                                {
+                                    d=r+ink.aperture-radial;
+                                    line=innerEdge;
+                                }
+                                tint=Lerp(tint,Clamp(.5-face*unit-edge),ink.search);
+                            }
                             double coverage = (r - d) * unit + .5;
                             if (coverage <= 0) continue;
-                            double trim = Clamp(1 - coverage + edge) * edgeFactor;
+                            double trim = Clamp(1 - coverage + line) * edgeFactor;
                             if (blend > 0) tint = Lerp(tint, Smooth(.46 + .42 * (x * bx + y * by) / r), .74 * blend);
                             double alpha = Clamp(coverage), amount = alpha * (1 - trim);
                             opacity += alpha;
@@ -595,6 +691,44 @@ namespace Hypr
                     h = body.typing == 2 ? r * (.085 + 1.28 * beat) * t : 0,
                     size = size, tint = Lerp(t * beat, .52, blend)
                 };
+            }
+        }
+
+        // Keep the running beat. The outer beads become handles or join opposite sides of the lens.
+        void TypingShortcut(ActionMotion a,double r,double xx,double xy,double yy)
+        {
+            double ms=now-a.typingAt,clock=a.typingAt+74*(1-Math.Exp(-ms/74));
+            bool select=a.typingTarget==EditGesture.SelectAll;
+            double flex=Math.Sqrt(settings.spring*.01);
+            double carry=a.Sample(a.typingTarget,now).weight;
+            ink.keys=carry*(1-Glide(ms,135,192));
+            double lift=.12*(xx+yy);
+            TypingLayout(r,a.typingAmount,clock*.008,0,xx+lift,xy,yy+lift);
+            for(int i=0;i<3;i++)
+            {
+                Glyph dot=glyphs[i];
+                double delay=i==2?17:0,k=Glide(ms,delay,140+delay);
+                dot.y*=1-k;
+                if(i==1)
+                {
+                    dot.h*=1-k;
+                    dot.tint*=1-k;
+                    dot.size=Lerp(dot.size,(select?.494:1)*r,k);
+                    ink.reachX=select?(1.006*r+.4*p.gap)*Glide(ms,9,148):0;
+                }
+                else
+                {
+                    double size=select?.65:.56;
+                    double reach=select?1.5*r+.4*p.gap:1.28*r;
+                    double spring=Bump(ms,45+delay,128+delay,218+delay)*flex;
+                    dot.x=Lerp(dot.x,(i-1)*reach*(1+(select?.19:.08)*spring),k);
+                    dot.h=Lerp(dot.h,select?r*(1.08+.13*spring):0,k);
+                    dot.size=Lerp(dot.size,r*size,k);
+                    dot.tint=Lerp(dot.tint,1,k);
+                }
+                ink.boundX=Math.Max(ink.boundX,Math.Abs(dot.x)+dot.size);
+                ink.boundY=Math.Max(ink.boundY,Math.Abs(dot.y)+dot.h+dot.size);
+                glyphs[i]=dot;
             }
         }
 
@@ -835,6 +969,7 @@ namespace Hypr
                 bits=foreground;
                 covered=new Tile {left=width,top=height};
             }
+            if(m.volume.active)VolumeAccent(m.volume,s.size*.5);
             if(m.web.action!=WebAction.None && BrowserAccent(m.web,s.size*.5))return;
             if(p.bar>0 && !s.reduced)
             {
@@ -898,6 +1033,7 @@ namespace Hypr
                 DrawHandoff(m.handoff, s.size * .5, xx, xy, yy);
                 return;
             }
+            if(m.actions.typingTarget!=EditGesture.None)TypingShortcut(m.actions,s.size*.5,xx,xy,yy);
             if (p.reaction > 0)
             {
                 if(body.effect=="longPress" || body.effect=="busy")xx=xy=yy=0;
@@ -919,15 +1055,25 @@ namespace Hypr
                 ReactionShape(r,pressScale);
                 return;
             }
-            if (p.typing > 0)
+            if (p.typing > 0 && ink.keys==0)
             {
                 if (p.bar > 0) WriteTransition(r,xx,xy,yy);
+                else if(ink.all>0 || ink.search>0)
+                {
+                    TypingLayout(r,Clamp(p.typing),now*.008,0,xx,xy,yy);
+                    ink.dots=true;
+                    ink.retire=3*r;
+                    ink.ny=ink.rhythm=1;
+                    ink.boundX=5*r+p.gap;
+                    ink.boundY=3*r;
+                    Paint(2*r);
+                }
                 else TypingDots(r, xx, xy, yy);
                 return;
             }
             diameter = Math.Max(2, diameter);
             Smear(free,pressScale);
-            if (active < .001 && p.blend == 0 && ink.lift==0)
+            if (active < .001 && p.blend == 0 && ink.lift==0 && ink.all==0 && ink.search==0 && ink.keys==0)
             {
                 double edge=Math.Min(settings.edge,diameter*.23);
                 if(ink.trail.count==0)Capsule(0,0,0,diameter*.5,normal,edge);

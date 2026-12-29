@@ -24,7 +24,7 @@ let mode='dot',angle=0,frame=0,previous=0,demoTimer=0,previewMode='dot',demoInde
 // Preview time is independent of the live cursor, including while changing speed.
 let previewRate=1,clockAnchor=0,clockOffset=0;
 const previewClock=(now=performance.now())=>clockOffset+(now-clockAnchor)*previewRate;
-const bodyClock=b=>b===sample?previewClock():performance.now();
+const bodyClock=b=>b===sample?previewClock():b.previewAt??performance.now();
 const alarms=new Set();
 function armPreview(alarm){
   clearTimeout(alarm.id);
@@ -46,7 +46,23 @@ function previewSpeed(rate){
 }
 let shown='link',demoStart=0,previewDirty=true;
 let typingChoice=0,typed=0,typeTimer=0,typeStart=Infinity,typeEnd=0,resumeUntil=0,typingPreview='';
-let saveAt=-1e9;
+let shortcutOn='',shortcutAt=-1e9,resuming=null,typingShortcut=null,copyPress=null;
+const outgoing=new Map();
+function shortcutPulse(now,exit){
+  const ramp=t=>smooth(clamp(t));
+  if(exit){
+    const t=Math.max(0,now-exit.at);
+    return {age:exit.age+42*(1-Math.exp(-t/42)),weight:exit.weight*(1-ramp(t/176))};
+  }
+  const age=now-shortcutAt;
+  return resuming?{age:age+resuming.age*(1-ramp(age/235)),weight:lerp(resuming.weight,1,ramp(age/132))}:{age,weight:1};
+}
+function retireShortcut(now){
+  if((shortcutOn==='selectAllOn'||shortcutOn==='findOn')&&now-shortcutAt<560&&$(shortcutOn).checked)
+    outgoing.set(shortcutOn,{at:now,...shortcutPulse(now)});
+  shortcutOn='';resuming=null;
+}
+springValues.duplicate=speed.duplicate=0;
 const typing=[...$('typing').children];
 const reactions=[...$('reactions').querySelectorAll('[data-effect]')],effects=reactions.map(el=>el.dataset.effect);
 const reactionChecks=[...document.querySelectorAll('#reactions input,#reactionControls input,#timingPanel input[type=checkbox],#effectsPanel input:not(#ripple,#followRipple)')];
@@ -171,6 +187,13 @@ function selectTool(index,out=zoomOut[app],auto=false){
   const replay=!displayedTool;
   previousTool=replay?'':previousTool&&now<toolStart+transitionMs
     ?toolBlend(previousTool,displayedTool,clamp((now-toolStart)/transitionMs),transitionMs):displayedTool;
+  if(motionKey(displayedTool)==='aeHandPointSlider'){
+    const action=toolAction(displayedTool,now-clickAt);
+    if(action?.numeric>0){
+      previousTool=toolBlend(displayedTool,displayedTool.slice(0,2)+'ResizeHorizontal',action.numeric);
+      previousTool.adjust=action;
+    }
+  }
   if(replay)entryStart=now;
   transitionMs=replay?revealTime(next):toolTime(displayedTool,next,previousTool);
   if(previousTool.scale)previousTool.phaseMs=transitionMs;
@@ -191,7 +214,8 @@ function chooseTool(index){
 }
 function previewPress(){
   const now=previewClock();
-  if(now-clickAt>=0&&now-clickAt<130)return;
+  const elapsed=now-clickAt;
+  if(motionKey(displayedTool)==='aeHandPointSlider'?elapsed<actionTime(displayedTool):elapsed>=0&&elapsed<130)return;
   pressAtSwitch=previewPressure(now);releaseStart=now;
   clickAt=now;toolEnd=Math.max(toolEnd,clickAt+actionTime(toolKind()));wake();
 }
@@ -243,12 +267,16 @@ function dragPreview(kind){
 }
 function toolPressure(ms,kind){
   if(kind==='aeLayerMove')return smooth(clamp(ms/110))*(1-smooth(clamp((ms-1010)/205)));
+  if(motionKey(kind)==='aeHandPointSlider')return smooth(clamp(ms/110))*(1-smooth(clamp((ms-1060)/235)));
   return smooth(clamp(ms/110))*(1-smooth(clamp((ms-(dragPreview(kind)?645:143))/275)));
 }
 function previewPressure(now){
   return Math.max(toolPressure(now-clickAt,displayedTool),pressAtSwitch*(1-smooth(clamp((now-releaseStart)/145))));
 }
-function actionTime(kind){return isZoomTool(kind)?zoomCycle:kind==='aeLayerMove'?1215:dragPreview(kind)?920:450}
+function actionTime(kind){
+  if(motionKey(kind)==='aeHandPointSlider')return 1375;
+  return isZoomTool(kind)?zoomCycle:kind==='aeLayerMove'?1215:dragPreview(kind)?920:450;
+}
 function zoomStage(ms,from=1){
   if(ms<zoomHold)return clamp(from+Math.max(0,ms)/zoomRise);
   return clamp(1-(ms-zoomHold)/zoomRise)+clamp(1+(ms-zoomCycle)/zoomRise);
@@ -257,6 +285,14 @@ function toolAction(kind,ms){
   if(reduce.matches)return null;
   kind=motionKey(kind);
   if(isZoomTool(kind))return {zoom:zoomStage(ms)};
+  if(kind==='aeHandPointSlider'&&ms>80&&ms<actionTime(kind)){
+    const length=toolDuration('aeHandPointSlider','aeResizeHorizontal');
+    const numeric=clamp(Math.min(ms-80,actionTime(kind)-ms)/length);
+    const ramp=(start,time)=>smooth(clamp((ms-start)/time));
+    const fine=ramp(185,235)*(1-ramp(485,195)),fast=ramp(600,215)*(1-ramp(935,195));
+    const strength=+$('otherDeform').value*.01;
+    return {numeric,stride:(fast-fine)*clamp(strength),scrub:(.74*fine-fast)*clamp(strength,0,1.2)};
+  }
   if(kind==='aeLayerMove'&&ms>155&&ms<1010){
     const t=Math.min(ms-155,1010-ms)*.001;
     const ban=springStep(t,clamp(9800/+duration.value,12,26),1-.05*Math.sqrt(+spring.value*.01));
@@ -573,7 +609,7 @@ function identify(el){
   if(el===zoom&&!app&&!demoTimer&&shown==='grab')return 'grab';
   if(el===zoom&&!app&&!demoTimer&&shown==='text')return 'text';
   if(el.matches('[type=range]'))return 'slider';
-  if(el.closest('a,button,.toggle,.custom'))return 'link';
+  if(el.closest('a,button,summary,.toggle,.custom'))return 'link';
   if(el.closest('textarea,.copy p,#catalogQuery'))return 'text';
   return 'dot';
 }
@@ -581,6 +617,7 @@ function evaluate(el=lastTarget){
   lastTarget=el;
   previewDirty=true;
   mode=identify(drag?drag.el:el);
+  if(copyPress&&mode!=='dot'&&mode!=='link'&&mode!=='longPress')copyPress=null;
   if(!demoTimer)previewMode=app?'dot':wheelMode||typingPreview||shown;
   mark(poseButtons,poseButtons.findIndex(b=>b.dataset.pose===previewMode));
   aim(cursorBody,mode);
@@ -611,7 +648,7 @@ function aim(b,kind,now=bodyClock(b)){
   kind=handoffTarget(b,kind,now);
   if(b.effect==='longPress'&&kind!=='longPress'){
     const remaining=(b.ringPower||0)*(1-smooth(clamp((now-b.ringAt)/440)));
-    if((b===sample||over&&custom&&morph.checked&&$('longPressOn').checked)&&!reduce.matches&&b.value.reaction>0&&b.value.reaction>=remaining){
+    if((b!==cursorBody||over&&custom&&morph.checked&&$('longPressOn').checked)&&!reduce.matches&&b.value.reaction>0&&b.value.reaction>=remaining){
       b.ringAt=now;b.ringSize=b.value.diameter*.5;
       b.ringPower=clamp(b.value.reaction);
       b.ringSweep=b.ringPower*smooth(clamp((now-b.started)/680));
@@ -836,6 +873,10 @@ function stepBody(b,step,wheel){
     u.cross=12*v.cross;
     u.grip=12*v.grip;
   }
+  if(step&&b===cursorBody&&shortcutOn&&shortcutOn!=='saveOn'&&(bodyClock(b)<shortcutAt||v.typing>0))
+    pen=springStep(step[4]/rate,40,.75);
+  if(step&&b===cursorBody&&outgoing.has('selectAllOn')&&(b.nextEffect==='copy'||b.nextEffect==='cut'))
+    pen=springStep(step[4]/rate,37,.84);
   if(from!=='wheel'||!g.tail)b.wheelCatch=false;
   const returning=from==='wheel'&&(g.tail||g.flow)&&!g.reaction;
   const releaseRate=clamp(rate*1.35,13,21)+8*(b===cursorBody?motion.gain:clamp(v.flow));
@@ -1045,11 +1086,20 @@ function paint(c,p,resolution,cap,press,tone){
   const unit=Math.max(4,resolution*(preview?1.18:1.25));
   const inkRadius=r*(1+.26*depth);
   const dots=p.glyphs;
+  const all=p.all||0,weight=p.handles??1,dot=+radius.value*.5;
+  const fold=p.pairExit?smooth(clamp((1-weight)/.9)):0;
+  const reveal=smooth(clamp(all/.58))*smooth(clamp(weight/(p.pairExit?.26:.52)));
+  const handle=lerp(.65*dot,r,fold),halfHeight=lerp(bar,1.08*dot,smooth(clamp(all)))*(1-fold)*(1-.66*(p.search||0));
+  const bandHeight=.494*dot-r*smooth(clamp(fold/.9)),angle=p.pairExit==='cut'?Math.PI*.25*fold:0;
+  const spanX=all*(1.5*dot+.4*p.gap)*(1-.76*(p.search||0));
+  const spread=p.pairExit?lerp(spanX,r+p.gap*.5,fold)*Math.cos(angle):spanX*(1-.78*(1-weight));
+  const splitY=angle?lerp(spanX,r+p.gap*.5,fold)*Math.sin(angle):0;
+  const rimJoin=p.keys&&p.search?.52*r*Math.sin(Math.PI*p.search):0;
   const spanWheel=Math.max(front,back);
   const ramp=Math.max(1.45*r*focus,front+back);
-  const ex=Math.max(r+xSpan+(parting?bar:0),inkRadius+Math.abs(ux)*spanWheel,clip?r+Math.abs(sin)*stem:0,p.boundX||0,
+  const ex=Math.max(r+xSpan+(parting?bar:0),inkRadius+Math.abs(ux)*spanWheel,clip?r+Math.abs(sin)*stem:0,p.boundX||0,all?spread+handle:0,
     writing?inkRadius+Math.abs(turnSin)*(Math.max(bar,beadY+shift)+length*.02):0)+1;
-  const ey=Math.max(r+xSpan+Math.max(bar,beadY+shift),inkRadius+Math.abs(uy)*spanWheel,p.boundY||0,
+  const ey=Math.max(r+xSpan+Math.max(bar,beadY+shift),inkRadius+Math.abs(uy)*spanWheel,p.boundY||0,all?halfHeight+handle:0,
     direct?Math.max(stem,Math.abs(dropY))+1.6*r:0)+1+.08*cap.length;
   const dx=cap.length*cap.x,dy=cap.length*cap.y;
   const junction=Math.min(r,length,1.35*Math.abs((ux*turnCos-uy*turnSin)*dy-(uy*turnCos+ux*turnSin)*dx));
@@ -1086,12 +1136,17 @@ function paint(c,p,resolution,cap,press,tone){
     previewKey=p.history||cap.length?'':key;
   }
   const image=inkTile(ctx,w,h);
-  const edge=lerp(Math.min(+$('edge').value,r*lerp(.46,.3,clamp(stem/r))),Math.min(+$('edge').value,.44*r),focus);
+  const baseEdge=lerp(Math.min(+$('edge').value,r*lerp(.46,.3,clamp(stem/r))),Math.min(+$('edge').value,.44*r),focus);
+  let edge=lerp(baseEdge,Math.min(+$('edge').value,.41*handle),reveal);
+  if(p.keys)edge=lerp(edge,Math.min(+$('edge').value,.46*p.keys[1].size),p.keyMix*(1-smooth(clamp(all))));
+  if(p.search)edge=lerp(edge,Math.min(+$('edge').value,.42*.53*dot),p.search);
   const wash=washSlope(tone.t,r-edge),matrix=wash?c.getTransform():null;
   const slope=wash?wash/Math.hypot(matrix.b,matrix.d):0;
   const rgb=wash?normalRGB:tone.rgb;
   const fusion=Math.max(0,Math.sin(Math.PI*clamp(xSpan/(1.45*r))))*r;
   const two=xSpan>.001,four=cross>.001,ink=image.data,stride=image.width;
+  const lensStem=p.search&&bar>0&&!two?smooth(clamp(p.search/.23))*smooth(clamp(bar/r))*
+    (1-smooth(clamp(Math.max(reveal,p.keyMix||0,depth,clip,p.typing||0)))):0;
   const blend=clamp(p.blend),bx=Math.cos(p.heading),by=Math.sin(p.heading);
   for(let j=0;j<h;j++){
     const py=(j+.5-startY)/unit;
@@ -1193,9 +1248,46 @@ function paint(c,p,resolution,cap,press,tone){
         if(tail<d)tint*=1-smooth(clamp((d-tail)/r));
         d=join(d,tail,junction);
       }
+      const ax=dots?px*p.ny-py*p.nx:stemX,ay=dots?px*p.nx+py*p.ny:stemY;
+      if(reveal){
+        const dist=Math.abs(ax)-spread;
+        const end=Math.sqrt(dist**2+Math.max(0,Math.abs(ay+(ax<0?-splitY:splitY))-halfHeight)**2)-handle;
+        const band=Math.max(dist,Math.abs(ay)-bandHeight);
+        d=lerp(d,Math.min(end,band)+r,reveal);
+        tint=lerp(tint,lerp(clamp(.5+(dist+handle-edge)*unit),ax<0?0:1,fold),reveal);
+      }
+      let rim=0;
+      if(p.keys){
+        const mid=p.keys[1];
+        let form=Math.sqrt(Math.max(0,Math.abs(ax)-p.reachX)**2+Math.max(0,Math.abs(ay-mid.y)-mid.h)**2)-mid.size;
+        let color=mid.tint;
+        for(let i=0;i<3;i+=2){
+          const dot=p.keys[i],limb=Math.sqrt((ax-dot.x)**2+Math.max(0,Math.abs(ay-dot.y)-dot.h)**2)-dot.size;
+          color=lerp(color,dot.tint,clamp(.5-(limb+edge)*unit));
+          if(p.search)rim=i===0?limb:Math.min(rim,limb);
+          else form=Math.min(form,limb);
+        }
+        d=lerp(d,r+form,p.keyMix);
+        tint=lerp(tint,color,p.keyMix);
+      }
+      let line=edge;
+      if(p.search){
+        const radial=Math.sqrt(ax*ax+ay*ay);
+        let face=lerp(d-r,radial-p.lens,p.search);
+        if(lensStem)face=lerp(face,Math.sqrt(ax*ax+Math.max(0,Math.abs(ay)-bar*(1-p.search))**2)-lerp(r,p.lens,p.search),lensStem);
+        if(p.keys)face=lerp(face,join(face,rim,rimJoin),p.keyMix);
+        const along=(ax+ay)*Math.SQRT1_2;
+        const shaft=Math.sqrt(.5*(ax-ay)**2+(along-clamp(along,0,p.stick))**2)-Math.min(.53*dot,p.stick);
+        d=r+(p.stick?Math.min(face,shaft):face);
+        if(p.aperture>0&&r+p.aperture-radial>d){
+          d=r+p.aperture-radial;
+          line=Math.min(edge,.48*p.aperture);
+        }
+        tint=lerp(tint,clamp(.5-face*unit-edge*unit),p.search);
+      }
       const offset=(stride*j+i)*4,coverage=(r-d)*unit+.5;
       if(coverage<=0){ink[offset+3]=0;continue}
-      const trim=clamp(1-coverage+edge*unit)*clamp(edge*unit);
+      const trim=clamp(1-coverage+line*unit)*clamp(edge*unit);
       if(blend)tint=lerp(tint,smooth(clamp(.46+.42*(x*bx+y*by)/r)),.74*blend);
       if(wash)tint=lerp(clamp(tone.t-slope*(matrix.b*px+matrix.d*py)),1,tint);
       for(let k=0;k<3;k++)ink[offset+k]=lerp(lerp(rgb[k],activeRGB[k],tint),borderRGB[k],trim);
@@ -1268,15 +1360,15 @@ function typingDots(c,r,t,kind,mini,gap,blend,xx,xy,yy,tone,now){
     }
   }
 }
-function writeTransition(c,b,r,scale,tone,xx,xy,yy,pinch){
-  const p=b.value,full=6.8*Math.sqrt(+radius.value/6);
+function writeTransition(c,b,r,scale,tone,xx,xy,yy,pinch,p){
+  const full=6.8*Math.sqrt(+radius.value/6);
   const amount=p.typing+p.bar/full,t=clamp(p.typing/amount);
   const turn=lerp(t,smooth(t),.36)*Math.PI/2,nx=Math.sin(turn),ny=Math.cos(turn);
   const rhythm=smooth(clamp((t-.15)/.85)),clock=bodyClock(b)*.008;
   const flex=smooth(t),lift=.12*(xx+yy);
   const glyphs=typingLayout(r,1,b.typing,clock,p.gap,0,(xx+lift)*flex,xy*flex,(yy+lift)*flex);
   c.transform(1+(xx-.34*yy)*(1-flex),1.34*xy*(1-flex),1.34*xy*(1-flex),1+(yy-.34*xx)*(1-flex),0,0);
-  let boundX=0,boundY=0;
+  let boundX=p.boundX||0,boundY=p.boundY||0;
   // The two serifs become the outer dots. Keep the same wave phase on reversal.
   for(const [i,dot] of glyphs.entries()){
     const tip=(i-1)*full*(1-.26*pinch);
@@ -1306,16 +1398,17 @@ function rightRing(c,t,diameter,ink,push=0){
   c.globalAlpha*=opacity;c.lineWidth=stroke;c.strokeStyle=ink;c.stroke();
   c.restore();
 }
-function reactionShape(c,b,r,mini,scale,tone=cursorTint()){
+function reactionShape(c,b,r,mini,scale,tone=cursorTint(),p=b.value){
   const kind=b.effect||b.nextEffect,fixed=mini||reduce.matches;
   const time=fixed?.26:Math.max(0,(bodyClock(b)-b.started)/1000);
   const t=clamp(b.value.reaction);
   const rise=smooth(clamp(time/.3)),fall=smooth(clamp((time-.24)/.46));
   const contact=clamp((time-.5)/.52);
   const bounce=t*Math.sin(contact*Math.PI*3)*Math.exp(-4.3*contact);
+  const now=bodyClock(b);
   if(b.clipboard){
-    const p=b.value;
     const ink={...p,clip:t,glue:.16*r*Math.sin(Math.PI*t),rhythm:smooth(clamp(t/.94))};
+    if(p.all||p.search)ink.boundX=ink.boundY=2*+radius.value+p.gap;
     c.rotate(p.angle);
     paint(c,ink,scale,{length:0,x:0,y:0,diameter:2*r},0,tone);
     return;
@@ -1323,7 +1416,7 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint()){
   if(kind==='copy'){
     const axis=b.value.axis+(r+b.value.gap*.5)*clamp(b.value.reaction,0,1.1)*(1-fall);
     c.scale(1-.16*bounce,1+.3*bounce);
-    paint(c,{...b.value,axis,duplicate:t*(1-smooth(fall))},scale,{length:0,x:0,y:0,diameter:2*r},0,tone);
+    paint(c,{...p,axis,duplicate:t*(1-smooth(fall))},scale,{length:0,x:0,y:0,diameter:2*r},0,tone);
     return;
   }
   const edge=Math.min(r*.46,+$('edge').value);
@@ -1425,8 +1518,9 @@ function compositeCursor(c,ink,scale){
 function render(c,b,scale,phase,live,mini=false,track=desktop,back=c){
   const now=bodyClock(b),wake=clamp((now-b.wakeAt)/600);
   const bloom=wake>0&&wake<.64?Math.sin(Math.PI*wake/.64)**2:0;
-  const {springValues:v,motion,point,trail}=track,tone=cursorTint(lerp(smooth(clamp(b.value.ink)),1,.68*bloom),false);
-  const p=b.value,wheel=Math.hypot(p.scrollX,p.scrollY);
+  const {springValues:v,motion,point,trail}=track;
+  let p=b.value,tone=cursorTint(lerp(smooth(clamp(p.ink)),1,.68*bloom),false);
+  const wheel=Math.hypot(p.scrollX,p.scrollY);
   const lock=mini?0:smooth(clamp(Math.max(wheel,p.typing)/.86));
   const diameter=lock?lerp(p.diameter,+radius.value,lock):p.diameter;
   const r=Math.max(.65,diameter*.5);
@@ -1494,17 +1588,41 @@ function render(c,b,scale,phase,live,mini=false,track=desktop,back=c){
     paintHandoff(c,b,xx,xy,yy);
     c.restore();return;
   }
+  const command=b===cursorBody&&shortcutOn&&shortcutOn!=='saveOn';
+  if(b===cursorBody&&outgoing.size){
+    for(const [kind,exit] of outgoing){
+      const {age,weight}=shortcutPulse(now,exit);
+      p=shortcutShape(c,p,kind,age,weight);
+    }
+    if(p.reaction>0&&(b.effect==='copy'||b.effect==='cut'))p.pairExit=b.effect;
+    tone=shortcutTone(p,tone);
+  }
+  if(b===cursorBody&&typingShortcut){
+    const carry=shortcutPulse(now,outgoing.get(typingShortcut.kind)).weight;
+    p=typingToShortcut(p,typingShortcut,now-typingShortcut.at,carry,xx,xy,yy);
+  }
+  if(command&&(p.reaction>0||p.typing>0&&!p.keys)){
+    const {age,weight}=shortcutPulse(now);
+    p=shortcutShape(c,p,shortcutOn,age,weight);
+    tone=shortcutTone(p,tone);
+  }
   if(p.reaction>0){
     c.transform(1+xx-.34*yy,1.34*xy,1.34*xy,1+yy-.34*xx,0,0);
     if(b.effect==='grab')c.scale(1+.72*pullX,1-.72*pullX);
     if(copy)drawAdobe(c,'prCursorID-5',r,accent,color,+$('edge').value,clamp(p.reaction),.72,1,'prCursorID-5',1,{stretch:copyAxes});
     else if(b.effect==='grab')drawAdobe(c,'aeHand',r,accent,color,+$('edge').value,clamp(p.reaction),.72,clamp(press));
-    else reactionShape(c,b,r,mini,scale,tone);
+    else reactionShape(c,b,r,mini,scale,tone,p);
     c.restore();return;
   }
-  if(p.typing>0){
+  if(p.typing>0&&!p.keys){
     if(p.bar>0){
-      writeTransition(c,b,r,scale,tone,xx,xy,yy,pinch);
+      writeTransition(c,b,r,scale,tone,xx,xy,yy,pinch,p);
+      c.restore();return;
+    }
+    if(p.all||p.search){
+      const glyphs=typingLayout(r,clamp(p.typing),b.typing,now*.008,p.gap,0,xx,xy,yy);
+      paint(c,{...p,glyphs,nx:0,ny:1,retire:3*r,rhythm:1,glue:0,boundX:5*r+p.gap,boundY:3*r},scale,
+        {length:0,x:0,y:0,diameter:2*r},0,tone);
       c.restore();return;
     }
     const lift=.12*(xx+yy);
@@ -1516,11 +1634,15 @@ function render(c,b,scale,phase,live,mini=false,track=desktop,back=c){
   const distance=Math.hypot(dx,dy);
   const cap={length:distance*free,x:dx/(distance||1),y:dy/(distance||1),
     diameter:Math.max(2,diameter),bend:live?0:.84,weight:free,track:live?track:null};
-  if(b===cursorBody&&now-saveAt<560){
-    drawSave(c,p,scale,cap,now-saveAt);
+  if(b===cursorBody&&(shortcutOn||v.duplicate>0)){
+    if(shortcutOn==='saveOn')drawSave(c,p,scale,cap,now-shortcutAt);
+    else{
+      const {age,weight}=shortcutPulse(now);
+      drawShortcut(c,shortcutOn||'ctrlDragOn',p,scale,cap,tone,age,clamp(v.duplicate,0,1.1),weight);
+    }
     c.restore();return;
   }
-  if(active<.001&&!p.blend){
+  if(active<.001&&!p.blend&&!p.all&&!p.search&&!p.keys){
     drawDrop(c,cap,live,tone);
     c.restore();return;
   }
@@ -1667,8 +1789,23 @@ function tick(now){
   const dt=clamp((now-previous)/1000,.001,.064);previous=now;
   if(pan?.speed)advancePan(dt);
   const bounce=+spring.value/100,soft=reduce.matches;
-  if(mode!=='dot'||!over||!custom||!morph.checked||down||soft||!$('saveOn').checked)saveAt=-1e9;
+  const enabled=showLocalPointer()&&morph.checked&&!soft;
+  if(shortcutOn&&(!enabled||down||!canRest()||shortcutOn==='saveOn'&&mode!=='dot'||
+    !$(shortcutOn).checked||now-shortcutAt>=560))retireShortcut(now);
+  if(outgoing.size)for(const [kind,exit] of outgoing)
+    if(!enabled||now-exit.at>=176||!$(kind).checked)outgoing.delete(kind);
+  if(typingShortcut&&(now-typingShortcut.at>=192||typingShortcut.kind!==shortcutOn&&!outgoing.has(typingShortcut.kind)))
+    typingShortcut=null;
   let {tempo,target,moving}=advanceTrail(dt,soft,bounce,desktop,cursorBody,custom,over,down,mode);
+  if(copyPress||springValues.duplicate||speed.duplicate){
+    if(!enabled||!$('ctrlDragOn').checked||mode!=='dot'&&mode!=='link'){
+      springValues.duplicate=speed.duplicate=0;
+    }else{
+      const copying=copyPress?.moved&&copyPress.ctrl;
+      const response=copying?springStep(dt,32,1-.6*Math.sqrt(bounce)):springStep(dt,25,.86);
+      moving=integrate(springValues,speed,{duplicate:copying?1:0},'duplicate',response)||moving;
+    }
+  }
   const clock=previewClock(now);
   if(activeCard)moving=stepCard(clock)||moving;
   if(!app&&(demos[previewMode]||sample.resizeAt!=null||sample.holdAt!=null))aim(sample,previewMode,clock);
@@ -1689,7 +1826,7 @@ function tick(now){
     }else pull.a=pull.b=0;
   }
   target.pullX=pull?.a*.115||0;target.pullY=pull?.b*.115||0;
-  moving=moving||!!experiment&&!soft||now-saveAt<560;
+  moving=moving||!!experiment&&!soft||!!shortcutOn||outgoing.size>0;
   const damping=1-.69*bounce**.55;
   const step=soft?null:springStep(dt,6800/+duration.value,damping);
   const impact=soft?null:springStep(dt,34/tempo,Math.max(.54,damping));
@@ -1747,6 +1884,7 @@ function rest(){
 // Only the browser event matters. Clipboard contents stay with the editor.
 for(const name of clipboardActions)document.addEventListener(name,()=>{
   if(name==='cut'&&(!$('cutOn').checked||reduce.matches))return;
+  retireShortcut(performance.now());
   clearTyping();react(name);
 });
 function startPan(el){
@@ -1784,11 +1922,37 @@ function endPan(){
   if(pan.moved)clearEffect();else pan=null;
   evaluate(document.elementFromPoint(point.x,point.y));rest();
 }
+const plainCtrl=e=>e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey;
+function updateCopyModifier(e){
+  if(!copyPress||copyPress.ctrl===plainCtrl(e))return;
+  copyPress.ctrl=plainCtrl(e);
+  if(copyPress.ctrl&&held){endHold();evaluate()}
+  wake();
+}
+document.addEventListener('keyup',updateCopyModifier);
 document.addEventListener('keydown',e=>{
+  const wasPan=!!pan;
   if(pan&&e.key==='Escape'||effect==='sleep'){clearEffect();evaluate()}
-  if(!e.repeat&&!e.isComposing&&e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&e.code==='KeyS'&&
-    !(hotkeyMods===2&&hotkeyKey===83&&$('hotkeyOn').checked)&&performance.now()-saveAt>=560){
-    saveAt=performance.now();wake();
+  if(e.key==='Escape'&&copyPress){
+    copyPress=null;springValues.duplicate=speed.duplicate=0;wake();
+  }else updateCopyModifier(e);
+  const kind=plainCtrl(e)&&({KeyA:'selectAllOn',KeyF:'findOn',KeyS:'saveOn'})[e.code];
+  if(kind&&!wasPan&&!down&&!e.repeat&&!e.isComposing&&showLocalPointer()&&morph.checked&&!reduce.matches&&
+    $(kind).checked&&!(e.ctrlKey&&hotkeyMods===2&&hotkeyKey===virtualKey(e.code)&&$('hotkeyOn').checked)&&
+    (kind!=='saveOn'||mode==='dot')){
+    const now=performance.now();
+    const {value,goal,typing}=cursorBody;
+    if(kind!=='saveOn'&&value.typing>=.8&&value.bar<=.1&&value.reaction<=.05&&goal.typing&&!cursorBody.handoff)
+      typingShortcut={kind,at:now,amount:clamp(value.typing),style:typing};
+    clearTyping();clearWheel();clearEffect();evaluate();
+    if(canRest()&&(shortcutOn!==kind||now-shortcutAt>=560)){
+      const exit=outgoing.get(kind);
+      const resume=exit&&now-exit.at<176?shortcutPulse(now,exit):null;
+      outgoing.delete(kind);
+      retireShortcut(now);
+      shortcutOn=kind;resuming=resume;
+      shortcutAt=now+(kind!=='saveOn'&&cursorBody.handoff?96:0);wake();
+    }
   }
   rest();
 });
@@ -1813,6 +1977,10 @@ function locate(e){
   touch=e.pointerType==='touch';over=true;
   const dx=e.clientX-point.x,dy=e.clientY-point.y,dist=Math.hypot(dx,dy);
   point.x=e.clientX;point.y=e.clientY;
+  if(copyPress){
+    copyPress.ctrl=plainCtrl(e);
+    if(!copyPress.moved&&Math.hypot(point.x-copyPress.x,point.y-copyPress.y)>=4)copyPress.moved=true;
+  }
   const heldState=held?.state;
   updateHold();
   if(wheelMode&&e.type==='pointermove'){
@@ -1850,6 +2018,7 @@ $('rollX').addEventListener('wheel',e=>{
   $('rollX').scrollLeft+=e.deltaY*(e.deltaMode===1?32:e.deltaMode===2?260:1);
 },{passive:false});
 document.addEventListener('wheel',e=>{
+  if(e.deltaX||e.deltaY){copyPress=null;retireShortcut(performance.now());wake()}
   if(!custom||!morph.checked||e.ctrlKey||down||pan||(!e.deltaX&&!e.deltaY))return;
   if(document.activeElement===title&&(e.target===title||typed))return;
   resumeUntil=0;
@@ -1868,6 +2037,7 @@ document.addEventListener('wheel',e=>{
   wheelTimer=setTimeout(()=>{clearWheel();evaluate(document.elementFromPoint(point.x,point.y));rest()},350);
 },{passive:true});
 function leave(){
+  shortcutOn='';outgoing.clear();resuming=typingShortcut=copyPress=null;springValues.duplicate=speed.duplicate=0;
   releasePick();
   if(followRipple.checked)clearWaves();
   pull=null;stopExperiment();
@@ -1892,6 +2062,7 @@ document.addEventListener('mousedown',e=>{
 });
 document.addEventListener('pointerdown',e=>{
   if(!e.isPrimary)return;
+  retireShortcut(performance.now());copyPress=null;wake();
   cursorBody.ringAt=cursorBody.wakeAt=-1e9;
   if(typed||resumeUntil)stopTyping();
   if(effect==='sleep'){clearEffect();evaluate();rest()}
@@ -1915,7 +2086,9 @@ document.addEventListener('pointerdown',e=>{
     {...point,a:0,b:0}:null;
   endHold();
   if(custom&&morph.checked&&!touch){
-    if((mode==='link'||mode==='dot')&&$('longPressOn').checked){
+    if((mode==='link'||mode==='dot')&&showLocalPointer()&&!reduce.matches&&$('ctrlDragOn').checked)
+      copyPress={...point,ctrl:plainCtrl(e),moved:false};
+    if((mode==='link'||mode==='dot')&&$('longPressOn').checked&&!copyPress?.ctrl){
       held={...point,kind:mode};
       holdTimer=setTimeout(()=>{if(held&&down){held.state='longPress';evaluate()}},420);
     }
@@ -1990,6 +2163,7 @@ document.addEventListener('pointerup',e=>{
   if(!e.isPrimary)return;
   if(e.button===1&&pan){endPan();return}
   if(e.button!==0)return;
+  copyPress=null;
   releasePick();
   endHold();
   if(custom&&down&&!reduce.matches){
@@ -2173,6 +2347,7 @@ function playbackLabels(on,pair){
   }
 }
 function play(on,pair=null){
+  if(experiment?.click)stopExperiment();
   typingPreview='';
   if(reactionTimer||loops(shown)){
     cancelPreview(reactionTimer);reactionTimer=0;
@@ -2376,6 +2551,7 @@ title.addEventListener('keydown',e=>{
   if((wheelMode||effect)&&['Backspace','Delete','Enter'].includes(e.key)){clearWheel();clearEffect();evaluate()}
 });
 title.oninput=e=>{
+  if(e.inputType==='insertText')retireShortcut(performance.now());
   if(wheelMode){clearWheel();evaluate()}
   fit();
   if(e.isComposing||!custom||!morph.checked)return;

@@ -20,6 +20,10 @@ namespace Hypr
         internal Exception failure;
         internal Action refreshBasic;
         readonly Timer loading=new Timer { Interval=15000 };
+        readonly Timer sampling=new Timer { Interval=1000 };
+        internal CursorDiagnostics diagnostics;
+        bool watching;
+        Label basicReadout;
         internal byte[] testDownload;
         static bool configured;
 
@@ -43,7 +47,14 @@ namespace Hypr
             app=owner;
             replayPage=replay;
             captureTimer.Tick+=(a,b)=>{ Binding(capture,"expired"); CancelCapture(); };
-            FormClosed+=(a,b)=>{ CancelCapture(); captureTimer.Dispose(); loading.Dispose(); };
+            sampling.Tick+=(a,b)=>ReportDiagnostics();
+            Resize+=SyncDiagnostics;
+            VisibleChanged+=SyncDiagnostics;
+            FormClosed+=(a,b)=>{
+                Watch(false);
+                sampling.Dispose();
+                CancelCapture(); captureTimer.Dispose(); loading.Dispose();
+            };
             Icon=app.icon; Text=Startup.Name;
             BackColor=web.DefaultBackgroundColor;
             AutoScaleMode=AutoScaleMode.None;
@@ -64,6 +75,29 @@ namespace Hypr
             Controls.Add(web);
             loading.Tick+=(a,b)=>Basic(new TimeoutException(app.settings.T("WebView2 did not respond within 15 seconds.","WebView2 не ответил за 15 секунд.")));
             Shown+=Initialize;
+        }
+        void Watch(bool enabled)
+        {
+            watching=enabled;
+            SyncDiagnostics(this,EventArgs.Empty);
+        }
+        void SyncDiagnostics(object sender,EventArgs e)
+        {
+            bool active=watching && Visible && WindowState!=FormWindowState.Minimized;
+            if(active==(diagnostics!=null))return;
+            diagnostics=active?new CursorDiagnostics():null;
+            app.SetDiagnostics(diagnostics);
+            sampling.Enabled=active;
+            if(basicReadout!=null)basicReadout.Text=active?app.settings.T("Measuring…","Измеряю…"):"";
+        }
+        void ReportDiagnostics()
+        {
+            if(diagnostics==null)return;
+            var sample=diagnostics.Read();
+            if(basicReadout==null)
+                Send(app.prefs.json.Serialize(new {type="diagnostics",sample=sample}));
+            else basicReadout.Text=String.Format("{0:0} FPS  ·  {1} ms  ·  CPU {2:0.0}%  ·  {3:0.0} MiB",
+                sample.fps,sample.frameMs.HasValue?sample.frameMs.Value.ToString("0.00"):"—",sample.cpu,sample.memory);
         }
         static Size Minimum(Rectangle work,double dpi)
         {
@@ -145,6 +179,7 @@ namespace Hypr
                 return;
             }
             loading.Stop();
+            Watch(false);
             ready=false; failure=error;
             CancelCapture();
             app.SetWindow(IntPtr.Zero);
@@ -172,7 +207,11 @@ namespace Hypr
             var pen=new CheckBox {AutoSize=true,Name="penOn"};
             var save=new CheckBox {AutoSize=true,Name="saveOn"};
             var weight=new CheckBox {AutoSize=true,Name="weightOn"};
-            var effects=new[] {release,pick,pen,save,weight};
+            var ctrlDrag=new CheckBox {AutoSize=true,Name="ctrlDragOn"};
+            var volume=new CheckBox {AutoSize=true,Name="volumeOn"};
+            var selectAll=new CheckBox {AutoSize=true,Name="selectAllOn"};
+            var find=new CheckBox {AutoSize=true,Name="findOn"};
+            var effects=new[] {release,weight,ctrlDrag,volume,selectAll,find,save,pick,pen};
             var effectsTitle=new Label {AutoSize=true,Font=new Font(panel.Font,FontStyle.Bold),Margin=new Padding(3,14,3,4)};
             panel.Controls.Add(effectsTitle);
             panel.Controls.AddRange(effects);
@@ -181,6 +220,10 @@ namespace Hypr
             var action=new Button {AutoSize=true,Name="updateAction"};
             var github=new LinkLabel {AutoSize=true,Text="GitHub Releases"};
             panel.Controls.AddRange(new Control[]{updates,status,action,github});
+            var stats=new CheckBox {AutoSize=true,Name="diagnostics"};
+            basicReadout=new Label {AutoSize=true};
+            panel.Controls.AddRange(new Control[]{stats,basicReadout});
+            stats.CheckedChanged+=(a,b)=>Watch(stats.Checked);
             bool updating=false;
             refreshBasic=()=>{
                 updating=true;
@@ -202,8 +245,13 @@ namespace Hypr
                 pen.Text=s.T("Adobe · Pen","Adobe · Перо");
                 save.Text=s.T("Save","Сохранение")+" · Ctrl+S"; save.Checked=s.saveOn;
                 weight.Text=s.T("Window weight","Вес окна"); weight.Checked=s.weightOn;
+                ctrlDrag.Text=s.T("Ctrl + drag","Перетаскивание с Ctrl"); ctrlDrag.Checked=s.ctrlDragOn;
+                volume.Text=s.T("Volume","Громкость"); volume.Checked=s.volumeOn;
+                selectAll.Text=s.T("Select all","Выделить всё")+" · Ctrl+A"; selectAll.Checked=s.selectAllOn;
+                find.Text=s.T("Find","Поиск")+" · Ctrl+F"; find.Checked=s.findOn;
                 updates.Text=s.T("Check for updates automatically","Проверять обновления автоматически");
                 updates.Checked=s.checkUpdates;
+                stats.Text=s.T("Show cursor performance","Показать нагрузку курсора");
                 var info=app.UpdateView();
                 status.Text=info.version+" · "+info.status;
                 action.Text=info.button; action.Enabled=!info.busy;
@@ -226,6 +274,8 @@ namespace Hypr
                 s.penOn=pen.Checked;
                 s.checkUpdates=updates.Checked;
                 s.saveOn=save.Checked; s.weightOn=weight.Checked;
+                s.ctrlDragOn=ctrlDrag.Checked; s.volumeOn=volume.Checked;
+                s.selectAllOn=selectAll.Checked; s.findOn=find.Checked;
                 app.Apply(s); app.Send();
             };
             live.Click+=change; context.Click+=change; hotkey.Click+=change; size.ValueChanged+=change;
@@ -265,6 +315,7 @@ namespace Hypr
                 switch (message.type)
                 {
                     case "ready": loading.Stop(); ready=true; app.Send(); break;
+                    case "diagnostics": if(ready)Watch(message.enabled==true); break;
                     case "scrollRail":
                         scrollRail=message.bounds;
                         app.SetWindow(Handle);

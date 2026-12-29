@@ -6,16 +6,16 @@
 - Link overlapping click waves and bring the loading indicator back into the dot.
 - Inspect [the last ten seconds of cursor motion](guide.md#cursor-replay) at reduced speed or frame by frame. Recording is opt-in and local.
 
-## 3.2 · Interactions
+## 3.2 · Interactions · Included in 3.3
 
-- Explore a two-bead Ctrl+A action in the same family as copy and paste, plus Ctrl+F and Escape.
-- Try compact volume feedback and distinguish holding Ctrl during a copy drag.
-- Give Adobe numeric controls distinct feedback for fine and accelerated adjustments. Preserve the existing pen, rotation and eyedropper gestures.
+- Select all opens a pair of connected handles from the dot or caret. Find turns the current shape into a compact magnifier.
+- Preview and toggle keyboard effects, Ctrl-drag and volume feedback under **Effects**.
+- Adobe numeric controls distinguish fine adjustments from fast sweeps. After Effects also responds to Ctrl and Shift.
 
 ## 3.3 · Settings and diagnostics
 
-- Simplify the settings layout and preview individual click effects without adding a full motion editor.
-- Show measured frame rate, frame time and resource usage on demand.
+- Group effects by mouse, keyboard and app. Loop individual left, right and middle clicks, a long press or a drag release.
+- Inspect [cursor performance](guide.md#diagnostics) on demand. See the 30-second FPS history, average update interval, display refresh rate, CPU usage and memory.
 
 ## 3.0 · Interactive Update
 

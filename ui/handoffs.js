@@ -9,7 +9,7 @@ function handoffTarget(b,kind,now){
   if(kind!=='paste')b.pasting=false;
   if(!b.handoff){
     let path;
-    if(b.goal.typing&&v.typing>=.8&&v.reaction<.05&&(kind==='dot'||kind==='link'||kind==='text'||kind==='paste')){
+    if(!(b===cursorBody&&typingShortcut)&&b.goal.typing&&v.typing>=.8&&v.reaction<.05&&(kind==='dot'||kind==='link'||kind==='text'||kind==='paste')){
       path=kind==='link'?'dot':kind;
       b.pasting=kind==='paste';
     }else if((kind==='scrollX'||kind==='scrollY')&&b.nextEffect==='pan'&&b.effect==='pan'&&v.reaction>=.75)path='pan';
@@ -30,7 +30,7 @@ function advanceHandoff(b,step){
   if(!step||b.replay||!pan&&b.typing!==typingChoice){b.handoff=null;return}
   const dt=step[4]*duration.value/6800;
   const field=kind==='dot'||kind==='text'||kind==='link';
-  const redirect=!keep||h.path==='paste'&&h.ms>451&&h.toDot!==(kind==='dot');
+  const redirect=b===cursorBody&&shortcutOn&&shortcutOn!=='saveOn'||!keep||h.path==='paste'&&h.ms>451&&h.toDot!==(kind==='dot');
   if(!pan&&field&&(h.settle||redirect)){
     h.settle=clamp(h.settle+dt/.096);
     h.ms=Math.min(h.end,h.ms+dt*1000/h.rate*(1-h.settle));

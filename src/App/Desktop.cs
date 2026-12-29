@@ -127,6 +127,11 @@ namespace Hypr
                 Fail(settings.T("Custom cursor disabled. ","Живой курсор отключён. ")+message);
             }));
             if (window!=null) SetWindow(window.Handle);
+            if (window!=null) SetDiagnostics(window.diagnostics);
+        }
+        internal void SetDiagnostics(CursorDiagnostics meter)
+        {
+            if(engine!=null)engine.diagnostics=meter;
         }
         internal void SetWindow(IntPtr handle)
         {

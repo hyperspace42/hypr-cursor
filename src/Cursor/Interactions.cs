@@ -12,7 +12,7 @@ namespace Hypr
         int typed;
         double resumeUntil;
         bool held, tracking, autoScroll, panDismissed, dragging, grabbing;
-        bool pulling,projectDrag;
+        bool pulling,projectDrag,copyCandidate,displaced;
         double dropGrace;
         XY previous, pressPoint, wheelPoint;
         double rest, thresholdAt, lastTyped, scrollEnd, effectEnd, editEnd, pressedAt, lastWheel, burst, rushSpeed;
@@ -24,7 +24,7 @@ namespace Hypr
             previous=p;
             CancelTyping();
             held=tracking=autoScroll=panDismissed=pan=dragging=grabbing=false;
-            pulling=projectDrag=false;
+            pulling=projectDrag=copyCandidate=displaced=false;
             dropGrace=0;
             scroll=kind=effect=press=null;
             sx=sy=editEnd=burst=rushSpeed=0;
@@ -45,7 +45,7 @@ namespace Hypr
         {
             double x=(f.p.x-pressPoint.x)/scale, y=(f.p.y-pressPoint.y)/scale;
             bool displaced=x*x+y*y>=16;
-            if (!s.longPressOn || displaced || (press!="dot" && press!="link")) press=null;
+            if (!s.longPressOn || displaced || f.ctrl && s.ctrlDragOn || (press!="dot" && press!="link")) press=null;
             else if (now-pressedAt>=420)
             {
                 motion.longLink=press=="link";
@@ -126,6 +126,8 @@ namespace Hypr
             if(f.shortcut=="cut" && (!s.cutOn || s.reduced || f.middle || f.taps!=0))f.shortcut=null;
             if(f.gesture==EditGesture.Save && (f.kind!="dot" || kind=="typing" || f.cancelTyping || f.wheel!=0 || f.taps!=0))
                 f.gesture=EditGesture.None;
+            if(f.gesture>=EditGesture.SelectAll && f.kind!="dot" && f.kind!="text" && f.kind!="link")
+                f.gesture=EditGesture.None;
             bool command=context && !s.reduced && !f.left && !f.middle && ActionMotion.Enabled(f.gesture,s);
             if (!context || !(s.aeOn || s.prOn) || f.cancelTyping || f.taps!=0) motion.undoUntil=0;
             else if (f.undo) motion.undoUntil=now+400;
@@ -143,7 +145,7 @@ namespace Hypr
             bool panInput=f.panCursor || f.middle && f.kind!="grab" && f.kind!="grabbing" && !Motion.Adobe(f.kind);
             panDismissed=f.panCursor && (panDismissed || stopPan);
             bool action=f.taps!=0 || f.wheel!=0 || edit || f.shortcut!=null || f.left || f.middle || f.panCursor ||
-                f.web!=WebAction.None || webBusy || command;
+                f.web!=WebAction.None || webBusy || command || f.volume.changed;
             if (!sleepAllowed || system || action) motion.wakeAt=-1e9;
             else if (kind=="sleep" && moved && s.wakeOn && !s.reduced)
                 motion.Wake((f.p.x-previous.x)/scale,(f.p.y-previous.y)/scale,now);
@@ -189,11 +191,19 @@ namespace Hypr
             {
                 if (!s.reduced) motion.Press();
                 dragging=f.kind=="move";
+                copyCandidate=f.kind=="dot" || f.kind=="link";
+                displaced=false;
                 press=f.kind; pressPoint=f.p; pressedAt=now;
                 scroll=effect=null;
                 tracking=false;
             }
             Drag(f,s,scale);
+            if(!f.left || f.escape || f.middle || f.wheel!=0 || (f.kind!="dot" && f.kind!="link"))copyCandidate=false;
+            if(copyCandidate && !displaced)
+            {
+                double dx=f.p.x-pressPoint.x,dy=f.p.y-pressPoint.y;
+                displaced=dx*dx+dy*dy>=16*scale*scale;
+            }
             XY last=previous;
             previous=f.p;
             if (!f.left || press!=f.kind || f.middle || (f.taps&6)!=0 || edit || f.wheel!=0 || f.escape || f.shortcut!=null)
@@ -315,9 +325,14 @@ namespace Hypr
             bool blocked=stopPan || tracking && autoScroll || system || kind=="typing" || kind=="middle";
             // A stationary pointer needs one final redraw when an accent ends or is cancelled.
             bool hadAccent=motion.actions.gesture!=EditGesture.None || motion.web.action!=WebAction.None;
-            bool gesture=motion.actions.Step(f,s,last,scale,now,dt,blocked || webCommand);
+            bool gesture=motion.actions.Step(f,s,last,scale,now,dt,blocked || webCommand,
+                copyCandidate && displaced && f.ctrl && kind==f.kind);
+            if(f.gesture>=EditGesture.SelectAll && motion.actions.gesture==f.gesture && motion.actions.start==now)
+                motion.actions.FromTyping(motion.b,motion.handoff,now);
             bool web=motion.web.Step(f,s,now,webBusy,blocked || motion.actions.gesture!=EditGesture.None);
-            return motion.Tick(s,kind,f.p.x/scale,f.p.y/scale,f.left || handPan,f.angle,sx,sy,now,dt,f.timelineDrag) || web || gesture || hadAccent;
+            bool audio=motion.volume.Step(f,s,now,dt,kind,blocked || gesture || web);
+            return motion.Tick(s,kind,f.p.x/scale,f.p.y/scale,f.left || handPan,f.angle,sx,sy,now,dt,f.timelineDrag,f.numericMode) ||
+                web || gesture || hadAccent || audio;
         }
     }
 }

@@ -1,4 +1,4 @@
-# hypr Cursor 3.1 user guide
+# hypr Cursor 3.3 user guide
 
 [Project on GitHub](https://github.com/hyperspace42/hypr-cursor) · [Download for Windows](https://github.com/hyperspace42/hypr-cursor/releases/latest)
 
@@ -86,7 +86,7 @@ If you drag selected text over a blocked target, the caret opens into the unavai
 
 Press **Ctrl+S** while the pointer is a plain dot to pull a small accent bead into it. The animation acknowledges the shortcut. It cannot confirm whether the app saved the file. **Ctrl+Shift+S** and the global cursor toggle take precedence.
 
-Drag a window by its title bar to see the four dots compress. On release they spring outward and gather into a single dot. Use **Save** and **Window weight** in **Effects → General & Adobe** to switch these gestures on or off independently.
+Drag a window by its title bar to see the four dots compress. On release they spring outward and gather into a single dot. Toggle **Save** in **Effects → Keys** and **Window weight** in **Effects → Mouse**.
 
 ### Sleep
 
@@ -103,11 +103,20 @@ Open **Windows → Reactions** and click a card to preview it. Cards with switch
 - **Repeated clicks.** Nearby ripples push the earlier waves outward and reduce their brightness where they overlap. A single click keeps its usual timing. Try alternating the left and right buttons.
 - **Resizing.** When you leave a text field for a resize handle, the ends of the caret separate into two dots. At a window corner the pair swings around its center. When Windows switches to the move pointer, the two dots split into four. Try these transitions in **Two states**.
 - **Busy** and **Working in background** follow the Windows busy indicators. The accent dot lags behind the moving pointer, catches up in orbit and flows back into the main dot when loading ends. Adjust the main smear with the dot's stretch and trail controls. Set stretch for other shapes to zero to remove the extra lag. The large preview shows the orbit independently of mouse movement.
-- **Dragging.** A plus beside the dot means Windows is offering to copy the item. When you move from a blocked area to a valid copy target, the slash swings out of the circle and becomes the plus. Try **Unavailable action → Drag to copy** in **Two states**. Move and create-shortcut actions keep their system pointers. If File Explorer or OneCommander hides the pointer during a drag, a plain dot remains visible.
+- **Dragging.** A plus beside the dot means Windows is offering to copy the item. When you move from a blocked area to a valid copy target, the slash swings out of the circle and becomes the plus. Try **Unavailable action → Drag to copy** in **Two states**. The plus survives brief gaps between copy signals. Recognized move arrows from NanaZip, 7-Zip and WinRAR use the plain dot. Other move and shortcut indicators keep their system pointers. If File Explorer or OneCommander hides the pointer during a drag, a plain dot remains visible.
 
-Open **Effects → General & Adobe** to customize click ripples, bounce after dragging, undo and redo (**Ctrl+Z**, **Ctrl+Y**, **Ctrl+Shift+Z**), and reactions to native Windows sliders. Enable **Follow cursor** to move both left- and right-click ripples with the pointer. By default they stay where you clicked. The Adobe pen marker stays on the anchor point.
+Open **Effects → Mouse** and select **LMB**, **RMB**, **MMB**, **Hold**, or **Release** to loop a gesture in the large preview. Select it again to restart. Try **¼×** to inspect the timing. Previewing a gesture leaves your settings unchanged.
+
+The same group controls click ripples, bounce after dragging, Ctrl-drag and reactions to native Windows sliders. Enable **Follow cursor** to move both left- and right-click ripples with the pointer. By default they stay where you clicked. The Adobe pen marker stays on the anchor point.
 
 Hover over a row or focus it with **Tab** to preview it. **Unavailable action** always appears when Windows signals that an action is blocked. Click the row to replay it. **Undo and redo** move the accent along a caret or through the beads of a numeric control. The dot keeps its orbit.
+
+Open **Effects → Keys** for keyboard shortcuts, including undo and redo (**Ctrl+Z**, **Ctrl+Y**, **Ctrl+Shift+Z**), and volume feedback. These switches control the animation only. Your application still handles the shortcut, drag or volume change.
+
+- **Select all (Ctrl+A)** splits the caret into two connected handles. While typing, the two outer dots become the handles and the middle dot stretches between them. Press **Ctrl+C** to roll the handles into two separate dots. The Select all and Find previews cycle through the dot, caret and typing indicator.
+- **Find (Ctrl+F)** opens a small magnifier around the click point. While typing, the dots join the rim of the lens. Its handle retracts first, then the lens closes back into the dot or caret. Both keyboard effects work on the dot, links and text fields. Holding a key plays the effect once.
+- **Ctrl + drag** adds a second bead once the dot or link has moved at least 4 logical pixels with the left button held. Press or release Ctrl during the drag to see the bead separate or return. A copy badge or blocked target reported by Windows takes priority.
+- **Volume** shows changes on the default Windows media output. The arcs open with the level and close to a dash on mute. If the device is unavailable, the volume keys provide approximate feedback. No audio is recorded.
 
 Click **Grab** to replay the press and release. When Windows reports a title bar drag, four dots follow the window, including in Premiere Pro and After Effects. Moving a clip inside the editor keeps the ordinary dot. In Chromium apps such as ChatGPT and Codex, column and row dividers use the matching horizontal or vertical resize cursor.
 
@@ -123,7 +132,7 @@ A middle-click briefly flashes two arcs. Autoscroll shows four stationary arcs a
 
 ## Browsers
 
-In **Effects → Browsers**, preview or toggle each reaction. These reactions work when a supported browser is active. No extension is required.
+In **Effects → Apps**, scroll to **Browsers** to preview or toggle each reaction. These reactions work when a supported browser is active. No extension is required.
 
 | Action | What you’ll see |
 | --- | --- |
@@ -146,6 +155,7 @@ The click position stays fixed when you switch tools. Related tools share stroke
 
 - Selection, direct selection, and ordinary movement use a plain dot. Rotation handles share a design across corners. Trim start, trim end, copy, and unavailable actions have distinct indicators.
 - Creating and editing text use the same icon for each orientation. You can still bind the tools separately.
+- **Adjust value** responds to the speed of a numeric drag. The beads draw closer for small adjustments and spread out during a fast sweep. After Effects also responds to **Ctrl** for fine adjustment and **Shift** for a larger step. Premiere Pro follows movement speed. Preview both under **All cursors → Adjust value**. This changes the animation only.
 - **Zoom tool +** and **Zoom tool −** show a persistent magnifier while the editor reports that tool. Its center stays on the click target. Wheel zoom uses the compact dot and capsule, then returns to the selected tool. In **Two states**, pair wheel zoom with horizontal or vertical scrolling to see the gradient flow between them.
 - **Rotation** follows the direction of your drag. The pen tangent follows a pulled handle. On recognized timeline handles, Slip and Slide, the leading side responds to direction and speed. These gestures show mouse movement. They do not measure an angle or read the playhead time. **Motion → Stretch → Others** at zero turns off this extra motion.
 - Shared tools use the same shapes and timing in both applications. When you switch from **Hand** to **Wheel zoom +**, the side arcs fold into the dot. When you move from a numeric adjustment to a text tool, the two outside beads form the ends of the caret.
@@ -175,7 +185,7 @@ Use **Alt+wheel** on the timeline to see the zoom animation. In an unnamed timel
 
 ### Pen and Eyedropper in both editors
 
-In **Effects → General & Adobe**, enable the reactions for the tools you use. Both depend on recognizing the active tool.
+In **Effects → Apps**, enable the reactions for the tools you use. Both depend on recognizing the active tool.
 
 - **Pen** stays visible while you drag a tangent in the same panel. When you add an anchor point, a round marker appears at the click position and fades away.
 - **Eyedropper** samples the on-screen RGB value of a single pixel and keeps it only in memory. Hold the left mouse button to keep the pipette filled. The fill recedes when you release it. HDR, linear color, and averaged sampling can produce different values in the editor. Windows excludes the cursor layer from screen capture during sampling, so the eyedropper may be missing from recordings. If exclusion is unavailable, including on Windows 10 before version 2004, the tool retains its normal color.
@@ -198,15 +208,23 @@ To override a match, select the desired shape in the catalog, choose the zoom di
 
 ## System settings
 
-Open **System** to adjust how the cursor behaves across apps.
+Open **System → Settings** to adjust how the cursor behaves across apps. Expand **Screen capture**, **Exclusions** or **Updates** for their controls.
 
 - **Exclusions** keep each listed app’s own cursor. Click **Choose EXE** or type an executable name and click **Add**.
 - **Pause in games** is on by default for recognized full-screen games and games that restrict mouse movement.
 - **Battery saver** caps updates on battery power at 90 per second during motion and 30 while idle.
 
+### Diagnostics
+
+Open **System → Diagnostics** and move the pointer outside the settings window. The chart shows the last 30 seconds. **Pause** freezes the readings and stops sampling. **Resume** starts a fresh chart. Leaving the tab or minimizing the window stops sampling too.
+
+- **Cursor frame rate** counts updates to the desktop cursor, including its ripples. Multiple layers updated together count once. A stationary cursor can reach zero FPS. During motion the app can update faster than the monitor refreshes.
+- **Frame interval** is the average time between updates in the latest sample. A dash means there were fewer than two updates. **Display refresh rate** is the rate Windows reports for the display under the pointer.
+- **CPU usage** and **Memory** cover the main hypr Cursor process, excluding the separate WebView2 and recovery processes. CPU is a share of total processing capacity. Memory is the working set in MiB.
+
 ### Updates
 
-**System → Updates** checks the latest stable GitHub release shortly after launch and once per day while the app runs. Turn off **Check automatically** to use manual checks only. The setting stays on this computer. The check contacts GitHub with the app version and sends no cursor history, project data or preferences.
+**System → Settings → Updates** checks the latest stable GitHub release shortly after launch and once per day while the app runs. Turn off **Check automatically** to use manual checks only. The setting stays on this computer. The check contacts GitHub with the app version and sends no cursor history, project data or preferences.
 
 Select **Update and restart** to download the Windows x64 ZIP. The app verifies the release URL, archive size, SHA-256 digest and executable identity before quitting. It then replaces the EXE at the same path and starts the new version. If the replacement fails to launch, the updater attempts to restore the previous executable. The portable EXE is unsigned. A checksum verifies the download against GitHub's metadata and does not establish a separate publisher identity.
 
@@ -255,6 +273,6 @@ Upgrades keep your existing settings. **Reset** restores only the active setting
 | Settings | `%LOCALAPPDATA%\hypr Cursor\settings.json` |
 | Presets | `%LOCALAPPDATA%\hypr Cursor\presets.json` |
 
-**System → Start with Windows** registers the executable in your Windows Run key with the `--startup` argument. A second process with `--guard` restores pointer visibility after a crash.
+**System → Settings → Start with Windows** registers the executable in your Windows Run key with the `--startup` argument. A second process with `--guard` restores pointer visibility after a crash.
 
 Before moving or deleting the app, turn off startup and choose **Quit** from the tray menu. If you move the app, launch it from its new folder before enabling startup again.

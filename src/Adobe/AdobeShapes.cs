@@ -276,7 +276,7 @@ namespace Hypr
                         if(path.from=="aeHandPointSlider" || path.from=="aeResizeHorizontal")
                             ShiftBead(ref m,travel,false);
                         double dots=path.from=="aeHandPointSlider"?mix:path.from=="aeResizeHorizontal"?1-mix:0;
-                        if(dots>.72)m.w*=1+.26*Clamp(Math.Sign(m.a)*motion.scrub)*Smooth((dots-.72)/.28)*pressure;
+                        if(dots>.72)AdjustBead(ref m,dots,pressure,motion.toolDrag.stride);
                         m.w*=railsMatch?Smooth(2*amount):amount;
                         strokes[count++]=m;
                     }
@@ -336,6 +336,41 @@ namespace Hypr
             {
                 bar.x*=1+x;bar.a*=1+x;bar.y*=1+y;bar.b*=1+y;
             }
+        }
+
+        static StrokePose CopyBead(double q)
+        {
+            return new StrokePose {x=1.84*q,y=q*(1.15-.56*Math.Sin(Pi*q)),w=.81*Smooth(q/.78),tint=Smooth(q)};
+        }
+
+        // When Windows confirms a copy, both arms grow out of the existing Ctrl-drag bead.
+        double CopyBadge(ref StrokePose bar,double phase)
+        {
+            double q=motion.actions.badgeSource;
+            if(q<=0)return 0;
+            double elapsed=(now-motion.actions.badgeAt)*1.22/Clamp(settings.duration*.79,280,740);
+            double join=(1-Smooth((elapsed-.15)/.4))*Smooth(phase/Math.Max(.001,elapsed));
+            if(join<=0)return 0;
+            var bead=CopyBead(q);
+            double radius=settings.size/Math.Max(1.3,p.diameter);
+            double x=Lerp(bead.x*radius,2.48,Smooth(elapsed/.56));
+            double y=Lerp(bead.y*radius,2.48,Smooth(elapsed/.42));
+            double dx=join*(x-(bar.x+bar.a)*.5),dy=join*(y-(bar.y+bar.b)*.5);
+            bar.x+=dx;bar.a+=dx;bar.y+=dy;bar.b+=dy;
+            double seed=join*(1-Smooth(phase/.37));
+            bar.w=Lerp(bar.w,bead.w*radius,seed);
+            bar.tint=Lerp(bar.tint,bead.tint,seed);
+            return join;
+        }
+
+        void AdjustBead(ref StrokePose bead,double dots,double pressure,double stride)
+        {
+            double side=Math.Sign(bead.a),lead=Clamp(side*motion.scrub);
+            double weight=Smooth((dots-.72)/.28)*pressure;
+            bead.w*=1+.26*lead*weight;
+            double gap=.30*stride*weight,pull=Smooth(stride)*lead*weight;
+            bead.x+=side*(gap+.10*pull);
+            bead.a+=side*(gap+1.25*pull);
         }
 
         static void ShiftBead(ref StrokePose stroke,double travel,bool slip)
@@ -478,6 +513,7 @@ namespace Hypr
                             (offsets[j]-weight*shift)*(shape.family=="resize" && !badge?leadScale:1),closing);
                     }
                     if(dragMark)StretchDrag(ref stroke,tool=="prCursorID-5");
+                    if(tool=="prCursorID-5" && badge)CopyBadge(ref stroke,phase);
                     if(number>0 && shape.family=="resize" && !badge)
                     {
                         double side=Math.Sign(stroke.a);
@@ -495,7 +531,7 @@ namespace Hypr
                     }
                     // Resize handles use the same path but only a number or a layer edge carries weight.
                     if(drag+trim>.72 && shape.family=="resize" && !badge)
-                        stroke.w*=1+.26*Clamp(Math.Sign(stroke.a)*motion.scrub)*Smooth((drag+trim-.72)/.28)*pressure;
+                        AdjustBead(ref stroke,drag+trim,pressure,drag*gesture.stride);
                     if(travel!=0 && !badge)
                     {
                         if(shape.motion=="prSlide")
