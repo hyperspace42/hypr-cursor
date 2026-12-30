@@ -338,8 +338,10 @@ function toolAction(kind,ms){
     const strength=+$('otherDeform').value*.01;
     const reach=clamp(strength)*smooth(clamp((ms-60)/215))*(1-smooth(clamp((ms-645)/225)));
     if(kind==='aeRotate'||kind==='aeRotateCopy'){
-      const turn=reach*(-1.32+3.45*smooth(clamp((ms-205)/390)));
-      return {turn,reach};
+      // A straight 4:3 drag crosses the press point, then releases.
+      const distance=-32*smooth(clamp((ms-60)/190))+116*smooth(clamp((ms-250)/350));
+      const release=clamp(strength)*springStep(Math.max(0,ms-645)*.001,31,.96)[0];
+      return {turn:release*Math.atan(distance/128),reach:release*smooth(clamp(Math.abs(distance)/60))};
     }
     if(kind==='aePen'||kind==='aePenAdd'){
       const angle=.29-.95*smooth(clamp((ms-240)/360));

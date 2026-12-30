@@ -40,11 +40,26 @@ namespace Hypr
             var options=new Settings {diskOn=false};
             var pixels=new byte[80*80*4];
             foreach(int hz in new[]{60,144,240})
-            foreach(string kind in new[]{"aeRotate","prRotate","aePen","prPenAdd","aeTrim","aeResizeHorizontal","aeSlip","prSlip","prSlide"})
+            foreach(string kind in new[]{"aeRotate","aeRotateCopy","prRotate","aePen","prPenAdd","aeTrim","aeResizeHorizontal","aeSlip","prSlip","prSlide"})
             {
                 var model=new Motion();
                 double dt=1.0/hz;
-                bool rotate=kind=="aeRotate" || kind=="prRotate",pen=PointerHistory.Pen(kind);
+                bool rotate=kind=="aeRotate" || kind=="aeRotateCopy" || kind=="prRotate",pen=PointerHistory.Pen(kind);
+                if(rotate)
+                {
+                    var small=new AdobeDrag {origin=kind};
+                    foreach(int sign in new[]{1,-1,1,0})
+                    {
+                        for(int i=0;i<hz/3;i++)
+                        {
+                            small.Step(options,kind,true,false,5*sign,3*sign,0,dt,1);
+                            if(Math.Abs(small.turn)>.06 || small.reach>.03)
+                                throw new InvalidOperationException("Rotation flipped at the press point "+kind);
+                        }
+                        if(sign==0 ? small.turn!=0 : small.turn*sign<.035)
+                            throw new InvalidOperationException("Fine rotation failed to reverse "+kind);
+                    }
+                }
                 for(int i=0;i<=5*hz/2;i++)
                 {
                     double time=i*dt,x=time<.5?80*time:40-640*Math.Min(.5,time-.5),y=Math.Min(30,60*time);
@@ -58,7 +73,7 @@ namespace Hypr
                         if(pixels[4*(40*80+40)+3]!=255 || model.point.x!=x || model.point.y!=y)
                             throw new InvalidOperationException("Adobe drag moved the hotspot "+kind);
                         var line=renderer.strokes[drawings[kind].marks.Length];
-                        if(rotate ? Math.Abs(drag.turn-Math.Atan2(3,4))>.01 || renderer.strokes[1].sweep>1.6 :
+                        if(rotate ? drag.turn<.31 || drag.turn>.38 || renderer.strokes[1].sweep>1.6 :
                             pen ? Math.Abs(line.a+2.76)>.03 || Math.Abs(line.b+2.07)>.03 :
                             drag.travel<.2 || drag.travel>.26)
                             throw new InvalidOperationException("Adobe drag direction "+kind+" "+hz);
@@ -74,7 +89,7 @@ namespace Hypr
                     }
                     if(pen && i==hz/4 && (-drag.tangentX<.35 || -drag.tangentX>.55))
                         throw new InvalidOperationException("Pen reached full extension on a short pull "+kind);
-                    if(i==hz && (rotate?drag.turn<2.9:pen?drag.tangentX<1.15 || drag.tangentX>1.23:drag.travel>-.9))
+                    if(i==hz && (rotate?drag.turn>-.3 || drag.turn<-.5:pen?drag.tangentX<1.15 || drag.tangentX>1.23:drag.travel>-.9))
                         throw new InvalidOperationException("Adobe drag reversal "+kind);
                     if(i==3*hz/2 && Math.Abs(drag.travel)>.001)
                         throw new InvalidOperationException("Timeline motion continued at rest "+kind);

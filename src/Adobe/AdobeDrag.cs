@@ -7,6 +7,7 @@ namespace Hypr
         internal string origin;
         internal double turn, reach, tangentX, tangentY, travel;
         double angularRate, extensionRate, rateX, rateY, speed, acceleration;
+        double lastX, lastY, rotation;
         internal double stride;
         double strideRate, pace, precision;
 
@@ -62,13 +63,23 @@ namespace Hypr
             double pull=down?Math.Max(0,distance-3)/s.size:0;
             if(rotate)
             {
-                var follow=new Motion.Spring(dt,(down?61:31)/tempo,.96);
-                double amount=strength*Math.Min(1,pull*.5);
-                // Follow the drag bearing, taking the short path across the negative X axis.
-                double target=amount>0?Math.Atan2(y,x):0;
-                turn=target+Math.IEEERemainder(turn-target,2*Math.PI);
-                return follow.Step(ref turn,ref angularRate,target,false) |
-                    follow.Step(ref reach,ref extensionRate,amount);
+                // Near the press, use travel instead of a bearing. Wider arcs gradually take over.
+                const double radius=128;
+                if(down)
+                {
+                    double along=.8*(x-lastX)+.6*(y-lastY);
+                    double arc=lastX*y-lastY*x;
+                    rotation+=strength*(radius*along+arc)/(radius*radius+.5*(lastX*lastX+lastY*lastY+x*x+y*y));
+                    lastX=x;lastY=y;
+                }
+                else
+                {
+                    if(rotation!=0)turn=Math.IEEERemainder(turn,2*Math.PI);
+                    lastX=lastY=rotation=0;
+                }
+                var follow=new Motion.Spring(dt,(down?49:31)/tempo,.96);
+                return follow.Step(ref turn,ref angularRate,rotation,false) |
+                    follow.Step(ref reach,ref extensionRate,down?strength*Ramp(distance/60):0);
             }
             // Reserve reach for long pulls, keeping the handle responsive past two dot widths.
             double length=strength*1.22*Math.Tanh(pull/4.85)/Math.Max(1,distance);
