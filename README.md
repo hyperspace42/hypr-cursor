@@ -4,11 +4,11 @@ An animated cursor for Windows 10 and 11. One dot stretches into a drop as you s
 
 [**Download 3.5 for Windows x64**](https://github.com/hyperspace42/hypr-cursor/releases/download/v3.5.0/hypr-Cursor-3.5.0-Windows-x64.zip) · [Release notes](https://github.com/hyperspace42/hypr-cursor/releases/tag/v3.5.0) · [User guide](docs/guide.md) · [Build and test](#build-and-test)
 
-[![hypr Cursor 3.5 in motion. Watch the dot react to scrolling, typing, shortcuts, loading, side buttons and Adobe tools.](docs/cursor-in-motion.gif)](docs/cursor-in-motion.mp4)
+## Windows and browsers
 
-[**Watch all 29 scenes** · 79 seconds · 60 fps](docs/cursor-in-motion.mp4)
+[![From scrolling and text selection to typing, cut and paste, loading, side buttons and input indicators](docs/cursor-in-motion.gif)](docs/cursor-in-motion.mp4)
 
-Windows at 0:00 · Browser tabs at 0:57 · After Effects at 1:00 · Premiere Pro at 1:09
+[**Watch the full sequence**](docs/cursor-in-motion.mp4) · 22 scenes · 60 seconds · 60 fps
 
 ## What's new in 3.5
 
@@ -17,6 +17,14 @@ Windows at 0:00 · Browser tabs at 0:57 · After Effects at 1:00 · Premiere Pro
 - **Navigate with the side buttons.** Back and Forward carry the typing beads through the turn. Typing resumes only after fresh input. Language and Caps Lock changes appear in a small bubble beside the cursor.
 - **Tune the follow delay.** Under **Motion**, set how far behind the pointer the extra dots, badges and volume arcs move. The click position stays fixed.
 - **Edit audio fades in Premiere Pro.** A rounded diamond marks either end of a fade. It pulls into a circle while you drag. In both Adobe editors, wheel zoom now flows into the Zoom tool’s magnifier.
+
+## After Effects and Premiere Pro
+
+[![Adjusting values, sampling a color and moving a layer in After Effects, then trimming clips, dragging audio fades and zooming in Premiere Pro](docs/adobe-in-motion.gif)](docs/adobe-in-motion.mp4)
+
+[**Watch the Adobe tools**](docs/adobe-in-motion.mp4) · 9 scenes · 25 seconds · 60 fps
+
+After Effects starts at 0:00. Premiere Pro starts at 0:12.
 
 ## What you can do
 
