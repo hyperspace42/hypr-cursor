@@ -8,6 +8,7 @@ Read [the guide](docs/guide.md) for user-visible behavior and [the roadmap](docs
 - `src/Cursor/Motion.cs` advances the pose. `Renderer.cs` draws it. `Handoff.cs` and `HandoffShapes.cs` handle transitions with their own paths. Keep input deadlines in milliseconds, integration steps in seconds and geometry in logical pixels.
 - Mirror motion and drawing changes in `ui/physics.js`, `ui/cursor.js` and `ui/handoffs.js` as applicable. Keep the large preview independent of live mouse deformation. It must still play the selected transition.
 - Adobe recognition and drawing live in `src/Adobe`. Keep tool IDs aligned with `ui/tools.txt` and the preview in `ui/adobe.js`. Edit the shared shapes and paths in `ui/marks.cjs` and `ui/choreography.cjs`. Build generates `ui/index.html` and `ui/marks.json`.
+- Keep `src/Adobe/ae-fingerprints.txt` independent of installation paths. It groups the normalized black/white render hashes from `AdobeCatalog.ReadImages` by winning Adobe resource name, sorted ordinally. Preserve alternate scaling and alpha variants, alias priority and the distinction between trim handles and splitters. Never include the source images.
 - For a preference, check validation, defaults, reset, upgrade, preset import/export and the native fallback under `src/App`. Keep English and Russian UI strings in sync, including `ui/en.json`. Preserve existing settings on upgrade.
 
 ## Motion and input

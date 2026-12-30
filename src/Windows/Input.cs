@@ -354,6 +354,7 @@ namespace Hypr
         IntPtr target;
         bool slider,editField;
         int lastPid,cepPid;
+        internal int AdobePid { get { return lastPid; } }
         bool isCep;
         string program;
         IntPtr viewer, viewerRoot, timeline, timelineRoot, aeTimeline, aeTimelineRoot, handRoot;

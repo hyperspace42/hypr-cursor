@@ -12,7 +12,7 @@ if ((Get-FileHash $package -Algorithm SHA256).Hash -ne 'EF128016DD1E51C59178C827
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip=[IO.Compression.ZipFile]::OpenRead((Resolve-Path $package))
 $resources=@('/resource:ui/index.html,studio','/resource:src/App/app.ico,icon','/resource:ui/tools.txt,tools','/resource:ui/marks.json,marks')
-$resources+=@('/resource:ui/replay.html,replay','/resource:ui/en.json,english')
+$resources+=@('/resource:ui/replay.html,replay','/resource:ui/en.json,english','/resource:src/Adobe/ae-fingerprints.txt,ae-fingerprints')
 $refs=@('/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Web.Extensions.dll','/r:Accessibility.dll',
     '/r:System.IO.Compression.dll','/r:Microsoft.VisualBasic.dll')
 $refs+="/lib:$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\WPF"

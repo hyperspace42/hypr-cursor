@@ -333,7 +333,7 @@ namespace Hypr
             return s.context && (app=="ae" && s.aeOn || app=="pr" && s.prOn);
         }
 
-        internal static string CustomCursor(AdobeCatalog catalog,string app,IntPtr cursor,Settings s,ref Input f)
+        internal static string CustomCursor(AdobeCatalog catalog,string app,IntPtr cursor,Settings s,ref Input f,int pid=0)
         {
             if (!s.context) return null;
             string browser=catalog.BrowserCursor(cursor);
@@ -349,7 +349,7 @@ namespace Hypr
             }
             if (browser!=null) return browser;
             if (!AdobeEnabled(s,app)) return null;
-            string kind=catalog.IdentifyResource(app,cursor,out f.prResource);
+            string kind=catalog.IdentifyResource(app,cursor,out f.prResource,pid);
             if(kind=="aeResizeHorizontal")f.timelineDrag=catalog.HorizontalHandle(cursor);
             f.prSelect=kind=="prSelect";
             if (kind=="aeSelect" || f.prSelect) return "dot";
@@ -487,7 +487,7 @@ namespace Hypr
                                 {
                                     if (kind==null && info.flags==1 && info.cursor!=IntPtr.Zero && s.context)
                                     {
-                                        kind=CustomCursor(adobe,mouse.AdobeApp(root),info.cursor,s,ref f);
+                                        kind=CustomCursor(adobe,mouse.AdobeApp(root),info.cursor,s,ref f,mouse.AdobePid);
                                         if(kind=="resize")lastAngle=f.angle;
                                     }
                                     if (kind==null) kind=ShellFallback(info,scene.pointer.IsShell(root));

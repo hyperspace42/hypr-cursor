@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -16,6 +17,7 @@ namespace Hypr
         {
             internal string hash="", name, kind;
             internal bool aeHorizontal;
+            internal int aePid;
             internal string prResource;
             internal readonly string[] matches=new string[2];
             internal string browser;
@@ -32,7 +34,9 @@ namespace Hypr
         readonly Dictionary<string,Raster>[] tools={new Dictionary<string,Raster>(),new Dictionary<string,Raster>()};
         volatile Dictionary<string,string[]> manual=new Dictionary<string,string[]>();
         volatile Dictionary<string,string> browserImages=new Dictionary<string,string>();
-        volatile bool ready;
+        volatile Dictionary<string,string> aeNames;
+        volatile bool ready, loadingAe;
+        int localPid=-1;
         int cachedAt=Environment.TickCount;
         internal bool Ready { get { return ready; } }
 
@@ -40,7 +44,7 @@ namespace Hypr
         AdobeCatalog(bool load)
         {
             if (!load) return;
-            ThreadPool.QueueUserWorkItem(delegate { Load(); ready=true; });
+            ThreadPool.QueueUserWorkItem(delegate { aeNames=ReadFingerprints(); Load("pr",0); ready=true; });
             ThreadPool.QueueUserWorkItem(delegate { browserImages=LoadBrowserImages(); });
         }
 
@@ -72,7 +76,7 @@ namespace Hypr
             return IdentifyResource(app,cursor,out unused);
         }
 
-        internal string IdentifyResource(string app,IntPtr cursor,out string prResource)
+        internal string IdentifyResource(string app,IntPtr cursor,out string prResource,int pid=0)
         {
             // Explicit bindings take precedence over Premiere's contextual drag aliases.
             prResource=null;
@@ -83,11 +87,25 @@ namespace Hypr
             string[] slots;
             if (manual.TryGetValue(image.hash,out slots) && slots[i]!=null)
                 return slots[i]=="" ? null : slots[i];
-            if (!ready) return null;
-            if (image.matches[i]==null)
+            if (!ready && (i!=0 || aeNames==null)) return null;
+            if (image.matches[i]==null || i==0 && image.aePid!=pid)
             {
-                string match=MatchImage(tools[i],image);
-                if(i==0)image.aeHorizontal=match=="aeResizeHorizontal" && (image.name=="ResizeHorizontal" || image.name=="ScaleHorizontal");
+                string match,name;
+                if(i==0 && aeNames!=null && aeNames.TryGetValue(image.hash,out name))
+                {
+                    image.name=name;
+                    match=AdobeTools.Kind("ae",name);
+                }
+                else
+                {
+                    if(i==0 && aeNames!=null && !LocalImagesReady(pid))return null;
+                    match=MatchImage(tools[i],image);
+                }
+                if(i==0)
+                {
+                    image.aePid=pid;
+                    image.aeHorizontal=match=="aeResizeHorizontal" && (image.name=="ResizeHorizontal" || image.name=="ScaleHorizontal");
+                }
                 if(i==1 && match!=null)image.prResource=image.name;
                 image.matches[i]=match ?? (app=="ae"?Splitter(image):null) ?? "";
             }
@@ -208,25 +226,80 @@ namespace Hypr
             }
         }
 
-        void Load()
+        static Dictionary<string,string> ReadFingerprints()
         {
-            string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Adobe");
-            string[] folders;
-            try { folders=Directory.GetDirectories(root,"Adobe *"); }
-            catch (IOException) { return; }
-            catch (UnauthorizedAccessException) { return; }
+            var names=new Dictionary<string,string>(2400,StringComparer.Ordinal);
+            using(var reader=new StreamReader(typeof(AdobeCatalog).Assembly.GetManifestResourceStream("ae-fingerprints")))
+            {
+                string line;
+                while((line=reader.ReadLine())!=null)
+                {
+                    string[] parts=line.Split(' ');
+                    for(int i=1;i<parts.Length;i++)names.Add(parts[i],parts[0]);
+                }
+            }
+            return names;
+        }
+
+        bool LocalImagesReady(int pid)
+        {
+            if(loadingAe)return false;
+            if(pid==localPid)return true;
+            localPid=pid;
+            loadingAe=true;
+            // Do not cache a miss until the matching installation has been indexed.
+            ThreadPool.QueueUserWorkItem(delegate {
+                try { tools[0].Clear(); Load("ae",pid); }
+                finally { loadingAe=false; }
+            });
+            return false;
+        }
+
+        static string CursorFolder(int pid)
+        {
+            if(pid<=0)return null;
+            try
+            {
+                using(var app=Process.GetProcessById(pid))
+                {
+                    string exe=app.MainModule.FileName;
+                    if(!String.Equals(Path.GetFileName(exe),"AfterFX.exe",StringComparison.OrdinalIgnoreCase) ||
+                        exe.StartsWith(@"\\",StringComparison.Ordinal) || new DriveInfo(Path.GetPathRoot(exe)).DriveType!=DriveType.Fixed)return null;
+                    return Path.Combine(Path.GetDirectoryName(exe),"cursors");
+                }
+            }
+            catch(ArgumentException) {}
+            catch(InvalidOperationException) {}
+            catch(System.ComponentModel.Win32Exception) {}
+            catch(IOException) {}
+            catch(UnauthorizedAccessException) {}
+            return null;
+        }
+
+        void Load(string app,int pid)
+        {
             using (var sha=SHA256.Create())
             {
                 var files=new HashSet<string>();
+                if(app=="ae")
+                {
+                    string actual=CursorFolder(pid);
+                    if(actual!=null)ReadImages(app,actual,files,sha);
+                    if(tools[0].Count!=0)return;
+                }
+                string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Adobe");
+                string pattern=app=="ae"?"Adobe After Effects *":"Adobe Premiere Pro *";
+                string[] folders;
+                try { folders=Directory.GetDirectories(root,pattern); }
+                catch (IOException) { return; }
+                catch (UnauthorizedAccessException) { return; }
                 foreach (string folder in folders)
                 {
-                    string product=Path.GetFileName(folder);
-                    if (product.StartsWith("Adobe After Effects ",StringComparison.OrdinalIgnoreCase))
-                        ReadImages("ae",Path.Combine(folder,@"Support Files\cursors"),files,sha);
-                    if (product.StartsWith("Adobe Premiere Pro ",StringComparison.OrdinalIgnoreCase))
+                    if(app=="ae")ReadImages(app,Path.Combine(folder,@"Support Files\cursors"),files,sha);
+                    else
                     {
-                        ReadImages("pr",Path.Combine(folder,@"Settings\Cursor"),files,sha);
-                        ReadImages("pr",Path.Combine(folder,"png"),files,sha);
+                        ReadImages(app,Path.Combine(folder,@"Settings\Cursor"),files,sha);
+                        ReadImages(app,Path.Combine(folder,"png"),files,sha);
                     }
                 }
             }
@@ -251,6 +324,7 @@ namespace Hypr
                 if (kind==null) continue;
                 try
                 {
+                    if(new FileInfo(file).Length>1024*1024)continue;
                     byte[] bytes=File.ReadAllBytes(file);
                     if (!seen.Add(app+name+Convert.ToBase64String(sha.ComputeHash(bytes)))) continue;
                     using (var stream=new MemoryStream(bytes))
@@ -595,6 +669,22 @@ namespace Hypr
                MatchImage(map,LayoutSample(48,4,0xff0000))!=null)
                 throw new InvalidOperationException("Adobe scaled cursor layout or colour");
             var catalog=new AdobeCatalog(false);
+            var index=ReadFingerprints();
+            var portable=new AdobeCatalog(false){aeNames=index};
+            var sample=(IntPtr)1;
+            if(index.Count<2300)throw new InvalidOperationException("Incomplete AE fingerprint index");
+            foreach(var pair in index)
+            {
+                string expected=AdobeTools.Kind("ae",pair.Value);
+                portable.cache[sample]=new Raster {hash=pair.Key};
+                if(!Valid(expected,pair.Key) || portable.Identify("ae",sample)!=expected || portable.localPid!=-1 ||
+                    portable.HorizontalHandle(sample)!=(pair.Value=="ResizeHorizontal" || pair.Value=="ScaleHorizontal"))
+                    throw new InvalidOperationException("Portable AE match "+pair.Value);
+            }
+            string builtIn=portable.Fingerprint(sample);
+            portable.SetBindings(new Dictionary<string,string>{{"aePen",builtIn}});
+            if(portable.Identify("ae",sample)!="aePen" || portable.Identify("pr",sample)!=null)
+                throw new InvalidOperationException("Portable AE binding precedence");
             using (var bitmap=new Bitmap(32,32))
             {
                 using (var g=Graphics.FromImage(bitmap)) g.FillEllipse(Brushes.Red,3,7,9,10);

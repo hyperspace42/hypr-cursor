@@ -215,7 +215,7 @@ Both editors can briefly return the standard Windows arrow while the pointer is 
 
 ### If the wrong tool appears
 
-hypr Cursor matches visible pointers against images from your local Adobe installation in Program Files. It accounts for differences in scale, color, and transparency. For similar tools, it also compares the full image and margins to distinguish zoom directions or regular and ripple trims. Unrecognized visible pointers fall back to a dot. During a recognized layer reorder, the indicator stays visible even if After Effects hides its own pointer.
+hypr Cursor recognizes known After Effects 2026 and 2027 cursors using built-in fingerprints. The index contains no Adobe images. On the first unfamiliar pointer, a background task looks for the cursor files beside the running AfterFX.exe on a local drive. If that location is unavailable, it checks the standard Adobe folder in Program Files. Premiere Pro uses its local cursor images in Program Files. It accounts for differences in scale, color, and transparency. For similar tools, it also compares the full image and margins to distinguish zoom directions or regular and ripple trims. Unrecognized visible pointers fall back to a dot. During a recognized layer reorder, the indicator stays visible even if After Effects hides its own pointer.
 
 In After Effects, hold the left mouse button over a number and drag. The ends of the bar pull apart into two beads while the center stays on the value. Click to edit and the sides draw into the text caret. Changing direction mid-gesture continues from the current shape.
 
