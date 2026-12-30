@@ -60,6 +60,23 @@ for(const input of $('effectsPanel').querySelectorAll('input,#forbidden')){
   input.onfocus=()=>{if(input.matches(':focus-visible'))preview()};
   input.addEventListener(input===row?'click':'change',preview);
 }
+function browserTempo(){
+  const feel=$('feel').value;
+  return clamp(Math.sqrt(+duration.value/400)*(feel==='soft'?1.15:feel==='precise'?.85:1),.75,1.25);
+}
+function browserVideoScale(ms,wake,d){
+  const ramp=t=>smooth(clamp(t));
+  function hide(at){
+    const t=clamp((at-760)/320),rise=Math.sin(Math.PI*Math.min(1,t/.42));
+    return 1+.07*rise*rise-ramp((t-.12)/.88);
+  }
+  if(ms<wake)return hide(ms);
+  const elapsed=ms-wake,age=elapsed/browserTempo();
+  const before=hide(wake),from=Math.max(before,.28,2.4/d);
+  const speed=from===before?(before-hide(wake-.1))/.1:0;
+  const lift=ramp(age/109)*(1+.1*Math.sqrt(+spring.value*.01)*(1-ramp((age-109)/70)));
+  return from+(1-from)*lift+speed*elapsed*clamp(1-elapsed/86)**3;
+}
 function browserAccent(c,kind,elapsed,r,edge){
   const ramp=t=>smooth(clamp(t));
   if(kind==='browserLoadOn'){
@@ -92,6 +109,8 @@ function browserAccent(c,kind,elapsed,r,edge){
   };
   // Alternate a single shortcut with the transition to its opposite.
   const closing=kind==='browserCloseOn'&&cycle%2&&$('browserOpenOn').checked;
+  const restore=kind==='browserOpenOn'&&cycle%2&&$('browserCloseOn').checked;
+  const flex=Math.sqrt(+spring.value/45);
   function bead(x,y,size,alpha){
     if(size<=0||alpha<=0)return;
     const rim=Math.min(edge,.44*size);
@@ -101,26 +120,26 @@ function browserAccent(c,kind,elapsed,r,edge){
       c.beginPath();c.arc(x,y,size-rim/2,0,2*Math.PI);c.stroke();c.restore();
     }
   }
-  if(kind==='browserCloseOn'&&!closing){
+  if(kind==='browserCloseOn'&&!closing||restore&&ms<190){
     const p=ms/470,k=ramp((p-.04)/.76);
     for(const side of [-1,1])bead(side*3.25*r*(1-k),0,.68*r*ramp(p/.2),1-ramp((p-.58)/.24));
     return;
   }
-  function tabStroke(size){
+  function tabStroke(size,rim=.41){
     if(size<=0)return;
     c.save();c.lineJoin='round';
     if(edge){c.strokeStyle=borderColor;c.lineWidth=2*size;c.stroke()}
-    c.strokeStyle=accent;c.lineWidth=2*(size-Math.min(edge,.41*size));c.stroke();
+    c.strokeStyle=accent;c.lineWidth=2*(size-Math.min(edge,rim*size));c.stroke();
     c.restore();
   }
   if(closing&&ms>=350){
     const t=ms-350;
     if(t>=411)return;
     const bump=(a,b,d)=>ease(t,a,b)*(1-ease(t,b,d));
-    const close=ease(t,0,159),run=ease(t,92,346),pull=.114*bump(0,62,162);
+    const close=ease(t,0,159),run=ease(t,92,346),pull=.114*bump(0,62,162)*flex;
     const x=2.48*(1-run)+pull,y=-1.98*(1-run)-.69*Math.sin(Math.PI*run)-pull;
     const arm=.86*(1-close),dye=1-ease(run,.60,1);
-    const width=.437+.326*close-.35*ease(run,.61,1),contact=bump(169,269,411);
+    const width=.437+.326*close-.35*ease(run,.61,1),contact=bump(169,269,411)*flex;
     const shapes=[
       {ax:0,ay:0,bx:0,by:0,width:1+.083*contact,dye:.12*contact,merge:0},
       {ax:x-arm,ay:y,bx:x+arm,by:y,width,dye,merge:.46*Math.sin(Math.PI*run),edge:.41*width}
@@ -130,24 +149,32 @@ function browserAccent(c,kind,elapsed,r,edge){
     return true;
   }
   if(kind==='browserOpenOn'||closing){
-    if(ms>=580)return;
-    const exit=clamp((ms-360)/220),flight=ramp(ms/205),tension=4*flight*(1-flight);
-    const rest=ramp((ms-232)/116),lift=ramp(exit);
-    const bloom=ramp((ms-158)/108)*(1-ramp(exit/.7));
-    const scale=r*ramp(ms/95)*(1-ramp((exit-.31)/.69));
-    const x=r*(2.84*flight-.36*rest+.24*lift),y=r*(-2.34*flight-.46*tension+.36*rest-.57*lift);
-    const arm=scale*(1.02-.16*rest)*bloom,width=scale*(.825-.215*tension-.388*bloom);
-    const tail=scale*1.12*tension*(1-bloom);
+    const age=restore?ms-190:ms,t=restore?age+100:age;
+    if(age>=580)return;
+    const exit=clamp((age-360)/220),flight=ramp(t/205),tension=4*flight*(1-flight);
+    const rest=ramp((t-232)/116),lift=ramp(exit);
+    const bloom=ramp((t-158)/108)*(1-ramp(exit/.7));
+    const scale=r*ramp(t/95)*(1-ramp((exit-.31)/.69));
+    let mix=1,carry=0;
+    if(restore){
+      const tempo=browserTempo();
+      const position=at=>3.25*r*(1-ramp((at/470-.04)/.76));
+      mix=ease(age,0,191*tempo);
+      carry=(position(190)+(position(190)-position(189))*22*tempo*(1-Math.exp(-age/(22*tempo))))*(1-mix);
+      bead(-carry,0,.68*r*(1-mix),1);
+    }
+    const x=carry+mix*r*(2.84*flight-.36*rest+.24*lift),y=mix*r*(-2.34*flight-.46*tension+.36*rest-.57*lift);
+    const arm=mix*scale*(1.02-.16*rest)*bloom,width=lerp(.68*r,scale*(.825-.215*tension-.388*bloom),mix);
+    const tail=mix*scale*1.12*tension*(1-bloom);
     c.beginPath();
     c.moveTo(x-arm,y);c.lineTo(x+arm,y);
     c.moveTo(x,y-arm);c.lineTo(x,y+arm);
     if(tail){c.moveTo(x,y);c.lineTo(x-.86*tail,y+.53*tail)}
-    tabStroke(width);
+    tabStroke(width,restore?.41+.03*(1-ramp(age/104)):.41);
     return;
   }
-  const p=ms/540,dir=Math.floor(cycle/2)%2?-1:1;
-  const turn=cycle%2&&ms>=225,age=ms-225;
-  if(turn?age>=399:p>=1)return;
+  const dir=Math.floor(cycle/3)%2?-1:1,age=ms-225;
+  const turn=cycle%3===1&&age>=0,repeat=cycle%3===2&&age>=0;
   function point(clock){
     let t=clock/540;
     if(turn&&clock>225){
@@ -156,29 +183,35 @@ function browserAccent(c,kind,elapsed,r,edge){
     }
     const wind=ramp(t/.17),land=ramp((t-.62)/.24);
     const k=ramp((t-.12)/.56);
-    return [dir*(-2.55-.42*wind+6.21*k-.62*land),.18*wind-2.64*Math.sin(Math.PI*k)-.34*land];
+    return [dir*(-2.55+5.17*k+flex*(.42*(k-wind)+.62*(k-land))),
+      -.16*k-2.64*Math.sin(Math.PI*k)+flex*(.18*(wind-k)+.34*(k-land))];
   }
-  const [hx,hy]=point(ms),count=turn?12:4;
-  const life=turn?1-ease(age,260,399):ramp(p/.165)*(1-ramp((p-.735)/.265));
-  let x=hx,y=hy;
-  c.beginPath();c.moveTo(r*x,r*y);
-  for(let i=1;i<=count;i++){
-    [x,y]=point(ms-60.48*(turn?life:1)*i/count);
-    c.lineTo(r*x,r*y);
+  function flight(t,keep){
+    const p=t/540;
+    if(turn?age>=399:p>=1)return;
+    const [hx,hy]=point(t),count=r*c.getTransform().a<=6?4:12;
+    const life=turn?1-ease(age,260,399):ramp(p/.165)*(1-ramp((p-.735)/.265));
+    const tail=60.48*(turn?life:1)*keep*clamp(+stretch.value/50);
+    let x=hx,y=hy;
+    c.beginPath();c.moveTo(r*x,r*y);
+    for(let i=1;i<=count;i++){
+      [x,y]=point(t-tail*i/count);
+      c.lineTo(r*x,r*y);
+    }
+    tabStroke(r*(.94-.29*ramp(Math.hypot(x-hx,y-hy)/1.82))*life*keep);
   }
-  const stretch=Math.hypot(x-hx,y-hy);
-  const size=r*(.94-.29*ramp(stretch/1.82))*life;
-  tabStroke(size);
+  if(repeat&&age<112)flight(225+56*(1-Math.exp(-age/56)),1-ramp(age/112));
+  flight(repeat?age:ms,1);
 }
 function selectionSpan(ms,flex){
   const ramp=t=>smooth(clamp(t));
-  return (ramp(ms/164)+.19*flex*ramp(ms/138)*(1-ramp((ms-138)/119)))*(1-ramp((ms-234)/239));
+  return (ramp(ms/164)+.19*flex*ramp(ms/138)*(1-ramp((ms-138)/119)))*(1-ramp((ms-554)/239));
 }
 function shortcutShape(c,p,kind,ms,weight=1){
   const ramp=t=>smooth(clamp(t)),flex=Math.sqrt(+spring.value*.01),r=+radius.value*.5;
   if(kind==='selectAllOn'){
     const all=selectionSpan(ms,flex);
-    const rebound=.095*flex*weight*ramp((ms-413)/51)*(1-ramp((ms-464)/96));
+    const rebound=.095*flex*weight*ramp((ms-733)/51)*(1-ramp((ms-784)/96));
     c.scale(1+rebound,1+rebound);
     return {...p,all,handles:weight};
   }
@@ -220,8 +253,10 @@ function shortcutTone(p,tone){
 }
 function drawShortcut(c,kind,p,scale,cap,tone,ms,q=0,weight=1){
   if(kind==='ctrlDragOn'){
-    const r=+radius.value*.5;
-    paint(c,{...p,offsetX:1.84*r*q,lift:-r*q*(1.15-.56*Math.sin(Math.PI*q)),bead:.81*r*smooth(clamp(q/.78)),
+    const r=+radius.value*.5,{lagX=0,lagY=0}=cap.track?.springValues||{};
+    const inward=.65*Math.min(0,.85*lagX+.53*lagY);
+    paint(c,{...p,offsetX:r*q*(1.84+.55*(lagX-.85*inward)),
+      lift:-r*q*(1.15-.56*Math.sin(Math.PI*q)+.55*(lagY-.53*inward)),bead:.81*r*smooth(clamp(q/.78)),
       dye:smooth(clamp(q)),neck:r*.93*Math.sin(Math.PI*clamp(q))},scale,cap,0,tone);
     return;
   }
@@ -266,19 +301,51 @@ function drawClickEffect(c,back,scale,elapsed,ms){
     c.restore();
   }
 }
+function drawClipboardSequence(c,ms,r,scale,cap){
+  if(!experiment.sequence||ms<experiment.sequence.previewAt)
+    experiment.sequence={...body(),previewAt:0};
+  const b=experiment.sequence,rate=6800/+duration.value;
+  while(b.previewAt<ms){
+    const dt=Math.min(.032,(ms-b.previewAt)*.001);
+    b.previewAt=Math.min(ms,b.previewAt+dt*1000);
+    b.leavingSelection=b.previewAt<176;
+    aim(b,b.previewAt<510?'copy':b.previewAt<900?'paste':'dot');
+    const step=springStep(dt,rate,1-.69*(+spring.value*.01)**.55);
+    stepBody(b,step,step);
+  }
+  if(!b.effect){
+    if(ms===0)drawShortcut(c,'selectAllOn',b.value,scale,cap,cursorTint(),470);
+    else drawDrop(c,cap,false,cursorTint());
+    return;
+  }
+  let p=b.value;
+  if(b.leavingSelection){
+    const {age,weight}=shortcutPulse(ms,{age:470,weight:1,at:0});
+    p=shortcutShape(c,p,'selectAllOn',age,weight);
+  }
+  reactionShape(c,b,r,false,scale,cursorTint(),p);
+}
 function drawExperiment(c,now){
   const {input,start,click}=experiment,kind=click||input.id;
   const enabled=!reduce.matches&&(click?kind!=='releaseOn'||$('releaseOn').checked:input.checked);
   const command=kind==='selectAllOn'||kind==='findOn';
-  const elapsed=reduce.matches?0:Math.max(0,now-start),ms=elapsed%(enabled&&command?3460:2250);
+  const elapsed=reduce.matches?0:Math.max(0,now-start),ms=elapsed%(enabled&&command?kind==='selectAllOn'?4640:3460:2250);
+  if(kind==='selectAllOn'){
+    const label=ms>=2770?'Ctrl+A → Ctrl+C → Ctrl+V':experiment.label;
+    if($('state').textContent!==label)$('state').textContent=label;
+    if(ms<2770)experiment.sequence=null;
+  }
   const ease=(a,b)=>smooth(clamp((ms-a)/(b-a)));
   const d=+radius.value,r=d/2,edge=+$('edge').value;
   const disk=$('diskOn').checked?+$('diskSize').value:0;
   const sliderRoom=kind==='sliderOn'?4.7*d+1.8*+$('gap').value:0;
+  const badge=kind==='languageOn'||kind==='capsOn',unitBadge=clamp(Math.sqrt(r*.25),.94,1.34);
+  const cueHeight=badge?1.9*d+29*unitBadge:0;
   const ring=click==='left'||click==='right'?clamp(d*3.5*+$('hoverSize').value/100,20,50):
     input===ripple||input===followRipple?clamp(d*3.5,20,50):0;
-  const factor=clamp(Math.min((zoom.clientHeight-85)/Math.max(5*d,disk+2*d,sliderRoom,1.32*ring),
-    (zoom.clientWidth-48)/Math.max(7*d,disk+4*d,sliderRoom,1.32*ring+2.4*d)),.5,21);
+  const factor=clamp(Math.min((zoom.clientHeight-85)/Math.max(5*d,disk+2*d,sliderRoom,cueHeight,1.32*ring),
+    badge&&disk?(zoom.clientHeight-145)/(disk+10*unitBadge+r):21,
+    (zoom.clientWidth-48)/Math.max(7*d,disk+4*d,sliderRoom,badge?d+45*unitBadge:0,1.32*ring+2.4*d)),.5,21);
   const unit=zoom.width/zoom.clientWidth,scale=factor*unit;
   const magnification='×'+String(Math.floor(factor*10)/10).replace('.',root.lang==='en'?'.':',');
   if($('factor').textContent!==magnification)$('factor').textContent=magnification;
@@ -309,6 +376,12 @@ function drawExperiment(c,now){
         c.save();c.translate(wave.x,0);drawRipple(c,wave,group,age);c.restore();
       }
     }
+  }else if(badge||kind==='navigationOn'){
+    if(enabled&&badge)c.translate(-7*unitBadge,5*unitBadge+r*.5);
+    if(enabled&&!badge)c.translate(0,-r);
+    halo();
+    if(enabled)drawCuePreview(c,kind,elapsed,r,edge);
+    drawDrop(c,cap,false,cursorTint());
   }else if(kind==='volumeOn'){
     halo();
     if(enabled)drawVolumePreview(c,elapsed,r,edge);
@@ -317,6 +390,7 @@ function drawExperiment(c,now){
     const age=ms-2770,shape={...cap,x:0,y:0};
     halo();
     if(age<0)typingDots(c,r,ease(2250,2540),typingChoice,false,+$('gap').value,0,0,0,0,cursorTint(),now);
+    else if(kind==='selectAllOn'&&age>=470)drawClipboardSequence(c,age-470,r,scale,shape);
     else{
       let p=body().value;
       if(age<192)p=typingToShortcut(p,{kind,style:typingChoice,at:now-age,amount:1},age,1);
@@ -336,13 +410,16 @@ function drawExperiment(c,now){
         Math.max(0,springStep((ms-1380)/1000,25,.86)[0]);
     }
     halo();
-    if(enabled&&(drag?q>0:age>=0&&age<560))drawShortcut(c,kind,p,scale,shape,cursorTint(),age,q);
+    if(enabled&&(drag?q>0:age>=0&&age<shortcutDuration(kind)))drawShortcut(c,kind,p,scale,shape,cursorTint(),age,q);
     else if(p.bar)paint(c,p,scale,shape,0,cursorTint());
     else drawDrop(c,cap,false,cursorTint());
   }else if(kind==='saveOn'){
     halo();
     const age=ms<1330?ms-300:ms-1330;
-    if(enabled&&age>=0&&age<560)drawSave(c,body().value,scale,{...cap,x:0,y:0},age);
+    if(enabled&&age>=0&&age<560){
+      const ink=saveShape(c,body().value,age);
+      paint(c,ink,scale,{...cap,x:0,y:0},0,cursorTint(ink.glow,false));
+    }
     else drawDrop(c,cap,false,cursorTint());
   }else if(kind==='weightOn'){
     const pickup=Math.max(0,ms-350)/1000,release=Math.max(0,ms-1430)/1000;
@@ -363,10 +440,10 @@ function drawExperiment(c,now){
     else {halo();drawDrop(c,cap,false,cursorTint())}
   }else if(kind==='browserVideoOn'){
     c.save();
-    const move=ease(0,440)-ease(1380,1850);
+    const wake=enabled&&Math.floor(elapsed/2250)%2?945:1380;
+    const move=ease(0,440)-ease(wake,wake+470);
     c.translate(d*(2*move-1),d*(.16-.32*move));
-    const t=clamp((ms-760)/320),rise=Math.sin(Math.PI*Math.min(1,t/.42));
-    const size=enabled&&ms<1380?1+.07*rise*rise-smooth(clamp((t-.12)/.88)):1;
+    const size=enabled?browserVideoScale(ms,wake,d):1;
     if(size>=.003){
       c.scale(size,size);
       halo();drawDrop(c,cap,false,cursorTint());

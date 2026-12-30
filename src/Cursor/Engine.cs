@@ -111,7 +111,7 @@ namespace Hypr
         double lastScale, lastFrame;
         IntPtr lastPanel;
         bool moving;
-        double shrinkAt=-1;
+        BrowserVideo video;
         Settings last;
         XY previous;
 
@@ -120,7 +120,7 @@ namespace Hypr
             get
             {
                 if(!pointer.visible)return false;
-                if(shrinkAt>=0 || moving && !state.motion.ambientOnly)return true;
+                if(video.active || moving && !state.motion.ambientOnly)return true;
                 foreach(Ring w in rings)if(w!=null && w.layer.visible)return true;
                 return false;
             }
@@ -148,7 +148,7 @@ namespace Hypr
         }
         internal void Hide()
         {
-            shrinkAt=-1;
+            if(!video.hidden)video=new BrowserVideo();
             sampler.Reset();
             pointer.Hide();
             HideRings();
@@ -156,12 +156,9 @@ namespace Hypr
         internal bool ShrinkVideo(XY point,double now)
         {
             if(!pointer.visible || point.x!=previous.x || point.y!=previous.y)return false;
-            if(shrinkAt<0) { shrinkAt=now; HideRings(); }
-            double t=(now-shrinkAt)/320;
-            if(t>=1)return false;
-            double u=Math.Max(0,(t-.12)/.88), rise=Math.Sin(Math.PI*Math.Min(1,t/.42));
-            double size=1+.07*rise*rise-u*u*(3-2*u);
-            if(size<.003)return false;
+            if(!video.hiding)HideRings();
+            double size=video.Hide(now);
+            if(video.hidden)return false;
             Draw(last,lastFrame,lastScale,point,size);
             return true;
         }
@@ -200,14 +197,24 @@ namespace Hypr
             }
             bool fresh=!pointer.visible;
             bool rescale=lastScale!=scale;
+            bool wasVideo=video.active;
+            if(wasVideo && (!f.browser || !s.browserVideoOn || !s.context || s.reduced || f.taps!=0 ||
+                f.left || f.middle || panel!=lastPanel || s!=last || rescale))video=new BrowserVideo();
             if (fresh)
             {
                 // A brief native cursor gap during navigation must not cancel a tab reaction.
                 bool resume=panel!=IntPtr.Zero && panel==lastPanel && lastScale==scale && s==last &&
                     now-lastFrame<=120 && !f.left && !f.middle &&
-                    (f.browser && state.motion.web.action!=WebAction.None ||
+                    (state.motion.cues.active || f.browser && state.motion.web.Active ||
                      f.kind==state.kind && Motion.Adobe(f.kind));
-                if (!resume) state.Reset(f.p,scale,now);
+                if (!resume)
+                {
+                    // A change of foreground window resets the tool, but the language badge keeps its original clock.
+                    var cue=state.motion.cues;
+                    state.Reset(f.p,scale,now);
+                    if(s==last && now-lastFrame<=180 && cue.label!=null && cue.label.Length==2)
+                        state.motion.cues=cue;
+                }
             }
             else if (rescale || pointer.NeedsRedraw) state.motion.Place(f.p.x/scale,f.p.y/scale);
             lastPanel=panel; lastFrame=now;
@@ -218,10 +225,9 @@ namespace Hypr
                 contrast.Update(f.p,s,now,scale):null;
             changed|=renderer.adaptiveBorder!=border;
             renderer.adaptiveBorder=border;
-            bool presented=shrinkAt>=0 || fresh || rescale || pointer.NeedsRedraw || moving || changed || s!=last ||
+            bool presented=wasVideo || fresh || rescale || pointer.NeedsRedraw || moving || changed || s!=last ||
                 before!=state.kind || f.p.x!=previous.x || f.p.y!=previous.y || f.taps!=0;
-            if(presented)Draw(s,now,scale,f.p);
-            shrinkAt=-1;
+            if(presented)Draw(s,now,scale,f.p,video.Reveal(now,s));
             bool pen=s.context && s.penOn && PointerHistory.Pen(state.kind) && (state.kind[0]=='p'?s.prOn:s.aeOn);
             if (!s.reduced)
             {
@@ -332,11 +338,12 @@ namespace Hypr
         internal IntPtr studio;
         internal volatile int[] scrollRail;
         readonly Action<string> onError;
+        readonly Action<IntPtr,string> onStudioLanguage;
         readonly Thread thread;
         volatile bool stopping;
-        internal Engine(Settings initial,Action<string> failed)
+        internal Engine(Settings initial,Action<string> failed,Action<IntPtr,string> studioLanguage)
         {
-            settings=initial; onError=failed;
+            settings=initial; onError=failed; onStudioLanguage=studioLanguage;
             thread=new Thread(Run) { IsBackground=true, Name="hypr Cursor", Priority=ThreadPriority.AboveNormal };
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
@@ -384,8 +391,8 @@ namespace Hypr
                             if (now>=checkGuard) { visibility.CheckGuard(); checkGuard=now+1000; }
                             Input f=new Input {screenshot=mouse.ScreenshotPressed(s)};
                             int menuRole=0;
-                            bool video=false;
-                            IntPtr target=IntPtr.Zero, root=IntPtr.Zero;
+                            bool video=false,paused=true,localPointer=false;
+                            IntPtr target=IntPtr.Zero, root=IntPtr.Zero, focus=IntPtr.Zero;
                             Pointers.Info info;
                             if (s.enabled && Pointers.Read(out info))
                             {
@@ -399,11 +406,12 @@ namespace Hypr
                                 IntPtr window=Interlocked.CompareExchange(ref studio,IntPtr.Zero,IntPtr.Zero);
                                 target=WindowFromPoint(f.p);
                                 root=GetAncestor(target,2);
-                                IntPtr focus=GetForegroundWindow();
+                                focus=GetForegroundWindow();
                                 var panel=info.flags==1 && info.cursor!=IntPtr.Zero ?
                                     shell.NativePanel(root,focus,f.p) : ShellCursors.Panel.Desktop;
-                                bool paused=policy.Pause(s,root,focus,now);
+                                paused=policy.Pause(s,root,focus,now);
                                 if(!paused)s=policy.Active;
+                                localPointer=!(EyeSampler.Supported && (s.hideScreenshots || s.hideVideo)) && InsideStudio(window,root,f.p);
                                 if(!paused && (panel==ShellCursors.Panel.Shell || panel==ShellCursors.Panel.Overlay))
                                     menuRole=shapes.MenuRole(info.cursor);
                                 if(!paused && panel==ShellCursors.Panel.Overlay && kind==null && !f.left)
@@ -420,7 +428,7 @@ namespace Hypr
                                 else if (shell.Allow(s,info,target,root,f.left,ref kind,now,
                                     f.left && kind==null && s.context && (s.aeOn || s.prOn) ? mouse.AdobeApp(root) : null) &&
                                     (shell.MissingPointer || root!=blocked || now>=retry) &&
-                                    (EyeSampler.Supported && (s.hideScreenshots || s.hideVideo) || !InsideStudio(window,root,f.p)))
+                                    !localPointer)
                                 {
                                     if (kind==null && info.flags==1 && info.cursor!=IntPtr.Zero && s.context)
                                     {
@@ -464,6 +472,8 @@ namespace Hypr
                                 previous=f.p;
                             }
                             else shell.Reset();
+                            mouse.ReadSignals(ref f,s,now,focus,paused,localPointer);
+                            if(localPointer && f.language!=null)onStudioLanguage(root,f.language);
                             bool needTiming=s.enabled && !clock.HighResolution;
                             if (needTiming!=timing)
                             {
@@ -496,6 +506,7 @@ namespace Hypr
                                 // SysDragImage is transparent to WindowFromPoint but can still cover the pointer.
                                 if (scene.pointer.EnsureAbove(root,f.p,now))
                                 {
+                                    if(f.language!=null)mouse.LanguageShown();
                                     blocked=IntPtr.Zero;
                                     visibility.Cover(!shell.MissingPointer);
                                     visibility.Menu(0,s,display.scale);

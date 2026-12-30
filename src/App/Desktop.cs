@@ -125,6 +125,9 @@ namespace Hypr
                 engine.Dispose(); engine=null;
                 if (settings.enabled) settings=settings.Toggle();
                 Fail(settings.T("Custom cursor disabled. ","Живой курсор отключён. ")+message);
+            }),(handle,code)=>Post(()=>{
+                if(!disposed && window!=null && window.IsHandleCreated && window.Handle==handle)
+                    window.Send(prefs.json.Serialize(new {type="inputLanguage",code=code}));
             }));
             if (window!=null) SetWindow(window.Handle);
             if (window!=null) SetDiagnostics(window.diagnostics);

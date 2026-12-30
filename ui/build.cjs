@@ -23,7 +23,7 @@ for(const row of [...tools.ae,...tools.pr]){
 }
 const marks=JSON.stringify(drawings);
 fs.writeFileSync(path.join(__dirname,'marks.json'),marks);
-const parts=['language.js','adobe.js','extras.js','physics.js','handoffs.js','cursor.js','action-preview.js','volume.js','reactions.js','studio.js','diagnostics.js'];
+const parts=['language.js','adobe.js','extras.js','physics.js','handoffs.js','cursor.js','action-preview.js','volume.js','cues.js','reactions.js','studio.js','diagnostics.js'];
 const script="'use strict';\nconst english="+JSON.stringify(JSON.parse(read('en.json')))+",adobeTools="+JSON.stringify(tools)+",adobeMarks="+marks+";\n"+parts.map(file=>read(file)).join('\n;\n');
 let html=read('cursor.html').replace('/*__FONTS__*/',()=>fonts).replace('/*__SCRIPT__*/',()=>script)
   .replace('</style>',()=>['base','studio','extras','catalog','playground','layout'].map(name=>read(name+'.css')).join('\n')+'\n</style>');

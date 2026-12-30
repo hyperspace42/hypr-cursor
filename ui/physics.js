@@ -11,15 +11,18 @@ function recoilTransform(c,x,y,weight){
   const k=weight/Math.sqrt(1+(x*x+y*y)/.0529);
   c.transform(1+k*x,k*y,k*y,1-k*x,0,0);
 }
-function letGo(pull,bounce){
-  const v=springValues,energy=clamp((v.xx+v.yy)/.17),snap=5+(7+2*energy)*bounce;
+function clickRun(motion,now){
+  return motion.run*smooth(clamp((285-(now-motion.lastPress))/180));
+}
+function letGo(pull,bounce,strength){
+  const v=springValues,energy=clamp((v.xx+v.yy)/.17),snap=(5+(7+2*energy)*bounce)*strength;
   speed.pullX=-pull.a*snap;speed.pullY=-pull.b*snap;
-  speed.pop=(4+2*energy)*bounce;
+  speed.pop=(4+2*energy)*bounce*strength;
   const xx=pull.a*(1-energy)+(v.xx-v.yy)/.17*energy;
   const xy=pull.b*(1-energy)+2*v.xy/.17*energy;
   const ratio=Math.min(1,+$('dotDeform').value*.01)/Math.max(1,Math.hypot(xx,xy));
   motion.recoilX=xx*ratio;motion.recoilY=xy*ratio;
-  speed.recoil=(3+4*bounce)*(1+.25*energy);
+  speed.recoil=(3+4*bounce)*(1+.25*energy)*strength;
 }
 function catchWheel(){
   const b=cursorBody;
@@ -32,20 +35,23 @@ function weightSpring(dt){
   return springStep(dt,19,1-.6*Math.sqrt(+spring.value*.01));
 }
 function pointerState(){
-  const springValues={press:0,pop:0,xx:0,xy:0,yy:0,pullX:0,pullY:0,brakeX:0,brakeY:0,recoil:0,lagX:0,lagY:0};
+  const springValues={press:0,pop:0,xx:0,xy:0,yy:0,pullX:0,pullY:0,brakeX:0,brakeY:0,recoil:0,lagX:0,lagY:0,badgeX:0,badgeY:0};
   return {point:{x:0,y:0},springValues,speed:{...springValues},
     trail:[.41,.33,.26].map(f=>({x:0,y:0,vx:0,vy:0,f})),
-    motion:{x:0,y:0,lastX:0,lastY:0,gain:0,travel:0,recoilX:0,recoilY:0,slider:{track:0,slider:0,speed:{slider:0}}}};
+    motion:{x:0,y:0,lastX:0,lastY:0,gain:0,travel:0,recoilX:0,recoilY:0,lastPress:-Infinity,run:0,slider:{track:0,slider:0,speed:{slider:0}}}};
 }
-function advanceTrail(dt,soft,bounce,{motion,point,trail,springValues,speed},cursorBody,custom,over,down,mode){
+function hasFollower(effect){return effect==='busy'||effect==='paste'||effect==='dragCopy'||adobeMarks[effect]?.corner}
+function advanceTrail(dt,soft,bounce,{motion,point,trail,springValues,speed,tools},cursorBody,custom,over,down,mode,now){
   const style=$('feel').value,tempo=style==='soft'?1.32:style==='precise'?.67:1;
   const inertia=!custom||!over||soft?0:+stretch.value/100;
   const deform=+$('dotDeform').value*.01;
   const vx=(point.x-motion.lastX)/dt,vy=(point.y-motion.lastY)/dt;
   const track=motion.slider;
   track.active=custom&&over&&!soft&&mode==='slider'&&$('sliderOn').checked;
-  if(!track.active)track.slider=track.track=track.speed.slider=0;
-  const sliding=track.active&&stepSlider(track,down&&motion.held?vx:null,dt,bounce);
+  if(soft||!custom||!over||!$('sliderOn').checked)track.slider=track.track=track.speed.slider=0;
+  const sliding=track.active?stepSlider(track,down&&motion.held?vx:null,dt,bounce):
+    (track.slider||track.speed.slider)&&integrate(track,track.speed,{slider:0},'slider',springStep(dt,28,.82));
+  if(!track.active)track.track=0;
   motion.lastX=point.x;motion.lastY=point.y;
   const dx=point.x-motion.x,dy=point.y-motion.y,dist=Math.hypot(dx,dy);
   const amount=soft||!over||dist<.06?1:1-Math.exp(-dt/(.023*tempo));
@@ -78,14 +84,25 @@ function advanceTrail(dt,soft,bounce,{motion,point,trail,springValues,speed},cur
   }
   const force=soft||!custom||!over?0:.17*smooth(clamp((velocity-65)/600))*(1-.46*smooth(motion.travel));
   const k=force/Math.max(.001,dist*dist);
-  const target={press:+down,pop:0,xx:dx*dx*k,xy:dx*dy*k,yy:dy*dy*k};
-  const flex=+$('otherDeform').value*.01;
-  if(!soft&&over&&custom&&flex&&(cursorBody.nextEffect==='busy'||cursorBody.effect==='busy'&&cursorBody.value.reaction)){
-    const weight=-clamp(flex,0,1.35)*amount/Math.hypot(dist*amount,dt*460);
-    const follow=springStep(dt,48/tempo,1-.34*Math.sqrt(bounce)),lag={lagX:dx*weight,lagY:dy*weight};
-    integrate(springValues,speed,lag,'lagX',follow);
-    integrate(springValues,speed,lag,'lagY',follow);
+  const target={press:down?1-.22*clickRun(motion,now):0,pop:0,xx:dx*dx*k,xy:dx*dy*k,yy:dy*dy*k};
+  const flex=+$('otherDeform').value*.01,delay=+$('followDelay').value;
+  let following=false;
+  const badge=!soft&&over&&custom&&flex&&delay&&cursorBody.cues?.active;
+  if(!soft&&over&&custom&&flex&&delay&&(tools||cursorBody.cues?.active||cursorBody.navigation||springValues.duplicate>0||
+    shortcutOn==='saveOn'||outgoing.has('saveOn')||hasFollower(cursorBody.nextEffect)||hasFollower(cursorBody.effect)&&cursorBody.value.reaction)){
+    const weight=-clamp(flex,0,1.35)*amount/Math.hypot(dist*amount,dt*460*65/delay);
+    const rate=1550/(tempo*delay),damping=1-.34*Math.sqrt(bounce);
+    const follow=springStep(dt,rate,damping),lag={lagX:dx*weight,lagY:dy*weight};
+    following=integrate(springValues,speed,lag,'lagX',follow);
+    following=integrate(springValues,speed,lag,'lagY',follow)||following;
+    if(badge){
+      const step=springStep(dt,rate/1.2,damping);
+      lag.badgeX=lag.lagX;lag.badgeY=lag.lagY;
+      following=integrate(springValues,speed,lag,'badgeX',step)||following;
+      following=integrate(springValues,speed,lag,'badgeY',step)||following;
+    }
   }else springValues.lagX=springValues.lagY=speed.lagX=speed.lagY=0;
+  if(!badge)springValues.badgeX=springValues.badgeY=speed.badgeX=speed.badgeY=0;
   if(down&&!motion.held){motion.pressX=point.x;motion.pressY=point.y}
   motion.held=down;
   motion.dragging=down&&(motion.dragging||Math.hypot(point.x-motion.pressX,point.y-motion.pressY)>4);
@@ -102,7 +119,7 @@ function advanceTrail(dt,soft,bounce,{motion,point,trail,springValues,speed},cur
     const axis=brake/Math.max(.04,dist*dist);
     target.brakeX=(dy*dy-dx*dx)*axis;target.brakeY=-2*dx*dy*axis;
   }
-  return {moving:amount<1||motion.gain>0||sliding,target,tempo};
+  return {moving:amount<1||motion.gain>0||sliding||following,target,tempo};
 }
 
 function elasticStep(dt,tempo,bounce){
@@ -111,13 +128,13 @@ function elasticStep(dt,tempo,bounce){
 function advanceStudy(state,dt,bounce){
   // The camera follows most of the travel. Feed the full distance to the live trail solver.
   state.time+=dt;
-  const once=state.control==='otherDeform',remaining=state.stopAt-state.time;
-  const moving=once?remaining>.4:['feel','dotDeform','stretch'].includes(state.control);
+  const delay=state.control==='followDelay',once=delay||state.control==='otherDeform',remaining=state.stopAt-state.time;
+  const moving=once?remaining>(delay?.68:.4):['feel','dotDeform','stretch'].includes(state.control);
   state.travel=lerp(state.travel,+moving,1-Math.exp(-dt/(moving?.1:.065)));
   if(once&&remaining<=0){
     state.travel=state.point.x=state.point.y=0;
     state.still=true;
-    for(const key of ['xx','xy','yy','brakeX','brakeY'])state.springValues[key]=state.speed[key]=0;
+    for(const key of ['xx','xy','yy','brakeX','brakeY','lagX','lagY'])state.springValues[key]=state.speed[key]=0;
     return;
   }
   const t=state.time*4.45;

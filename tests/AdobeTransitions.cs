@@ -4,6 +4,36 @@ namespace Hypr
 {
     internal sealed unsafe partial class Renderer
     {
+        static void CheckSampleBorder()
+        {
+            var renderer=new Renderer();
+            var s=new Settings {diskOn=false,outline="auto",color="#ffffff",accent="#000000",reduced=true};
+            var m=new Motion();
+            m.Reset(0,0);
+            m.Tick(s,"aePen",0,0,false,0,0,0,0,.01);
+            m.picked=0x777777;
+            Tests.Raster(renderer,m,s,0);
+            int last=renderer.outline.r;
+            if(last!=118)throw new InvalidOperationException("Hidden sample changed the outline");
+            s.reduced=false;
+            for(int i=1;i<=240;i++)
+            {
+                m.Tick(s,"aePick",0,0,false,0,0,0,i*1000d/240,1d/240);
+                Tests.Raster(renderer,m,s,i*1000d/240);
+                int shade=renderer.outline.r;
+                if(Math.Abs(shade-last)>18)throw new InvalidOperationException("Picker flashed on entry");
+                last=shade;
+            }
+            if(last>=55)throw new InvalidOperationException("Grey sample merged with its rim");
+            for(int i=100;i<160;i++)
+            {
+                m.picked=i*0x010101;
+                Tests.Raster(renderer,m,s,1000);
+                if(Math.Abs(renderer.outline.r-last)>5)throw new InvalidOperationException("Picker flashed on a grey ramp");
+                last=renderer.outline.r;
+            }
+        }
+
         static void CheckToolDrags()
         {
             var renderer=new Renderer();
@@ -32,6 +62,15 @@ namespace Hypr
                             pen ? Math.Abs(line.a+2.76)>.03 || Math.Abs(line.b+2.07)>.03 :
                             drag.travel<.2 || drag.travel>.26)
                             throw new InvalidOperationException("Adobe drag direction "+kind+" "+hz);
+                        var body=model.b;
+                        string next=rotate?(kind=="prRotate"?"pr3DRotate":"aeCamera"):pen?kind.Substring(0,2)+"Pick":
+                            kind=="prSlip"?"prSlide":kind=="prSlide"?"prSlip":kind=="aeTrim"?"aeSlip":"aeTrim";
+                        model.b=new Body {effect=kind,nextEffect=next,value=body.value};
+                        model.b.Retarget();
+                        model.b.phaseSeconds=ToolSeconds(kind,next,options.duration);
+                        model.b.toolProgress=.25;
+                        CheckReversal(renderer,model,options);
+                        model.b=body;
                     }
                     if(i==hz && (rotate?drag.turn<2.9:pen?drag.tangentX<.95:drag.travel>-.9))
                         throw new InvalidOperationException("Adobe drag reversal "+kind);
@@ -103,13 +142,206 @@ namespace Hypr
             }
         }
 
+        static int ToolArea(byte[] frame)
+        {
+            int area=0;
+            for(int i=3;i<frame.Length;i+=4)area+=frame[i];
+            return area;
+        }
+
+        static int CheckReversal(Renderer renderer,Motion m,Settings options)
+        {
+            var frame=Tests.Raster(renderer,m,options,500);
+            m.b.nextEffect=m.b.toolFrom;m.b.Retarget();
+            var reversed=Tests.Raster(renderer,m,options,500);
+            for(int i=0;i<frame.Length;i++)
+                if(Math.Abs(reversed[i]-frame[i])>1)
+                    throw new InvalidOperationException("Reversal moved "+m.b.toolFrom+" to "+m.b.effect);
+            if(frame[4*(40*80+40)+3]!=255)throw new InvalidOperationException("Adobe reversal lost its hotspot");
+            return ToolArea(frame);
+        }
+
+        static void CheckToolSilhouettes()
+        {
+            var renderer=new Renderer();
+            var options=new Settings {diskOn=false,reduced=true};
+            const int center=4*(40*80+40);
+            foreach(string kind in new[]{"aeStopwatch","prCursorID-2","prNo","aeNoZoom"})
+            {
+                var m=new Motion();
+                m.Tick(options,kind,0,0,false,0,0,0,0,.005);
+                var frame=Tests.Raster(renderer,m,options);
+                int rim=kind=="aeNoZoom"?4*(20*80+60):center-4*80*(kind=="prNo"?17:20);
+                if(frame[center+2]<180 || frame[rim+3]<220)
+                    throw new InvalidOperationException("Adobe symbol collapsed to a dot: "+kind);
+            }
+            var blade=new Motion();
+            blade.Tick(options,"prRazorNA",0,0,false,0,0,0,0,.005);
+            var still=Tests.Raster(renderer,blade,options);
+            var ring=renderer.strokes[2];var slash=renderer.strokes[3];
+            options.reduced=false;
+            blade.springValues.lagX=.8;blade.springValues.lagY=-.6;
+            Tests.Raster(renderer,blade,options);
+            double dx=renderer.strokes[2].x-ring.x,dy=renderer.strokes[2].y-ring.y;
+            if(!AdobeFollower("prRazorNA") || AdobeFollower("prRazor") || dx<.25 || dy>-.2 ||
+                Math.Abs(renderer.strokes[3].a-slash.a-dx)+Math.Abs(renderer.strokes[3].y-slash.y-dy)>.0001)
+                throw new InvalidOperationException("The whole unavailable badge should follow the blade");
+            options.otherDeform=0;
+            var fixedBlade=Tests.Raster(renderer,blade,options);
+            for(int i=0;i<still.Length;i++)if(still[i]!=fixedBlade[i])
+                throw new InvalidOperationException("Badge motion ignored zero deformation");
+            options=new Settings {diskOn=false,reduced=true};
+            foreach(string pair in new[]{"aePen:aePick","prPenAdd:prPick","aeTrim:aeSlip","aeOrbit:aeDolly",
+                "aePen:aeDirectionHandleSelection","prPenAdd:prDirectionHandleSelection","aeEditAnchor:aeFeather",
+                "prMultiSelectLeft:prMultiSelectRight","aeLensIn:aeNoZoom","aeLensOut:aeNoZoom",
+                "aeCamera:aeDolly","aeResizeHorizontal:aeVerticalTextBox","prResizeHorizontal:prHorizontalText",
+                "prIn:prSlip","prOut:prSlip","prRollingTrim:prSlip","prSlipNA:prSlideNA",
+                "prIn:prSlide","prRollingTrim:prSlide","aeResizeHorizontal:aeLensIn","aePen:aeResizeHorizontal",
+                "prResizeVertical:prSingleTransitionCenter","prCursorID-5:prUIFInsert","prCursorID-2:prNo"})
+            {
+                string[] tools=pair.Split(':');
+                int minimum=int.MaxValue;
+                foreach(string tool in tools)
+                {
+                    var end=new Motion();
+                    end.Tick(options,tool,0,0,false,0,0,0,0,.005);
+                    minimum=Math.Min(minimum,ToolArea(Tests.Raster(renderer,end,options)));
+                }
+                for(int direction=0;direction<2;direction++)
+                {
+                    var m=new Motion();
+                    m.Tick(options,tools[direction],0,0,false,0,0,0,0,.005);
+                    m.b.nextEffect=tools[1-direction];m.b.Retarget();
+                    m.b.phaseSeconds=ToolSeconds(m.b.toolFrom,m.b.effect,options.duration);
+                    m.b.toolProgress=.5;
+                    if(CheckReversal(renderer,m,options)<.8*minimum)
+                        throw new InvalidOperationException("Lost the body of "+pair);
+                    if(tools[1]=="aeNoZoom")
+                    {
+                        var rim=renderer.strokes[2];
+                        if(!rim.arc || rim.x<1 || rim.y>-.9 || rim.a<1.3 || rim.w<.35)
+                            throw new InvalidOperationException("Lens rim failed to become the disabled mark");
+                    }
+                    if(pair=="prMultiSelectLeft:prMultiSelectRight")
+                    {
+                        var a=renderer.strokes[2];var b=renderer.strokes[3];
+                        if(Math.Abs(a.x+b.x)>2.8 || Math.Abs(b.x-a.x-1.58)>.001 || a.y>-3.6 || a.w<.4 || b.w<.4)
+                            throw new InvalidOperationException("Multi Select duplicated its bars on a reversal");
+                    }
+                }
+            }
+        }
+
+        static void CheckCaretTools()
+        {
+            var renderer=new Renderer();
+            var options=new Settings {diskOn=false,shadowOn=false,outline="#ffffff",size=8,edge=1.3,duration=400};
+            foreach(string kind in new[]{"aeHand","prHand","aePick","prPick"})
+            {
+                var m=new Motion {picked=0xf49b33};
+                bool down=kind.EndsWith("Pick",StringComparison.Ordinal);
+                options.reduced=true;
+                m.Tick(options,"text",0,0,false,0,0,0,0,.005);
+                options.reduced=false;
+                var frame=Tests.Raster(renderer,m,options,0);
+                int area=ToolArea(frame);
+                double now=0;
+                // Interrupt a real 60 Hz caret spring after four frames and a partial fifth.
+                while(now<76)
+                {
+                    bool click=down && now==0;
+                    double dt=Math.Min(1000d/60,76-now);
+                    now+=dt;
+                    if(click)m.Press(now);
+                    m.PickAge(now,click,down,false);
+                    m.Tick(options,kind,0,0,down,0,0,0,now,dt*.001);
+                    frame=Tests.Raster(renderer,m,options,now);
+                    if(ToolArea(frame)<.75*area || frame[4*(40*80+40)+3]!=255)
+                        throw new InvalidOperationException("Caret collapsed before "+kind);
+                }
+                if(down)
+                {
+                    m.Release(options,now);
+                    while(m.b.value.reaction>0 && now<400)
+                    {
+                        now+=1000d/60;
+                        m.PickAge(now,false,false,false);
+                        m.Tick(options,"text",0,0,false,0,0,0,now,1d/60);
+                    }
+                    frame=Tests.Raster(renderer,m,options,now);
+                    m.picked=-1;
+                    var clean=Tests.Raster(renderer,m,options,now);
+                    for(int i=0;i<frame.Length;i++)if(frame[i]!=clean[i])
+                        throw new InvalidOperationException("Caret inherited a stale "+kind+" sample");
+                    continue;
+                }
+                m.Tick(options,kind+"PointSlider",0,0,false,0,0,0,now+.01,.00001);
+                var next=Tests.Raster(renderer,m,options,now+.01);
+                int change=0;
+                for(int i=0;i<frame.Length;i++)change+=Math.Abs(next[i]-frame[i]);
+                if(change>.35*ToolArea(frame))
+                    throw new InvalidOperationException("Slider flashed on a text to "+kind+" interruption");
+            }
+        }
+
+        static void CheckToolInterruptions()
+        {
+            var renderer=new Renderer();
+            var options=new Settings {diskOn=false,duration=400};
+            foreach(string route in new[]{"aeVerticalTextBox:aeTextEdit:aeHandPointSlider",
+                "aeLensIn:aeLensOut:aeNoZoom","aeNoZoom:aeLensOut:aeLensIn",
+                "aeResizeHorizontal:aeRotate:aeHandPointSlider","aeResizeHorizontal:aeTrim:aeHandPointSlider",
+                "aeResizeHorizontal:aeVerticalTextBox:aePen","prSlip:prRollingTrim:prIn",
+                "prIn:prSingleTransitionCenter:prResizeVertical","prHand:prIn:prSlide","prPick:prHand:prAudioFade"})
+            foreach(double cut in new[]{.1,.25,.5,.75,.99})
+            {
+                var tools=route.Split(':');
+                var m=new Motion();
+                options.reduced=true;
+                m.Tick(options,tools[0],0,0,false,0,0,0,0,.005);
+                options.reduced=false;
+                m.b.nextEffect=tools[1];m.b.Retarget();
+                m.b.phaseSeconds=ToolSeconds(tools[0],tools[1],options.duration);
+                m.b.toolProgress=cut;
+                var frame=Tests.Raster(renderer,m,options,500);
+                m.b.nextEffect=tools[2];m.b.Retarget();
+                // Zero progress cannot catch a track that appears at the first positive share.
+                m.b.toolProgress=AdvanceTool(m.b,options.duration,.001);
+                var next=Tests.Raster(renderer,m,options,501);
+                int change=0;
+                for(int i=0;i<frame.Length;i++)change+=Math.Abs(next[i]-frame[i]);
+                if(change>.35*ToolArea(frame) || next[4*(40*80+40)+3]!=255)
+                    throw new InvalidOperationException("Adobe interruption flashed at "+cut+" in "+route);
+            }
+            var pick=new Motion {picked=0xf49b33};
+            options.reduced=true;
+            pick.Tick(options,"aePick",0,0,false,0,0,0,0,.005);
+            options.reduced=false;
+            pick.PickAge(0,true,false,false);
+            foreach(int at in new[]{117,202})
+            {
+                var frame=Tests.Raster(renderer,pick,options,at);
+                bool click=at==202;
+                double age=pick.PickAge(at,click,click,!click);
+                var next=Tests.Raster(renderer,pick,options,at);
+                if(click?age!=0:age<=440)throw new InvalidOperationException("Picker sample time changed");
+                for(int i=0;i<frame.Length;i++)if(Math.Abs(next[i]-frame[i])>1)
+                    throw new InvalidOperationException("Picker fill jumped during a second press");
+            }
+        }
+
         internal static void CheckToolBridges()
         {
+            CheckSampleBorder();
             CheckToolDrags();
             CheckNumberPace();
-            if(Math.Abs(ToolSeconds("aePen","aePick",560)-.2296)>.0001 ||
-                Math.Abs(ToolSeconds("aeHandPointSlider","aeResizeHorizontal",560)-.207)>.0001 ||
-                Math.Abs(ToolSeconds("prHandPointSlider","prResizeHorizontal",560)-.207)>.0001)
+            CheckToolSilhouettes();
+            CheckCaretTools();
+            CheckToolInterruptions();
+            if(Math.Abs(ToolSeconds("aePen","aeEditAnchor",560)-.2296)>.0001 ||
+                Math.Abs(ToolSeconds("aePen","aePick",560)-.25)>.0001 ||
+                Math.Abs(ToolSeconds("aeHandPointSlider","aeResizeHorizontal",560)-.268)>.0001 ||
+                Math.Abs(ToolSeconds("prHandPointSlider","prResizeHorizontal",560)-.268)>.0001)
                 throw new InvalidOperationException("Adobe tool timing");
             foreach(var sequence in new[]{new[]{"aePen","aePick","aePen"},new[]{"prRazor","prRazorNA","prSlip"}})
             {
@@ -134,6 +366,7 @@ namespace Hypr
             var renderer=new Renderer{p=new Pose(),body=new Body(),motion=new Motion(),settings=new Settings()};
             foreach(var pair in drawings)
             {
+                if(pair.Value.corner!=0)Physics34Tests.Modifier(pair.Key);
                 if(!pair.Key.StartsWith("ae",StringComparison.Ordinal))continue;
                 Drawing twin;
                 if(drawings.TryGetValue("pr"+pair.Key.Substring(2),out twin) && twin.motion!=pair.Key)

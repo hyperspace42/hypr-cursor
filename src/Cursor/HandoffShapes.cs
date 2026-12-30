@@ -53,8 +53,8 @@ namespace Hypr
             public double r, edge, extent;
             public double oval, rx, ry, transfer, tx, ty, shade;
             public double stem, stemR, gradient, hot, heat, span, toDot;
-            public double flowMix, flow, power, gradientMix;
-            public double returnMix, returnStem, returnRadius;
+            public double flowMix, flow, power, gradientMix, bias;
+            public double returnMix, returnStem, returnRadius, returnAngle;
         }
         readonly Part[] parts = new Part[5];
         Shape shape;
@@ -95,8 +95,11 @@ namespace Hypr
             double e=(shape.extent+.25)*r;
             Tile tile=Bounds(-e,-e,e,e);
             int n=samples;
-            double lo=-shape.flow*.452, hi=shape.flow*.548;
+            double bias=shape.bias;
+            var wheelColor=new WheelColor(bias,0);
+            double lo=shape.flow*(.048*bias-.5), hi=lo+shape.flow;
             double radius=shape.returnRadius,stem=shape.returnStem;
+            double ca=Math.Cos(shape.returnAngle),sa=Math.Sin(shape.returnAngle);
             double tint=radius>0?Clamp(stem/radius):0;
             double edge=Math.Min(shape.edge,radius*Lerp(.46,.3,tint));
             for(int j=tile.top;j<tile.bottom;j++,tile.x+=n*tile.bx,tile.y+=n*tile.by)
@@ -129,25 +132,33 @@ namespace Hypr
                         if(shape.gradientMix>0 || shape.flowMix>0)
                         {
                             double tip=Clamp(y,lo,hi), z=(tip-lo)/shape.flow;
-                            double extra=Clamp(shape.power)*(.23*Smooth((z-.18)/.78)+.042*Smooth(1-z/.4));
+                            double extra=Clamp(shape.power)*wheelColor.Taper(z);
                             d=Lerp(d,Norm(x,y-tip)-1-extra,shape.flowMix);
-                            dye=Lerp(dye,Smooth(z*1.32-.12)*Clamp(shape.power),shape.gradientMix);
+                            dye=Lerp(dye,wheelColor.Dye(z)*Clamp(shape.power),shape.gradientMix);
                             trim=Lerp(trim,Math.Min(.46,shape.edge),shape.flowMix);
                         }
-                        if(shape.returnMix>0)d=Lerp(d,Norm(x,Math.Max(0,Math.Abs(y)-stem))-radius,shape.returnMix);
+                        double targetY=y;
+                        if(shape.returnMix>0)
+                        {
+                            targetY=x*sa+y*ca;
+                            d=Lerp(d,Norm(x*ca-y*sa,Math.Max(0,Math.Abs(targetY)-stem))-radius,shape.returnMix);
+                        }
                         double outer=Clamp(.5-units*d);
                         if(outer==0)continue;
                         if(shape.transfer>0)dye=Lerp(dye,Smooth(shape.shade+x*shape.tx-y*shape.ty),shape.transfer);
                         if(shape.gradient>0)
                         {
                             double shaft=Smooth(.34-y/(shape.stem+shape.stemR));
+                            if(ink.history.amount>0)shaft=ink.history.Tint(shaft,y/((shape.stem+shape.stemR)*.78));
                             if(shape.heat>0)shaft=Lerp(shaft,Smooth(1.43-Math.Abs(y-shape.hot)/shape.span),shape.heat);
                             dye=Lerp(dye,shaft*(1-shape.toDot),shape.gradient);
                             trim=Lerp(trim,Math.Min(shape.edge,Lerp(.3*shape.stemR,.46,shape.toDot)),shape.gradient);
                         }
                         if(shape.returnMix>0)
                         {
-                            dye=Lerp(dye,tint*Smooth(.34-y/(stem+radius)),shape.returnMix);
+                            double shaft=Smooth(.34-targetY/(stem+radius));
+                            if(ink.history.amount>0)shaft=ink.history.Tint(shaft,targetY/((stem+radius)*.78));
+                            dye=Lerp(dye,tint*shaft,shape.returnMix);
                             trim=Lerp(trim,edge,shape.returnMix);
                         }
                         double inner=Clamp(.5-units*(d+trim));
@@ -167,11 +178,12 @@ namespace Hypr
         {
             BeginShape(r);
             double t=h.ms;
+            double pinch=ink.selection*Math.Min(1,settings.otherDeform*.01);
             if(h.path=="pan")PanDrop(h,r);
             else
             {
                 double ratio=Math.Sqrt(settings.size/6)/r;
-                shape.stem=6.8*ratio; shape.stemR=2.5*ratio;
+                shape.stem=6.8*ratio*(1-.26*pinch); shape.stemR=2.5*ratio*(1+.14*pinch);
                 double phase=.008*h.TypingClock;
                 double lift=.12*(xx+yy);
                 TypingLayout(r,Lerp(h.amount,1,Glide(t,0,120)),phase,0,xx+lift,xy,yy+lift);
@@ -188,15 +200,15 @@ namespace Hypr
                 if(h.path=="text")TypingCaret(t,center);
                 else if(h.path=="paste")TypingPaste(t,center,h.toDot);
                 else TypingRest(t,center);
-                if(h.settle>0)
-                {
-                    shape.returnMix=Smooth(h.settle);
-                    shape.returnStem=p.bar/r;
-                    shape.returnRadius=Math.Max(1,p.diameter*.5)/r;
-                    shape.extent=Math.Max(shape.extent,shape.returnStem+shape.returnRadius);
-                    tr.Apply(1+(xx-.34*yy)*shape.returnMix,1.34*xy*shape.returnMix,
-                        1.34*xy*shape.returnMix,1+(yy-.34*xx)*shape.returnMix);
-                }
+            }
+            if(h.settle>0)
+            {
+                shape.returnMix=h.path=="pan"?Smooth((h.settle-.27)/.73):Smooth(h.settle);
+                shape.returnStem=p.bar*(1-.26*pinch)/r;
+                shape.returnRadius=Math.Max(1,p.diameter*.5)*(1+.14*pinch)/r;
+                shape.extent=Math.Max(shape.extent,shape.returnStem+shape.returnRadius);
+                tr.Apply(1+(xx-.34*yy)*shape.returnMix,1.34*xy*shape.returnMix,
+                    1.34*xy*shape.returnMix,1+(yy-.34*xx)*shape.returnMix);
             }
             FillShape();
         }
@@ -220,9 +232,11 @@ namespace Hypr
             }
         }
 
+        internal static double CaretImpulse(double t) { return Bump(t,162,315,495); }
+
         void TypingCaret(double t,Glyph center)
         {
-            double growth=Glide(t,92,375), impulse=Bump(t,162,315,495);
+            double growth=Glide(t,92,375), impulse=CaretImpulse(t);
             double w=Lerp(center.size,shape.stemR,growth)+.035*Bump(t,62,174,268)-.025*impulse;
             double reach=shape.stem*growth+.128*impulse+center.h;
             double tint=center.tint*(1-Glide(t,77,327));
@@ -282,23 +296,25 @@ namespace Hypr
         void PanDrop(Handoff h,double r)
         {
             double t=h.ms;
-            double angle=Math.Atan2(-h.x,h.y);
+            double angle=shape.returnAngle=h.bearing;
             tr.Rotate(angle);
             // Start the four marks on the nearest cardinal axes even during diagonal travel.
-            double align=(Math.Round(angle/(Pi*.5))*Pi*.5-angle)*(1-Glide(t,0,253));
-            double power=shape.power=Clamp(Norm(h.x,h.y),.1,1.22);
-            double length=12.4*Math.Pow(r/3,.55)*settings.scrollSize*.01*power*.86/r;
+            double align=(h.origin-angle)*(1-Glide(t,0,253));
+            shape.bias=h.bias;
+            double power=shape.power=Clamp(h.power,.1,1.22);
+            double length=WheelLength(r,power,0)/r;
             double reach=.65*Glide(t,93,393);
             Bar(0,-reach,0,reach,1,0);
             double side=Glide(t,0,274), front=Glide(t,87,388);
             double start=1.16+1.28*h.amount;
+            double tuck=1-Smooth(h.settle/.79),trail=1-Smooth((h.settle-.10)/.82);
             for(int i=-1;i<=1;i+=2)
             {
-                Arc(Lerp(start,.32,side),(i==1?0:Pi)+align,.21*h.amount*(1-side),(.44-.102*side)*h.amount,
+                Arc(tuck*Lerp(start,.32,side),(i==1?0:Pi)+align,.21*h.amount*(1-side),(.44-.102*side)*h.amount,
                     1-Glide(t,76,237),.6*Bump(t,27,135,275),.1672);
-                double tip=length*(i==1?.548:.452);
-                Arc(Lerp(start,tip,front),i*Pi/2+align,.21*h.amount*(1-front),
-                    Lerp(.44*h.amount,i==1?1.125:.964,front),i==1?1:1-Glide(t,161,357),
+                double tip=length*(.5+.048*i*h.bias);
+                Arc(trail*Lerp(start,tip,front),i*Pi/2+align,.21*h.amount*(1-front),
+                    Lerp(.44*h.amount,1.0445+.0805*i*h.bias,front),1-(.5-.5*i*h.bias)*Glide(t,161,357),
                     .67*Bump(t,102,238,394),Lerp(.1672,shape.edge,front));
             }
             shape.gradientMix=Glide(t,158,406);

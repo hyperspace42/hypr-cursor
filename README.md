@@ -2,19 +2,21 @@
 
 An animated cursor for Windows 10 and 11. One dot stretches into a drop as you scroll, splits into three beads as you type and picks up the color under the After Effects eyedropper. The click stays exactly where you point.
 
-[**Download 3.3 for Windows x64**](https://github.com/hyperspace42/hypr-cursor/releases/download/v3.3.0/hypr-Cursor-3.3.0-Windows-x64.zip) · [Release notes](https://github.com/hyperspace42/hypr-cursor/releases/tag/v3.3.0) · [User guide](docs/guide.md) · [Build and test](#build-and-test)
+[**Download 3.5 for Windows x64**](https://github.com/hyperspace42/hypr-cursor/releases/download/v3.5.0/hypr-Cursor-3.5.0-Windows-x64.zip) · [Release notes](https://github.com/hyperspace42/hypr-cursor/releases/tag/v3.5.0) · [User guide](docs/guide.md) · [Build and test](#build-and-test)
 
-[![hypr Cursor 3.3 in motion. Watch the dot react to clicks, scrolling, typing, shortcuts, window movement and Adobe editing tools.](docs/cursor-in-motion.gif)](docs/cursor-in-motion.mp4)
+[![hypr Cursor 3.5 in motion. Watch the dot react to scrolling, typing, shortcuts, loading, side buttons and Adobe tools.](docs/cursor-in-motion.gif)](docs/cursor-in-motion.mp4)
 
-[**Watch all 26 scenes** · 71 seconds · 60 fps](docs/cursor-in-motion.mp4)
+[**Watch all 29 scenes** · 79 seconds · 60 fps](docs/cursor-in-motion.mp4)
 
-Windows at 0:00 · Browser tabs at 0:52 · After Effects at 0:55 · Premiere Pro at 1:04
+Windows at 0:00 · Browser tabs at 0:57 · After Effects at 1:00 · Premiere Pro at 1:09
 
-## What's new in 3.3
+## What's new in 3.5
 
-- **Preview a gesture.** Open **Effects → Mouse** and choose a left, right or middle click, a long press, or a drag release. Replay it at ¼× speed. Keyboard shortcuts and app effects now have their own tabs.
-- **See what a shortcut did.** Press **Ctrl+A** while typing to turn the three dots into selection handles. Press **Ctrl+C** to bring the handles into a pair of dots. **Ctrl+F** opens a small magnifier. The cursor also responds to volume changes and Ctrl-drag.
-- **[Check performance](docs/guide.md#diagnostics).** Open **System → Diagnostics** for a 30-second graph of cursor updates, the average frame interval, display refresh rate, CPU usage and memory. Sampling stops when you leave the tab.
+- **Keep typing through a cut.** Press **Ctrl+X** as you type. Two beads roll together while the third swings up. Press **Ctrl+V** mid-swing and the pair flows into the caret. **Ctrl+A → Ctrl+C → Ctrl+V** also works as one continuous motion.
+- **See when Windows is ready.** As **Busy** changes to **Working in background**, the main dot settles on the pointer and the smaller dot keeps orbiting. Switching back preserves its momentum.
+- **Navigate with the side buttons.** Back and Forward carry the typing beads through the turn. Typing resumes only after fresh input. Language and Caps Lock changes appear in a small bubble beside the cursor.
+- **Tune the follow delay.** Under **Motion**, set how far behind the pointer the extra dots, badges and volume arcs move. The click position stays fixed.
+- **Edit audio fades in Premiere Pro.** A rounded diamond marks either end of a fade. It pulls into a circle while you drag. In both Adobe editors, wheel zoom now flows into the Zoom tool’s magnifier.
 
 ## What you can do
 
@@ -22,6 +24,7 @@ Windows at 0:00 · Browser tabs at 0:52 · After Effects at 0:55 · Premiere Pro
 - **Save and move.** Press **Ctrl+S** over the dot to pull in a bead of color. Drag a window by its title bar and four dots take the weight, then spring back together on release.
 - **Switch tools.** The Zoom tool has a persistent magnifier. Wheel zoom keeps the smaller dot. In After Effects and Premiere Pro, the cursor follows the direction of a rotation, a pen drag or a timeline edit.
 - **Use a different style in each app.** Assign a preset to an executable in **Presets → App profiles**. The style follows the window under the pointer. Other apps keep your global style.
+- **[Check performance](docs/guide.md#diagnostics).** Open **System → Diagnostics** for a 30-second graph of refresh rate, frame intervals, CPU usage and memory.
 - **[Replay the last 10 seconds](docs/guide.md#cursor-replay).** Enable **Cursor replay** from the tray, then slow down a transition or step through it frame by frame. Recording is off by default and stays in memory until you save or discard it.
 - **Choose when to update.** Under **System → Settings → Updates**, check for a stable GitHub release or let the app check daily. **Update and restart** verifies the download and replaces the portable app in place. You can turn automatic checks off.
 

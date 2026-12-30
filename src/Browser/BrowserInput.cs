@@ -161,7 +161,9 @@ namespace Hypr
         {
             var current=focused && (down(17) || down(116))?Shortcut(down):WebAction.None;
             // Releasing Shift before Tab must not animate a second switch in reverse.
-            bool fire=key==WebAction.None && Enabled(current,s);
+            bool sameTab=(key==WebAction.Next || key==WebAction.Previous) &&
+                (current==WebAction.Next || current==WebAction.Previous);
+            bool fire=current!=key && !sameTab && Enabled(current,s);
             key=current;
             return fire?current:WebAction.None;
         }

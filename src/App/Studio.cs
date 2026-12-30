@@ -201,7 +201,9 @@ namespace Hypr
             var startup=new CheckBox {AutoSize=true};
             var sizeLabel=new Label {AutoSize=true};
             var size=new NumericUpDown {Minimum=5,Maximum=20,Name="size"};
-            panel.Controls.AddRange(new Control[]{title,language,hint,link,live,context,hotkey,startup,sizeLabel,size});
+            var delayLabel=new Label {AutoSize=true};
+            var delay=new NumericUpDown {Maximum=150,Increment=5,Name="followDelay"};
+            panel.Controls.AddRange(new Control[]{title,language,hint,link,live,context,hotkey,startup,sizeLabel,size,delayLabel,delay});
             var release=new CheckBox {AutoSize=true,Name="releaseOn"};
             var pick=new CheckBox {AutoSize=true,Name="pickOn"};
             var pen=new CheckBox {AutoSize=true,Name="penOn"};
@@ -209,9 +211,12 @@ namespace Hypr
             var weight=new CheckBox {AutoSize=true,Name="weightOn"};
             var ctrlDrag=new CheckBox {AutoSize=true,Name="ctrlDragOn"};
             var volume=new CheckBox {AutoSize=true,Name="volumeOn"};
+            var navigation=new CheckBox {AutoSize=true,Name="navigationOn"};
+            var layout=new CheckBox {AutoSize=true,Name="languageOn"};
+            var caps=new CheckBox {AutoSize=true,Name="capsOn"};
             var selectAll=new CheckBox {AutoSize=true,Name="selectAllOn"};
             var find=new CheckBox {AutoSize=true,Name="findOn"};
-            var effects=new[] {release,weight,ctrlDrag,volume,selectAll,find,save,pick,pen};
+            var effects=new[] {release,weight,ctrlDrag,navigation,volume,layout,caps,selectAll,find,save,pick,pen};
             var effectsTitle=new Label {AutoSize=true,Font=new Font(panel.Font,FontStyle.Bold),Margin=new Padding(3,14,3,4)};
             panel.Controls.Add(effectsTitle);
             panel.Controls.AddRange(effects);
@@ -239,6 +244,7 @@ namespace Hypr
                 hotkey.Text=s.T("Toggle with a keyboard shortcut","Переключать по горячей клавише");
                 startup.Text=s.T("Start with Windows","Запускать с Windows");
                 size.AccessibleName=sizeLabel.Text=s.T("Dot diameter, px","Диаметр точки, пикс.");
+                delay.AccessibleName=delayLabel.Text=s.T("Follow delay, ms","Задержка движения, мс");
                 effectsTitle.Text=s.T("Effects","Эффекты");
                 release.Text=s.T("Bounce after dragging","Отскок после перетаскивания");
                 pick.Text=s.T("Adobe · Eyedropper","Adobe · Пипетка");
@@ -247,6 +253,9 @@ namespace Hypr
                 weight.Text=s.T("Window weight","Вес окна"); weight.Checked=s.weightOn;
                 ctrlDrag.Text=s.T("Ctrl + drag","Перетаскивание с Ctrl"); ctrlDrag.Checked=s.ctrlDragOn;
                 volume.Text=s.T("Volume","Громкость"); volume.Checked=s.volumeOn;
+                navigation.Text=s.T("Side buttons","Боковые кнопки"); navigation.Checked=s.navigationOn;
+                layout.Text=s.T("Keyboard language","Язык ввода"); layout.Checked=s.languageOn;
+                caps.Text=s.T("Caps Lock indicator","Индикатор Caps Lock"); caps.Checked=s.capsOn;
                 selectAll.Text=s.T("Select all","Выделить всё")+" · Ctrl+A"; selectAll.Checked=s.selectAllOn;
                 find.Text=s.T("Find","Поиск")+" · Ctrl+F"; find.Checked=s.findOn;
                 updates.Text=s.T("Check for updates automatically","Проверять обновления автоматически");
@@ -261,6 +270,7 @@ namespace Hypr
                 release.Checked=s.releaseOn; pick.Checked=s.pickOn;
                 pen.Checked=s.penOn;
                 size.Value=(decimal)s.size;
+                delay.Value=s.followDelay;
                 try { startup.Checked=app.startup.Active; }
                 catch (Exception ex) { startup.Enabled=false; app.Fail(s.T("Could not read startup settings. ","Не удалось прочитать настройки автозапуска. ")+ex.Message); }
                 updating=false;
@@ -270,15 +280,18 @@ namespace Hypr
                 var s=app.settings.Copy();
                 s.language=language.SelectedIndex==1?"ru":"en";
                 s.enabled=live.Checked; s.context=context.Checked; s.hotkeyOn=hotkey.Checked; s.size=(double)size.Value;
+                s.followDelay=(int)delay.Value;
                 s.releaseOn=release.Checked; s.pickOn=pick.Checked;
                 s.penOn=pen.Checked;
                 s.checkUpdates=updates.Checked;
                 s.saveOn=save.Checked; s.weightOn=weight.Checked;
                 s.ctrlDragOn=ctrlDrag.Checked; s.volumeOn=volume.Checked;
+                s.navigationOn=navigation.Checked; s.languageOn=layout.Checked; s.capsOn=caps.Checked;
                 s.selectAllOn=selectAll.Checked; s.findOn=find.Checked;
                 app.Apply(s); app.Send();
             };
             live.Click+=change; context.Click+=change; hotkey.Click+=change; size.ValueChanged+=change;
+            delay.ValueChanged+=change;
             language.SelectedIndexChanged+=change;
             foreach (var effect in effects) effect.Click+=change;
             updates.Click+=change;

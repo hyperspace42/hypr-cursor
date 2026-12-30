@@ -14,6 +14,7 @@ namespace Hypr
         public string feel="elastic";
         public string language="ru";
         public double dotDeform=100,otherDeform=150;
+        public int followDelay=65;
         public bool adaptiveOn,gamePause=true,batterySaver,hideScreenshots=true,hideVideo,checkUpdates=true;
         public string[] excluded=new string[0];
         internal Dictionary<string,Presets.Item> profiles;
@@ -21,6 +22,7 @@ namespace Hypr
         public bool browserZoomOn=true,historyOn=true,cutOn=true,sliderOn=true;
         public bool saveOn=true,weightOn=true;
         public bool selectAllOn=true,findOn=true,ctrlDragOn=true,volumeOn=true;
+        public bool navigationOn=true,languageOn=true,capsOn=true;
         public int typingChoice;
         public int typingThreshold=4, typingStartDelay, typingDelay=500, sleepDelay=10;
         public bool context=true, diskOn=true, shadowOn, ripple=true, followRipple, enabled=true, hotkeyOn=true, light;
@@ -57,6 +59,7 @@ namespace Hypr
             backing=Limit(backing,0,100); duration=Limit(duration,200,1100); spring=Limit(spring,0,100);
             stretch=Limit(stretch,0,100); scrollSize=Limit(scrollSize,65,120);
             dotDeform=Limit(dotDeform,0,150); otherDeform=Limit(otherDeform,0,150);
+            followDelay=5*(int)Math.Round(Limit(followDelay,0,150)/5);
             if(feel!="soft" && feel!="precise")feel="elastic";
             if(excluded==null)excluded=new string[0];
             if(excluded.Length>64)throw new FormatException(T("You can exclude up to 64 apps","Не больше 64 исключений"));

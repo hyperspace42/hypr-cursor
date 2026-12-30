@@ -46,8 +46,9 @@ function previewSpeed(rate){
 }
 let shown='link',demoStart=0,previewDirty=true;
 let typingChoice=0,typed=0,typeTimer=0,typeStart=Infinity,typeEnd=0,resumeUntil=0,typingPreview='';
-let shortcutOn='',shortcutAt=-1e9,resuming=null,typingShortcut=null,copyPress=null;
+let shortcutOn='',shortcutAt=-1e9,resuming=null,typingShortcut=null,copyPress=null,pairHandles=false;
 const outgoing=new Map();
+const shortcutDuration=kind=>kind==='selectAllOn'?880:560;
 function shortcutPulse(now,exit){
   const ramp=t=>smooth(clamp(t));
   if(exit){
@@ -55,11 +56,14 @@ function shortcutPulse(now,exit){
     return {age:exit.age+42*(1-Math.exp(-t/42)),weight:exit.weight*(1-ramp(t/176))};
   }
   const age=now-shortcutAt;
-  return resuming?{age:age+resuming.age*(1-ramp(age/235)),weight:lerp(resuming.weight,1,ramp(age/132))}:{age,weight:1};
+  return resuming?{age:age+resuming.age*(shortcutOn==='saveOn'?1:1-ramp(age/235)),weight:lerp(resuming.weight,1,ramp(age/132))}:{age,weight:1};
 }
-function retireShortcut(now){
-  if((shortcutOn==='selectAllOn'||shortcutOn==='findOn')&&now-shortcutAt<560&&$(shortcutOn).checked)
-    outgoing.set(shortcutOn,{at:now,...shortcutPulse(now)});
+function retireShortcut(now,paste=false){
+  if(shortcutOn&&now-shortcutAt<shortcutDuration(shortcutOn)&&$(shortcutOn).checked){
+    const pulse=shortcutPulse(now);
+    if(shortcutOn==='selectAllOn'&&pulse.age>=164)pairHandles=false;
+    outgoing.set(shortcutOn,{at:now,paste:paste&&pulse.age<554+239,...pulse});
+  }
   shortcutOn='';resuming=null;
 }
 springValues.duplicate=speed.duplicate=0;
@@ -68,7 +72,7 @@ const reactions=[...$('reactions').querySelectorAll('[data-effect]')],effects=re
 const reactionChecks=[...document.querySelectorAll('#reactions input,#reactionControls input,#timingPanel input[type=checkbox],#effectsPanel input:not(#ripple,#followRipple)')];
 const ripple=$('ripple'),followRipple=$('followRipple'),waves=document.getElementsByClassName('wave');
 const clipboardActions=['copy','paste','cut'];
-const demos={copy:1600,paste:1600,cut:1600,longPress:2200,fastScroll:2000,pan:2550,sleep:6960};
+const demos={copy:1600,paste:1600,cut:2850,longPress:2200,fastScroll:2000,pan:2550,sleep:6960};
 const loops=kind=>kind==='busy'||kind==='working';
 effects.push('longPress','busy','working','sleep');
 const families={state:[...$('poses').children],reaction:reactions,typing};
@@ -100,13 +104,16 @@ const tools={
 const toolIndex={ae:0,pr:0},toolCards=$('toolCards').children;
 const zoomOut={ae:false,pr:false},directionButtons=[...$('zoomDirection').children];
 let app='',toolStart=0,clickAt=0,toolEnd=0,binding='';
-let holdingPick=false;
+let holdingPick=false,pickRise=0;
 let previousTool='',displayedTool='',transitionMs=0,entryStart=0;
 let pressAtSwitch=0,releaseStart=0;
 let pulseAt=-1e9,pulse=0,pulseSpeed=0,zoomResume=1;
 const isZoomTool=kind=>kind==='prZoomIn'||kind==='prZoomOut'||kind==='aeZoomIn'||kind==='aeZoomOut';
+const isLens=kind=>adobeMarks[kind]?.family==='lens';
+const zoomLensPair=(a,b)=>isZoomTool(a)&&isLens(b)||isLens(a)&&isZoomTool(b);
+const lockedLensPair=(a,b)=>a==='aeNoZoom'&&isLens(b)||b==='aeNoZoom'&&isLens(a);
 const zoomHold=320,zoomRise=160,zoomCycle=zoomHold+2*zoomRise+200;
-const motionKey=kind=>adobeMarks[kind]?.motion??kind;
+const motionKey=kind=>adobeMarks[kind]?.family==='text'?'aeTextEdit':adobeMarks[kind]?.motion??kind;
 function revealTime(kind){
   kind=motionKey(kind);
   if(isZoomTool(kind)||kind==='aeLensIn'||kind==='aeLensOut')return zoomRise;
@@ -119,6 +126,9 @@ function toolTime(a,b,previous=a){
   return toolDuration(a,b)*lerp(previous.scale||1,1.62,opposite);
 }
 function toolDuration(a,b){
+  if(lockedLensPair(a,b)){a='aeLensIn';b='aeNoZoom'}
+  if(adobeMarks[a]?.family==='audioFade'||adobeMarks[b]?.family==='audioFade')return clamp(+duration.value*.5,220,380);
+  if(zoomLensPair(a,b))return clamp(+duration.value*220/560,170,290);
   const forward=adobeMarks[b]?.bridge,reverse=adobeMarks[a]?.bridge;
   if(forward?.from===a&&forward.elastic||reverse?.from===b&&reverse.elastic){
     const path=forward?.from===a?forward:reverse;
@@ -167,10 +177,16 @@ function cancelBinding(){
 }
 function selectTool(index,out=zoomOut[app],auto=false){
   holdingPick=false;
-  if(!auto||index!==6)pulseAt=-1e9;
   if(!auto&&demoTimer)play(false);
+  const now=previewClock();
   const lens=adobeTools[app][index-tools[app].length]?.[0];
-  const magnifier=lens===app+'LensIn'||lens===app+'LensOut';
+  const magnifier=isLens(lens);
+  if(magnifier&&toolIndex[app]===6&&!reduce.matches){
+    // Keep the wheel's visible size when the catalog interrupts its return to the dot.
+    const phase=now-pulseAt<zoomCycle?zoomStage(now-pulseAt,zoomResume):zoomStage(now-clickAt);
+    entryStart=Math.max(entryStart,now-phase*zoomRise);
+  }
+  if(!auto||index!==6||toolIndex[app]!==6)pulseAt=-1e9;
   if(magnifier)out=lens===app+'LensOut';
   if(index!==toolIndex[app]||zoomOut[app]!==out)cancelBinding();
   toolIndex[app]=index;
@@ -180,8 +196,15 @@ function selectTool(index,out=zoomOut[app],auto=false){
   mark([...toolCards],index);
   $('allCursors').classList.toggle('selected',index>=tools[app].length);
   if(!binding)showBinding();
-  const now=previewClock(),next=toolKind();
-  if(next===displayedTool){if(!auto)previewPress();return}
+  const next=toolKind();
+  if(next===displayedTool){if(!auto)previewPress();evaluate();return}
+  pickRise=0;
+  retargetPreview(next,now);
+  clickAt=Math.max(now+transitionMs,entryStart+revealTime(next))+80;toolEnd=clickAt+actionTime(next);
+  if(auto){toolEnd=clickAt;clickAt=-1e9}
+  evaluate();
+}
+function retargetPreview(next,now){
   pressAtSwitch=displayedTool?previewPressure(now):0;
   releaseStart=now;
   const replay=!displayedTool;
@@ -199,9 +222,10 @@ function selectTool(index,out=zoomOut[app],auto=false){
   if(previousTool.scale)previousTool.phaseMs=transitionMs;
   displayedTool=next;
   toolStart=now;
-  clickAt=Math.max(now+transitionMs,entryStart+revealTime(next))+80;toolEnd=clickAt+actionTime(next);
-  if(auto){toolEnd=clickAt;clickAt=-1e9}
-  evaluate();
+}
+function returnLens(now){
+  if(isZoomTool(displayedTool)&&isLens(toolKind())&&(reduce.matches||now-pulseAt>=zoomHold))
+    retargetPreview(toolKind(),pulseAt+zoomHold);
 }
 directionButtons.forEach((button,i)=>button.onclick=()=>{
   const kind=app+(i?'LensOut':'LensIn');
@@ -216,6 +240,8 @@ function previewPress(){
   const now=previewClock();
   const elapsed=now-clickAt;
   if(motionKey(displayedTool)==='aeHandPointSlider'?elapsed<actionTime(displayedTool):elapsed>=0&&elapsed<130)return;
+  const age=elapsed+pickRise;
+  pickRise=motionKey(displayedTool)==='aePick'?175*clamp(Math.min(age/175,(440-age)/245)):0;
   pressAtSwitch=previewPressure(now);releaseStart=now;
   clickAt=now;toolEnd=Math.max(toolEnd,clickAt+actionTime(toolKind()));wake();
 }
@@ -237,6 +263,7 @@ function releasePick(){
   holdingPick=false;
   const now=previewClock();
   clickAt=Math.max(clickAt,now-195);
+  pickRise=Math.min(pickRise,195-(now-clickAt));
   toolEnd=clickAt+actionTime('aePick');wake();
 }
 function zoomPulse(now,kick=0){
@@ -250,14 +277,22 @@ function zoomPulse(now,kick=0){
   return .7*clamp(value);
 }
 zoom.addEventListener('wheel',e=>{
-  if(!app||toolIndex[app]!==6||!e.deltaY||e.ctrlKey)return;
+  if(!app||!e.deltaY||e.ctrlKey)return;
+  const lens=isLens(toolKind());
+  if(!lens&&toolIndex[app]!==6)return;
   e.preventDefault();e.stopPropagation();
-  if(reduce.matches){selectTool(6,e.deltaY>0);return}
+  if(reduce.matches){if(!lens)selectTool(6,e.deltaY>0);return}
   if(demoTimer)play(false);
-  if(zoomOut[app]!==(e.deltaY>0))selectTool(6,e.deltaY>0,true);
   const now=previewClock();
+  if(lens){
+    // Only the rendered tool changes. The selected lens and its Adobe binding stay put.
+    returnLens(now);
+    const wheel=app+(e.deltaY>0?'ZoomOut':'ZoomIn');
+    if(displayedTool!==wheel)retargetPreview(wheel,now);
+  }else if(zoomOut[app]!==(e.deltaY>0))selectTool(6,e.deltaY>0,true);
   zoomPulse(now,Math.min(25.6,Math.abs(e.deltaY)*(e.deltaMode?8.7:.272)));
-  pressAtSwitch=0;clickAt=-1e9;toolEnd=now+actionTime(toolKind());wake();
+  if(!lens)pressAtSwitch=0;
+  clickAt=-1e9;toolEnd=now+zoomCycle;wake();
 },{passive:false});
 function hasBeads(kind){return motionKey(kind)==='aeResizeHorizontal'||kind==='aeTrim'}
 function dragPreview(kind){
@@ -342,7 +377,7 @@ function animateCard(card,kind){
     stopCard();
     const bridge=adobeMarks[displayedTool]?.bridge?.from===kind||adobeMarks[kind]?.bridge?.from===displayedTool;
     activeCard={card,kind,canvas:card.querySelector('canvas'),start:previewClock()+165,
-      previous:bridge||relatedTool(displayedTool,kind)?displayedTool:''};
+      previous:bridge||relatedTool(displayedTool,kind)||zoomLensPair(displayedTool,kind)||lockedLensPair(displayedTool,kind)?displayedTool:''};
     wake();
   };
   card.onpointerleave=card.onpointercancel=card.onblur=()=>{
@@ -531,6 +566,12 @@ function demoPose(kind,now){
   }
   sample.goal.rush=kind==='fastScroll'?soft?1:smooth(clamp((ms-220)/300))*smooth(clamp((1600-ms)/255)):0;
   if(kind==='fastScroll')return ms>=1750&&!soft?'dot':'scrollY';
+  if(reactionTimer&&!soft&&kind==='cut'&&ms>=1320){
+    const action=ms<1830?'cut':ms<2220?'paste':'text';
+    const label='Ctrl+X → Ctrl+V';
+    if($('state').textContent!==label)$('state').textContent=label;
+    return action;
+  }
   if(reactionTimer&&!soft&&clipboardActions.includes(kind)&&(ms<580||ms>=970))return 'text';
   if(kind==='pan'&&reactionTimer&&!soft&&ms>=650&&ms<1900)return 'scrollY';
   if(kind==='longPress'&&!soft&&(ms<420||ms>=1650))return 'dot';
@@ -637,19 +678,20 @@ function canvasSize(canvas,w,h){
   return true;
 }
 function body(){
-  const initial={diameter:+radius.value,bar:0,background:0,ban:0,ink:0,angle:0,axis:0,cross:0,grip:0,heft:0,scrollX:0,scrollY:0,wheelSquash:0,reverse:0,rush:0,flow:0,typing:0,tail:1,gap:+$('gap').value,blend:0,reaction:0,heading:0,pickup:0};
+  const initial={diameter:+radius.value,bar:0,background:0,orbitShift:0,ban:0,ink:0,angle:0,axis:0,cross:0,grip:0,heft:0,scrollX:0,scrollY:0,wheelSquash:0,reverse:0,rush:0,flow:0,typing:0,tail:1,gap:+$('gap').value,blend:0,reaction:0,heading:0,pickup:0};
+  initial.relay=initial.gather=initial.landing=0;
   const velocity=Object.fromEntries(Object.keys(initial).map(k=>[k,0]));
   return {value:{...initial},velocity,goal:initial,typing:typingChoice,fold:0,started:0,
-    ringAt:-1e9,ringSize:0,wakeAt:-1e9,restAt:Infinity,relaxed:0,faded:0,deep:0,idleMs:0};
+    ringAt:-1e9,ringEnd:0,ringSize:0,wakeAt:-1e9,restAt:Infinity,relaxed:0,faded:0,deep:0,idleMs:0};
 }
 const cursorBody=body(),sample=body();
 function aim(b,kind,now=bodyClock(b)){
   if(b===sample)kind=demoPose(kind,now);
   kind=handoffTarget(b,kind,now);
   if(b.effect==='longPress'&&kind!=='longPress'){
-    const remaining=(b.ringPower||0)*(1-smooth(clamp((now-b.ringAt)/440)));
+    const remaining=(b.ringPower||0)*(1-smooth(clamp((now-b.ringAt)/440)))*smooth(clamp((b.ringEnd-now)/116));
     if((b!==cursorBody||over&&custom&&morph.checked&&$('longPressOn').checked)&&!reduce.matches&&b.value.reaction>0&&b.value.reaction>=remaining){
-      b.ringAt=now;b.ringSize=b.value.diameter*.5;
+      b.ringAt=now;b.ringEnd=Infinity;b.ringSize=b.value.diameter*.5;
       b.ringPower=clamp(b.value.reaction);
       b.ringSweep=b.ringPower*smooth(clamp((now-b.started)/680));
     }
@@ -662,7 +704,7 @@ function aim(b,kind,now=bodyClock(b)){
   b.copyDrag=kind==='dragCopy'||!!g.ban&&b.copyDrag;
   g.reaction=+(kind==='grab'||kind==='dragCopy'||effects.includes(kind));
   b.nextEffect=kind==='working'?'busy':g.reaction?kind:'';
-  if(b.nextEffect==='busy')g.background=+(kind==='working');
+  if(b.nextEffect==='busy')g.background=g.orbitShift=+(kind==='working');
   const caret=kind==='text';
   g.tail=+(kind==='dot'||kind==='link'||b.nextEffect==='busy');
   g.gap=gap;
@@ -678,10 +720,10 @@ function aim(b,kind,now=bodyClock(b)){
     if(kind!=='resize'||demoTimer||reduce.matches||stage>=3)b.resizeAt=null;
     else axis=stage<1?0:stage<2?Math.PI/4:Math.PI/2;
   }
-  const keepAxis=b.resizing&&b.value.axis>0&&(g.tail||resizing&&Math.abs(Math.sin(axis-g.angle))<1e-8);
+  const keepAxis=b.resizing&&b.value.axis>0&&(g.tail||g.ban||resizing&&Math.abs(Math.sin(axis-g.angle))<1e-8);
   b.resizing=resizing||keepAxis;
   if(!keepAxis)g.angle=pair&&(b.value.axis>0||b.value.cross>0)?axis+Math.round((b.value.angle-axis)/Math.PI)*Math.PI:axis;
-  if(b.value.cross>0&&g.tail)g.angle=b.value.angle;
+  if(b.value.cross>0&&g.tail||b.value.axis>0&&!b.resizing&&(g.tail||g.ban))g.angle=b.value.angle;
   if(cluster&&(b.value.axis>0||b.value.cross>0))g.angle=Math.round(b.value.angle*2/Math.PI)*Math.PI/2;
   if(caret&&b.value.axis>0)g.angle=Math.PI/2+Math.round(b.value.angle/Math.PI-.5)*Math.PI;
   g.axis=pair?(group+gap)/2:0;
@@ -732,11 +774,12 @@ function geometryKind(p){
 function orientWheel(b){
   const p=b.value;
   const clip=b.clipboard&&p.reaction>0;
-  if((!p.bar&&!p.axis&&b.effect!=='copy'&&!clip)||(!p.scrollX&&!p.scrollY)){
+  const zoom=p.reaction&&(isZoomTool(b.effect)||isLens(b.effect));
+  if((!p.bar&&!p.axis&&b.effect!=='copy'&&!clip&&!zoom&&!p.typing)||(!p.scrollX&&!p.scrollY)){
     p.wheelSide=p.wheelTurn=0;
     return;
   }
-  const delta=Math.atan2(p.scrollY,p.scrollX)-(clip?Math.PI/2+p.angle:p.bar?Math.PI/2:p.angle);
+  const delta=Math.atan2(p.scrollY,p.scrollX)-(zoom||p.typing&&!p.bar?0:clip?Math.PI/2+p.angle:p.bar?Math.PI/2:p.angle);
   p.wheelTurn=!p.wheelSide&&Math.abs(delta)<=Math.PI/2?delta
     :delta+Math.round(((p.wheelTurn||0)-delta)/Math.PI)*Math.PI;
   p.wheelSide=Math.cos(delta-p.wheelTurn)<0?-1:1;
@@ -749,10 +792,26 @@ function stepBody(b,step,wheel){
   if(b.handoff)advanceHandoff(b,step);
   const approach=b===cursorBody?motion.travel:b===sample&&study?study.motion.travel:0;
   const rate=6800/+duration.value,pace=smooth(approach);
+  if(step&&g.typing&&!b.handoff&&clipboardActions.includes(b.requested)){
+    const stem=6.8*Math.sqrt(+radius.value/6),finish=Math.min(v.bar/stem,step[4]/rate/.21);
+    v.bar-=stem*finish;v.typing=Math.min(1,v.typing+finish);
+    if(v.bar<=.1){v.bar=u.bar=0;aim(b,b.requested)}
+  }
   const rigid=b.resizing?1:0;
   b.rigidity=!step||!v.axis&&!v.cross?rigid:rigid+((b.rigidity||0)-rigid)*Math.exp(-step[4]/rate/.037);
   integrate(v,u,g,'ink',step&&springStep(step[4]/rate,28*(1+pace),1));
   if(v.ink>1||v.ink<0){v.ink=clamp(v.ink);u.ink=0}
+  if(step&&v.ban>=.95&&!v.reaction&&b.nextEffect==='grab'){
+    b.effect=b.nextEffect;v.reaction=1;u.reaction=0;
+  }
+  if(step&&(b.clipboard||b.effect==='paste')&&v.typing>0&&v.reaction>0&&!g.reaction&&!g.typing&&!v.bar&&!v.axis&&!v.scrollX&&!v.scrollY){
+    const sum=v.reaction+v.typing,keys=v.reaction<.44&&v.typing>.45*sum;
+    const amount=keys?Math.min(v.reaction,step[4]/rate*7):-Math.min(v.typing,step[4]/rate*7);
+    v.reaction-=amount;v.typing+=amount;
+    if(v.typing>0&&v.reaction>0)return true;
+    if(keys){v.typing=clamp(sum);u.typing+=u.reaction;u.reaction=0}
+    else{v.reaction=clamp(sum);u.reaction+=u.typing;u.typing=0}
+  }
   const from=geometryKind(v),to=geometryKind(g);
   const shape=to==='reaction'?b.nextEffect:!to&&g.ink?'link':to;
   if(b.lastShape!==shape||b.resizing&&b.lastAngle!==g.angle){
@@ -762,7 +821,7 @@ function stepBody(b,step,wheel){
     if(step&&shape==='link'&&v.tail>0&&!(b===cursorBody&&down)&&+$('dotDeform').value&&g.diameter>v.diameter)
       u.diameter+=+radius.value*3.6*Math.sqrt(+spring.value*.01)*b.arrival*(1-b.cadence);
   }
-  if(step&&b===cursorBody&&!v.reaction&&!v.typing&&v.tail>0&&(g.reaction&&!g.tail||g.typing)){
+  if(step&&b===cursorBody&&from!=='wheel'&&!v.reaction&&!v.typing&&v.tail>0&&(g.reaction&&!g.tail||g.typing)){
     const length=Math.hypot(trail[2].x-point.x,trail[2].y-point.y);
     const key=motionKey(b.nextEffect),aeTool=key!=='aeHand'&&key?.startsWith('ae');
     const retract=isZoomTool(b.nextEffect) ? .022 : aeTool ? .032 : Math.min(.12,.055+.002*length);
@@ -779,27 +838,53 @@ function stepBody(b,step,wheel){
   }
   const clip=clipboardActions.includes(b.nextEffect);
   if(!step||!v.reaction)b.clipboard=false;
-  if(!b.clipboard&&v.caretPaste)v.caretPaste=v.pickup=u.pickup=0;
+  if(!b.clipboard){
+    b.pasteFromCut=false;
+    v.caretPaste=v.pickup=u.pickup=v.relay=u.relay=0;
+    v.gather=u.gather=v.landing=u.landing=0;
+  }
   const parting=v.axis>0&&v.bar>0;
-  if(step&&clip&&from==='text'&&!parting&&!v.typing&&!v.scrollX&&!v.scrollY){
+  if(to==='typing'&&b.clipboard&&(v.caretPaste===1&&b.effect==='paste'||
+      !v.typing&&v.reaction<=.3&&v.bar>3.4*Math.sqrt(+radius.value/6))){
+    v.reaction=Math.max(0,clamp(v.reaction)-step[4]/rate/.108);
+    u.reaction=0;
+    return true;
+  }
+  const fromKeys=(from==='typing'||from==='text'&&b===cursorBody&&typingShortcut)&&b.nextEffect!=='paste';
+  const selection=b===cursorBody&&outgoing.get('selectAllOn');
+  const selected=step&&b.nextEffect==='paste'&&selection?.paste;
+  if(selected)b.clipboard=true;
+  else if(step&&clip&&(fromKeys||from==='text'&&!v.typing)&&!parting&&!v.scrollX&&!v.scrollY){
     b.clipboard=true;
     if(b.nextEffect==='paste')v.caretPaste=1;
   }
-  let lettering=b.clipboard&&(clip||to==='text'||to==='wheel');
-  if(b.clipboard&&!clip&&to!=='pair')g.angle=v.angle;
+  const unroll=to==='typing'&&from==='reaction'&&(b.clipboard||b.effect==='paste');
+  let lettering=unroll||b.clipboard&&(clip||to==='text'||to==='wheel');
+  if(b.clipboard&&!clip&&to!=='pair')g.angle=unroll?Math.PI/2:v.angle;
   if(lettering&&clip){
     if(v.reaction>.8&&(b.replay||b.effect!==b.nextEffect))u.reaction=b.replay?-4:-1.6;
-    if(b.effect!==b.nextEffect||b.replay)b.started=bodyClock(b);
+    if(b.effect!==b.nextEffect||b.replay){
+      b.pasteFromCut=b.effect==='cut'&&b.nextEffect==='paste';
+      b.started=bodyClock(b);
+    }
     b.effect=b.nextEffect;b.replay=false;
     g.angle=b.effect==='copy'?Math.PI/2:b.effect==='cut'?Math.PI/4:0;
+    if(selected)g.angle=Math.PI*.5*(1-smooth(clamp((bodyClock(b)-b.started-32)/109)));
     if(v.reaction<=0){v.angle=g.angle;u.angle=0}
   }
   const sourcePair=from==='pair'||from==='reaction'&&(b.effect==='copy'||b.clipboard);
   const targetPair=to==='pair'||to==='reaction'&&b.nextEffect==='copy';
-  const sweep=(sourcePair||from==='text'&&!parting&&!v.typing)&&to==='wheel'||from==='wheel'&&(targetPair||to==='text'&&!v.axis);
-  const writing=!parting&&(from==='text'||from==='typing')&&(to==='text'||to==='typing')&&
+  const wheelKeys=!b.navigation?.foldText&&!v.bar&&!v.reaction&&!v.axis&&(v.typing||g.typing)&&(v.scrollX||v.scrollY||to==='wheel')&&(to==='wheel'||to==='typing');
+  const sweep=wheelKeys||(sourcePair||from==='text'&&!parting&&!v.typing)&&to==='wheel'||from==='wheel'&&(targetPair||to==='text'&&!v.axis);
+  const gripEdit=step&&!parting&&!v.typing&&!v.scrollX&&!v.scrollY&&(to==='text'&&from==='reaction'&&b.effect==='grab'||
+    b.nextEffect==='grab'&&v.bar>0&&(from==='text'||b.effect===b.nextEffect));
+  if(gripEdit&&from==='text')b.effect=b.nextEffect;
+  const gripSign=step&&!v.axis&&(from==='cluster'&&b.nextEffect==='dragCopy'||from==='reaction'&&
+    b.effect==='dragCopy'&&(to==='cluster'||v.cross&&b.nextEffect===b.effect));
+  if(gripSign&&from==='cluster'){b.effect=b.nextEffect;b.started=bodyClock(b)}
+  const writing=gripSign||gripEdit||!parting&&(from==='text'||from==='typing')&&(to==='text'||to==='typing')&&
     (from!==to||v.typing&&v.bar)&&!v.scrollX&&!v.scrollY&&!switched;
-  if(writing)b.typing=typingChoice;
+  if(writing||unroll||wheelKeys)b.typing=typingChoice;
   if(sweep&&targetPair){
     if(to==='reaction'&&b.effect!=='copy'){b.effect='copy';b.started=bodyClock(b)}
     if(!v.axis)v.angle=g.angle;
@@ -843,18 +928,19 @@ function stepBody(b,step,wheel){
   }
   b.fold=0;
   if(!geometryKind(v)||!step){
-    b.clipboard=b.nextEffect==='cut';
-    if(b.clipboard){g.angle=Math.PI/4;lettering=!!step}
+    b.clipboard=!!selected||b.nextEffect==='cut'||b.nextEffect==='copy';
+    if(b.clipboard&&!selected){g.angle=b.nextEffect==='copy'?Math.PI/2:Math.PI/4;lettering=!!step}
     b.typing=typingChoice;
     if(b.effect!==b.nextEffect||b.replay)b.started=bodyClock(b);
     b.replay=false;
-    if(b.nextEffect==='busy'&&b.effect!=='busy'){v.background=g.background;u.background=0}
+    if(b.nextEffect==='busy'&&b.effect!=='busy'){v.background=v.orbitShift=g.background;u.background=u.orbitShift=0}
     b.effect=b.nextEffect;
     v.angle=g.angle;u.angle=0;
   }
   let active=v.ink!==g.ink;
   const writingMotion=g.typing||v.typing&&(writing||!to);
   let pen=step&&b.effect==='busy'?springStep(step[4]/rate,clamp(10500/+duration.value,14,26),1):
+    gripEdit?springStep(step[4]/rate,clamp(9300/+duration.value,14,23),.82):
     lettering?springStep(step[4]/rate,clamp(7900/+duration.value,12.5,17),.82):
     step&&writingMotion?springStep(step[4]/rate,5100/+duration.value,.86):step;
   if(step&&!v.reaction&&!g.reaction&&!writingMotion&&from!=='wheel'&&to!=='wheel'&&!sweep&&!lettering){
@@ -869,13 +955,14 @@ function stepBody(b,step,wheel){
     pen=springStep(step[4]/rate,clamp(9400/+duration.value,17,28),1-.39*Math.sqrt(+spring.value*.01));
   if(weighted&&(pickup&&g.cross||v.cross&&v.grip&&dropping))
     pen=gripSpring(step[4]/rate,pickup);
+  if(gripSign)pen=springStep(step[4]/rate,clamp(9200/+duration.value,16,28),1-.26*Math.sqrt(+spring.value*.01));
   if(weighted&&b.carrying&&dropping){
     u.cross=12*v.cross;
     u.grip=12*v.grip;
   }
-  if(step&&b===cursorBody&&shortcutOn&&shortcutOn!=='saveOn'&&(bodyClock(b)<shortcutAt||v.typing>0))
+  if(step&&b===cursorBody&&shortcutOn&&shortcutOn!=='saveOn'&&(bodyClock(b)<shortcutAt||v.typing>0&&!b.clipboard))
     pen=springStep(step[4]/rate,40,.75);
-  if(step&&b===cursorBody&&outgoing.has('selectAllOn')&&(b.nextEffect==='copy'||b.nextEffect==='cut'))
+  if(selected||step&&(selection||b.leavingSelection)&&(b.nextEffect==='copy'||b.nextEffect==='cut'))
     pen=springStep(step[4]/rate,37,.84);
   if(from!=='wheel'||!g.tail)b.wheelCatch=false;
   const returning=from==='wheel'&&(g.tail||g.flow)&&!g.reaction;
@@ -889,7 +976,7 @@ function stepBody(b,step,wheel){
     active=integrate(v,u,{wheelSquash:clamp(squeeze,-.36,.36)},'wheelSquash',land)||active;
   }
   const scroll=step&&to==='wheel'?springStep(step[4]/rate,clamp(rate*1.48,13,23),1-.31*Math.sqrt(+spring.value/100)):settle;
-  if(step&&from==='wheel'&&to==='wheel'&&(!g.scrollX||!g.scrollY)&&v.scrollX*g.scrollX+v.scrollY*g.scrollY<-.02){
+  if(step&&(from==='wheel'||sweep)&&to==='wheel'&&(!g.scrollX||!g.scrollY)&&v.scrollX*g.scrollX+v.scrollY*g.scrollY<-.02){
     v.scrollX=-v.scrollX;v.scrollY=-v.scrollY;u.scrollX=-u.scrollX;u.scrollY=-u.scrollY;
     v.reverse=1-v.reverse;u.reverse=-u.reverse;
   }
@@ -899,9 +986,26 @@ function stepBody(b,step,wheel){
     const scale=Math.sqrt(+radius.value/6);
     g.bar=6.8*scale;g.diameter=5*scale;
   }else if(v.caretPaste)v.caretPaste=Math.max(0,v.caretPaste-step[4]/rate/.14);
-  g.pickup=direct?+(age>=155):+(b.clipboard&&clip&&b.effect==='paste'&&age>=55&&age<285);
+  const relay=!!step&&b.clipboard&&b.effect==='paste'&&!direct&&!unroll;
+  const copying=b.clipboard&&b.effect==='copy'&&!unroll;
+  const shear=step&&b.effect==='cut'&&clip&&v.typing>0?flex*smooth(clamp(v.reaction/.62))*smooth(clamp(v.typing/.38)):0;
+  if(shear)g.angle-=.44*shear;
+  if(copying||relay||shear||v.gather||v.landing){
+    const reach=smooth(clamp((age-32)/93))*(1-smooth(clamp((age-125)/124)));
+    g.gather=copying?smooth(clamp((age-204)/416))-.21*flex*reach:
+      relay?.24*smooth(clamp((age-204)/172))-(b.pasteFromCut?.28:.14)*flex*reach:-.44*shear;
+    const contact=age-(copying?453:365);
+    g.landing=copying||relay?flex*smooth(clamp(contact/92))*(1-smooth(clamp((contact-92)/76))):0;
+  }else g.gather=g.landing=0;
+  g.pickup=direct?+(age>=155):+(relay&&clip);
+  g.relay=+(relay&&age>=30);
   for(const key in g){
     if(key==='ink'||key==='wheelSquash')continue;
+    if(key==='orbitShift'){
+      if(b.effect==='busy'&&(v[key]!==g[key]||u[key]))
+        active=integrate(v,u,g,key,step&&springStep(step[4]/rate,clamp(8800/+duration.value,14,24),1-.63*flex))||active;
+      continue;
+    }
     if(key==='ban'){
       if(v.ban||g.ban){
         const bounce=Math.sqrt(+spring.value*.01);
@@ -917,8 +1021,19 @@ function stepBody(b,step,wheel){
       active=integrate(v,u,g,key,turn)||active;
       continue;
     }
-    if(direct&&key==='pickup'){
-      active=integrate(v,u,g,key,springStep(step[4]/rate,17,.75))||active;
+    if(key==='gather'||key==='landing'){
+      if(v[key]||g[key]||u[key]){
+        const dt=step?step[4]/rate:0;
+        const response=key==='gather'?springStep(dt,27,1-.56*flex):springStep(dt,32,1-.87*flex);
+        active=integrate(v,u,g,key,step&&response)||active;
+      }
+      continue;
+    }
+    if(step&&(key==='angle'&&(relay||b.effect==='cut')&&clip||key==='pickup'&&(direct||relay||v.pickup)||key==='relay'&&(relay||v.relay))){
+      const dt=step[4]/rate;
+      const move=key==='angle'?(relay?springStep(dt,17.5,b.pasteFromCut?Math.max(.5,1-.75*flex):1-.58*flex):springStep(dt,22,1-.62*flex)):
+        key==='relay'?springStep(dt,21,.8):direct?springStep(dt,17,1-.48*flex):relay&&to==='text'?pen:springStep(dt,22,.77);
+      active=integrate(v,u,g,key,move)||active;
       continue;
     }
     if(key==='rush'){
@@ -943,7 +1058,7 @@ function stepBody(b,step,wheel){
       v.reaction=Math.max(0,clamp(v.reaction)-step[4]/rate/clamp(duration.value*.0007,.34,.44));
       u.reaction=0;active=active||v.reaction>0;continue;
     }
-    if(step&&key==='reaction'&&(b.effect==='grab'||b.effect==='dragCopy')){
+    if(step&&!gripEdit&&!gripSign&&key==='reaction'&&(b.effect==='grab'||b.effect==='dragCopy')){
       const copy=b.effect==='dragCopy';
       const travel=step[4]/rate*1000/(g.reaction?revealTime(copy?'prCursorID-5':null):clamp(+duration.value*.63,260,590)/(copy?1.22:1));
       v.reaction=clamp(v.reaction+clamp(g.reaction-v.reaction,-travel,travel));
@@ -951,7 +1066,13 @@ function stepBody(b,step,wheel){
     }
     const prior=v[key];
     const axis=key.startsWith('scroll')&&!sweep&&!v.bar&&!v.axis;
-    active=integrate(v,u,g,key,key==='reverse'||key==='tail'?wheel:axis?scroll:pen)||active;
+    let response=key==='reverse'||key==='tail'?wheel:axis?scroll:pen;
+    if(key==='diameter'&&pen&&pen[4]>0){
+      const dt=step[4]/rate;
+      if(v.diameter>1.5*g.diameter||-u.diameter*dt>.45*g.diameter*pen[4])
+        response=springStep(dt,Math.max(pen[4]/dt,-u.diameter/Math.max(v.diameter,g.diameter)),.84);
+    }
+    active=integrate(v,u,g,key,response)||active;
     if(!g[key]&&key!=='angle'&&prior*v[key]<=0)v[key]=u[key]=0;
   }
   if(g.tail&&(v.reaction>0&&b.effect!=='busy'||v.typing>0||b.handoff?.path==='dot'))v.tail=u.tail=0;
@@ -1014,7 +1135,8 @@ function paint(c,p,resolution,cap,press,tone){
   const stem=Math.max(0,p.bar)*(1-.26*pinch)/(1+cap.length**2/(2.25*r*r));
   const clip=p.clip||0;
   const axis=Math.max(0,p.axis),cross=Math.max(0,p.cross),span=axis+cross;
-  const cos=Math.cos(p.angle),sin=Math.sin(p.angle);
+  const tiltAxis=pairAngle(p,axis,stem);
+  const cos=Math.cos(tiltAxis),sin=Math.sin(tiltAxis);
   const heft=cross&&p.heft?p.heft*Math.min(1,+$('otherDeform').value*.01):0;
   const xx=1+(p.xx||0)-.44*heft,xy=p.xy||0,yy=1+(p.yy||0)+heft;
   const hx=span*(xx*cos+xy*sin),hy=span*(yy*sin+xy*cos);
@@ -1027,33 +1149,70 @@ function paint(c,p,resolution,cap,press,tone){
   let ux=p.scrollX/(travel||1),uy=p.scrollY/(travel||1);
   const rush=p.rush||0;
   const depth=clamp(travel);
-  const length=scrolling?scrollSpan(2*r)*travel*(.86+.34*rush):0;
+  let length=scrolling?scrollSpan(2*r)*travel*(.86+.34*rush):0;
+  const keyFlow=p.glyphs&&!p.nav&&p.typing&&scrolling&&!stem?travel/(travel+p.typing):0;
+  if(keyFlow){
+    const roll=p.wheelTurn*lerp(keyFlow,smooth(keyFlow),.38),a=p.glyphs[0],b=p.glyphs[2];
+    ux=p.wheelSide*Math.cos(roll);uy=p.wheelSide*Math.sin(roll);
+    length=lerp(Math.hypot(b.x-a.x,b.y-a.y),length,smooth(clamp((keyFlow-.34)/.66)));
+  }
   const pair=scrolling&&xSpan>.001&&!cross;
   // The caret and the wheel share the same centreline. Only the ends change.
-  const writing=scrolling&&(stem>0||clip);
-  const axial=clip?smooth(clamp(1-p.angle*4/Math.PI)):0,pickup=clip?clamp(1.12*p.pickup):0;
-  const separate=lerp(clip*(r+p.gap*.5),pickup*(r+Math.max(1.5,p.gap*.5)),axial);
-  const bar=stem*(1-smooth(clamp(clip/.78)))+
-    (writing?length*.5:p.glyphs?p.typing*6.8*Math.sqrt(+radius.value/6):0);
-  const beadY=separate+(writing?length*.5:0),shift=separate*axial;
-  const beadTint=lerp(1,smooth(clamp(pickup*2)),axial);
-  const waist=clip?Math.min(beadY,p.glue*8*(1-axial*pickup)+r*axial*4*pickup*(1-pickup)):0;
+  const writing=scrolling&&(stem>0||clip||p.glyphs&&p.nav&&!p.typing);
+  const axial=clip?smooth(clamp(Math.max(p.caretPaste||0,p.relay))):0,pickup=clip?clamp(1.12*p.pickup):0;
+  const closure=clamp(p.gather||0,-.32,1);
+  const separate=(lerp(clip*(r+p.gap*.5),pickup*(r+Math.max(1.5,p.gap*.5)),axial)+
+    (p.relay>0?.21*r*Math.sqrt(+spring.value*.01)*Math.sin(Math.PI*clamp(p.relay))*clip:0))*(1-closure);
+  const bar=(stem*(1-smooth(clamp(clip/.78))*(1-clamp(p.relay||0)))+
+    (writing?length*.5:p.glyphs&&(p.bar||p.nav&&p.ny>.001)?p.typing*6.8*Math.sqrt(+radius.value/6):0))*(1-(p.nav||0))+(writing?.5*length*(p.nav||0):0);
+  const beadY=separate+(writing?length*.5:0),shift=separate*axial*(1-.53*smooth(clamp(p.relay||0))*pickup);
+  const beadTint=lerp(1,smooth(clamp(pickup*2)),axial)*(1-smooth(clamp((closure-.23)/.77)));
+  let weld=0;
+  if(p.pairKeys){
+    const flex=Math.sqrt(+spring.value*.01);
+    for(const [i,dot] of p.keys.entries()){
+      let k=smooth(clamp(p.reaction/.78));
+      const lifted=i===2&&!clip;
+      if(lifted){
+        dot.x*=Math.cos(k*Math.PI*.5);
+        dot.y=dot.y*(1-k)-p.lift*Math.sin(k*Math.PI*.5);
+      }else{
+        const reach=shift+(i===2?separate:-separate);
+        let bow=0;
+        if(clip){
+          k=smooth(clamp((p.reaction-(i===1?.17:0))/(i===2?.82:i===1?.63:.86)));
+          bow=4*k*(1-k)*r;
+          if(i===0)weld=bow*.62;
+        }
+        dot.x=lerp(dot.x,reach*sin,k)+bow*(i===2?.48:i===1?.15:-.32)*flex;
+        dot.y=lerp(dot.y,-reach*cos,k)+bow*(i===2?-.57:i===1?-.22:.50)*(.52+.48*flex);
+      }
+      dot.h*=1-k;
+      dot.size=lerp(dot.size,lifted?p.bead:r,k);
+      dot.tint=lerp(dot.tint,lifted?p.dye:i===2?beadTint:0,k);
+    }
+  }
+  let waist=clip?Math.min(beadY,p.clipGlue*8*(1-axial*pickup)+r*axial*4*pickup*(1-pickup)):0;
+  if(clip&&!writing&&!p.caretPaste)waist=Math.max(waist,beadY*(1-smooth(clamp((beadY/r-.72)/.57))));
   const direct=clip&&p.caretPaste?smooth(p.caretPaste):0;
+  const shaftLength=stem*(1-(p.nav||0));
   const slide=direct?p.pickup*(.56+.44*p.pickup):0;
   const landed=direct?smooth(clamp((slide-.84)/.16)):0;
   const charge=direct?smooth(clamp(clip/(.8+.2*landed))):0;
   const unwind=landed*(1-charge),cushion=1.6*r*unwind*charge*charge,relief=charge*(1-.5*unwind);
   const lift=charge*(1-smooth(clamp(slide/.83)));
-  const landing=-stem-1.6*r*lift+1.87*stem*slide+cushion;
+  const landing=-shaftLength-1.6*r*lift+1.87*shaftLength*slide+cushion;
   const bandY=lerp(landing,-1.11*(stem+r),unwind),bandWidth=lerp(1.46*r,stem+r,unwind*(1+.5*charge));
   const dropY=lerp(landing,bandY,.78);
-  const top=-stem+1.24*r*lift,bottom=stem*(1-.09*lift)+cushion;
-  const tilt=clip&&writing?p.angle*extent/(extent+travel):p.angle;
+  const top=-shaftLength+1.24*r*lift,bottom=shaftLength*(1-.09*lift)+cushion;
+  const tilt=clip&&writing?p.angle*(extent+clip)/(extent+clip+travel):p.angle;
   const stemCos=tilt===p.angle?cos:Math.cos(tilt),stemSin=tilt===p.angle?sin:Math.sin(tilt);
   const sideSign=p.wheelSide||1,rawX=p.rawX??p.scrollX,rawY=p.rawY??p.scrollY;
   const turn=(p.wheelTurn||0)+Math.atan2(uy*rawX-ux*rawY,ux*rawX+uy*rawY);
-  const bearing=writing?turn*travel/(travel+extent+clip):0;
-  const turnCos=Math.cos(bearing),turnSin=Math.sin(bearing);
+  const fraction=writing?travel/(travel+extent*(1-(p.nav||0))+clip):0;
+  const bearing=writing&&!p.wheelSide?Math.atan2(-ux,uy):writing&&p.glyphs?turn-(p.wheelTurn||0)*(1-fraction):turn*fraction;
+  const retire=writing&&p.glyphs?p.retire*(1-smooth(clamp(depth/.52))):p.retire;
+  let turnCos=Math.cos(bearing),turnSin=Math.sin(bearing);
   if(writing){ux=0;uy=sideSign}
   const progress=pair?travel/(travel+xSpan/(r+p.gap*.5)):0;
   if(pair){
@@ -1061,21 +1220,27 @@ function paint(c,p,resolution,cap,press,tone){
     const angle=p.angle+turn*progress;
     ux=sideSign*Math.cos(angle);uy=sideSign*Math.sin(angle);
   }
-  const gather=scrolling&&!writing&&!pair?smooth(clamp(p.tail))*(1-depth):0;
+  const splitShare=pair?smooth(clamp(xSpan/(.74*r))):0;
+  const gather=scrolling&&!clip?smooth(clamp(p.tail))*(1-depth)*(1-splitShare)*(writing?1-smooth(clamp(stem/r)):1)*(1-smooth(clamp((p.nav||0)/.5))):0;
   const dyePeak=1-clamp(p.reverse||0),direction=2*dyePeak-1;
   let steer=0;
-  if(scrolling&&cap.length>.05&&!writing&&!pair){
-    const across=(uy*cap.x-ux*cap.y)*cap.length/r;
-    steer=1.28*Math.tanh(across*1.1*+$('otherDeform').value*.01)*direction;
-    const cos=Math.cos(steer),sin=Math.sin(steer),tx=ux;
-    ux=tx*cos-uy*sin;uy=tx*sin+uy*cos;
+  if(scrolling&&cap.length>.05&&!clip&&splitShare<1){
+    const across=((uy*turnCos+ux*turnSin)*cap.x-(ux*turnCos-uy*turnSin)*cap.y)*cap.length/r;
+    steer=1.28*Math.tanh(across*1.1*+$('otherDeform').value*.01)*direction*(1-smooth(clamp(stem/r)))*(1-splitShare);
+    if(writing){turnCos=Math.cos(bearing+steer);turnSin=Math.sin(bearing+steer)}
+    else{
+      const cos=Math.cos(steer),sin=Math.sin(steer),tx=ux;
+      ux=tx*cos-uy*sin;uy=tx*sin+uy*cos;
+    }
   }
   const bias=direction*(.048+.105*steer*steer);
   const alignment=direction*direction,dyeFocus=1+.36*(1-alignment*alignment);
   const focus=p.focus||0,half=pair?xSpan:p.reach||0;
+  const dash=scrolling?0:half,zoomTint=scrolling?0:focus;
   if(focus&&p.reach){
-    const angle=Math.atan2(uy,Math.abs(ux))*(1-focus*smooth(clamp(p.reach/(.42*r))));
-    ux=(ux<0?-1:1)*Math.cos(angle);uy=Math.sin(angle);
+    const sign=p.wheelSide||(ux<0||!ux&&uy<0?-1:1);
+    const angle=Math.atan2(sign*uy,sign*ux)*(1-focus*smooth(clamp(p.reach/(.42*r))));
+    ux=sign*Math.cos(angle);uy=sign*Math.sin(angle);
   }
   const front=length*(1-focus)*(.5+bias)+half,back=length*(1-focus)*(.5-bias)+half;
   const rounding=smooth(clamp(gather*1.7))*smooth(clamp(Math.abs(p.wheelSquash||0)/.09))*(1-focus);
@@ -1087,13 +1252,16 @@ function paint(c,p,resolution,cap,press,tone){
   const inkRadius=r*(1+.26*depth);
   const dots=p.glyphs;
   const all=p.all||0,weight=p.handles??1,dot=+radius.value*.5;
-  const fold=p.pairExit?smooth(clamp((1-weight)/.9)):0;
-  const reveal=smooth(clamp(all/.58))*smooth(clamp(weight/(p.pairExit?.26:.52)));
+  const pairExit=clip&&!p.caretPaste?smooth(clamp(p.reaction/.32)):0;
+  const opening=p.pairHandles?pairExit*(1-smooth(clamp((all-.24)/.76))):0;
+  const fold=pairExit*lerp(smooth(clamp((1-weight)/.9)),1,opening);
+  let reveal=smooth(clamp(all/.58))*smooth(clamp(weight/lerp(.52,.26,pairExit)));
   const handle=lerp(.65*dot,r,fold),halfHeight=lerp(bar,1.08*dot,smooth(clamp(all)))*(1-fold)*(1-.66*(p.search||0));
-  const bandHeight=.494*dot-r*smooth(clamp(fold/.9)),angle=p.pairExit==='cut'?Math.PI*.25*fold:0;
-  const spanX=all*(1.5*dot+.4*p.gap)*(1-.76*(p.search||0));
-  const spread=p.pairExit?lerp(spanX,r+p.gap*.5,fold)*Math.cos(angle):spanX*(1-.78*(1-weight));
-  const splitY=angle?lerp(spanX,r+p.gap*.5,fold)*Math.sin(angle):0;
+  const bandHeight=.494*dot-r*smooth(clamp(fold/.9)),angle=(Math.PI*.5-p.angle)*fold;
+  const spanX=lerp(all,1,opening)*(1.5*dot+.4*p.gap)*(1-.76*(p.search||0))*(1-.78*(1-weight)*(1-pairExit));
+  const spread=lerp(spanX,separate,fold)*Math.cos(angle);
+  const splitY=angle?lerp(spanX,separate,fold)*Math.sin(angle):0;
+  const pivotX=sin*shift*fold,pivotY=cos*shift*fold;
   const rimJoin=p.keys&&p.search?.52*r*Math.sin(Math.PI*p.search):0;
   const spanWheel=Math.max(front,back);
   const ramp=Math.max(1.45*r*focus,front+back);
@@ -1148,6 +1316,8 @@ function paint(c,p,resolution,cap,press,tone){
   const lensStem=p.search&&bar>0&&!two?smooth(clamp(p.search/.23))*smooth(clamp(bar/r))*
     (1-smooth(clamp(Math.max(reveal,p.keyMix||0,depth,clip,p.typing||0)))):0;
   const blend=clamp(p.blend),bx=Math.cos(p.heading),by=Math.sin(p.heading);
+  const keyMix=p.pairKeys?p.keyMix*(1-reveal):p.keyMix;
+  if(p.pairKeys&&reveal)reveal/=Math.max(reveal,1-keyMix);
   for(let j=0;j<h;j++){
     const py=(j+.5-startY)/unit;
     for(let i=0;i<w;i++){
@@ -1164,9 +1334,9 @@ function paint(c,p,resolution,cap,press,tone){
       const y=writing?py*turnCos-px*turnSin-sideSign*length*.02:py-s*cap.y+lift*cap.x;
       const stemX=clip?x*stemCos-y*stemSin:x,stemY=clip?x*stemSin+y*stemCos:y;
       const yy=Math.max(0,Math.abs(stemY)-bar);
-      let d,tint=0;
+      let d,tint=zoomTint;
       if(!two){
-        d=Math.sqrt(stemX*stemX+yy*yy);
+        d=dash?Math.sqrt(Math.max(0,Math.abs(stemX)-dash)**2+stemY*stemY):Math.sqrt(stemX*stemX+yy*yy);
       }
       else if(parting){
         tint=clamp(press)*smooth(clamp(axis/r));
@@ -1184,11 +1354,6 @@ function paint(c,p,resolution,cap,press,tone){
           d=join(d,other,Math.min(cross*1.3,Math.max(fusion,Math.min(axis,r)*.72)));
         }else tint=p.duplicate?p.duplicate*smooth(clamp(.5+x/r*.63)):clamp(press)*smooth(clamp(axis/r));
       }
-      if(p.lift||p.offsetX){
-        const incoming=Math.sqrt((x-(p.offsetX||0))**2+(y+p.lift)**2)+r-p.bead;
-        tint=smooth(clamp(.5+(d-incoming)/r)) * p.dye;
-        d=join(d,incoming,p.neck);
-      }
       if(bar>0){
         const at=stemY/(bar+r);
         tint=lerp(tint,smooth(clamp(.34-at)),clamp(bar/r));
@@ -1198,20 +1363,24 @@ function paint(c,p,resolution,cap,press,tone){
         let offset=Math.abs(y+shift);
         if(offset<waist)offset=.5*(waist+offset*offset/waist);
         offset-=beadY;
-        d=lerp(d,Math.sqrt(x*x+offset*offset),p.rhythm)-p.glue;
-        tint=lerp(tint,beadTint*smooth(clamp(.5-(y+shift)/r*.63)),p.rhythm);
+        d=lerp(d,Math.sqrt(x*x+offset*offset),p.clipRhythm)-p.clipGlue;
+        tint=lerp(tint,beadTint*smooth(clamp(.5-(y+shift)/r*.63)),p.clipRhythm);
         if(direct){
           const shaft=Math.sqrt(stemX**2+(stemY-clamp(stemY,top,bottom))**2)+.09*r*relief;
           const bead=Math.sqrt(stemX**2+(stemY-dropY)**2)-.24*r*relief;
           const pigment=smooth(clamp(1.45-Math.abs(stemY-bandY)/bandWidth));
           d=lerp(d,join(shaft,bead,.84*r*relief),direct);
-          tint=lerp(tint,lerp(smooth(clamp(.34-stemY/(stem+r))),pigment,charge+unwind*(1-unwind)),direct);
+          let base=smooth(clamp(.34-stemY/(shaftLength+r)));
+          if(dots)base*=clamp(shaftLength/r);
+          if(p.history)base=p.history(base,stemY/((shaftLength+r)*.78));
+          tint=lerp(tint,lerp(base,pigment,charge+unwind*(1-unwind)),direct);
         }
       }
       if(dots){
-        d+=p.retire;
+        d+=retire;
         for(let n=0;n<3;n++){
-          const dot=dots[n],a=x-dot.x,b=y-dot.y;
+          const dot=dots[n],a=px-dot.x,b=py-dot.y;
+          if(dot.size<=0)continue;
           const h=clamp(a*p.nx+b*p.ny,-dot.h,dot.h);
           const other=Math.sqrt((a-h*p.nx)**2+(b-h*p.ny)**2)+r-dot.size;
           const weight=smooth(clamp(.5+(d-other)/r));
@@ -1231,12 +1400,20 @@ function paint(c,p,resolution,cap,press,tone){
         const offset=lerp(along-station,along*roundAxis,rounding);
         let stroke=Math.sqrt(side*side+offset*offset)-r*depth*(1-focus)*thickness*(1-rounding);
         if(neck>0)stroke=join(stroke,Math.sqrt(side*side+(Math.abs(along)+split)**2),neck);
-        if(writing)d-=r*depth*thickness;
-        else d=pair?stroke:lerp(d,stroke,lerp(clamp(travel*2.4+gather),1,focus));
+        const weight=keyFlow?smooth(clamp((keyFlow-.13)/.85)):lerp(clamp(travel*2.4+gather),1,focus);
+        if(writing){
+          d=lerp(d-r*depth*thickness,Math.hypot(side,along*roundAxis),rounding);
+          if(!clip&&!p.glyphs&&weight<1)d=lerp(Math.hypot(x,Math.max(0,Math.abs(y)-stem)),d,weight);
+        }else d=lerp(d,stroke,lerp(weight,1,splitShare));
         const dye=smooth(clamp(pigment*1.32-.12));
         if(pair&&p.duplicate)tint=p.duplicate*smooth(clamp(.5+along*sideSign/r*.63));
-        tint=lerp(tint,dye,pair?progress:depth*(1-.5*gather));
+        tint=lerp(tint,dye,keyFlow?smooth(keyFlow):lerp(depth*(1-.5*gather),progress,splitShare));
         if(focus)tint=lerp(tint,1,focus);
+      }
+      if(p.lift||p.offsetX){
+        const incoming=Math.sqrt(((writing&&!clip?px:stemX)-(p.offsetX||0))**2+((writing&&!clip?py:stemY)+p.lift)**2)+r-p.bead;
+        tint=lerp(tint,p.dye,smooth(clamp(.5+(d-incoming)/r)));
+        d=join(d,incoming,p.neck);
       }
       if(path.length){
         let closest=Infinity;
@@ -1250,32 +1427,32 @@ function paint(c,p,resolution,cap,press,tone){
       }
       const ax=dots?px*p.ny-py*p.nx:stemX,ay=dots?px*p.nx+py*p.ny:stemY;
       if(reveal){
-        const dist=Math.abs(ax)-spread;
-        const end=Math.sqrt(dist**2+Math.max(0,Math.abs(ay+(ax<0?-splitY:splitY))-halfHeight)**2)-handle;
-        const band=Math.max(dist,Math.abs(ay)-bandHeight);
+        const sx=ax-pivotX,sy=ay+pivotY,left=sx*spread<sy*splitY,dist=(left?-sx:sx)-spread;
+        const end=Math.sqrt(dist**2+Math.max(0,Math.abs(sy+(left?-splitY:splitY))-halfHeight)**2)-handle;
+        const band=Math.max(Math.abs(sx)-spread,Math.abs(sy)-bandHeight);
         d=lerp(d,Math.min(end,band)+r,reveal);
-        tint=lerp(tint,lerp(clamp(.5+(dist+handle-edge)*unit),ax<0?0:1,fold),reveal);
+        tint=lerp(tint,lerp(clamp(.5+(dist+handle-edge)*unit),left?0:1,fold),reveal);
       }
       let rim=0;
       if(p.keys){
         const mid=p.keys[1];
-        let form=Math.sqrt(Math.max(0,Math.abs(ax)-p.reachX)**2+Math.max(0,Math.abs(ay-mid.y)-mid.h)**2)-mid.size;
+        let form=Math.sqrt(Math.max(0,Math.abs(ax-mid.x)-p.reachX)**2+Math.max(0,Math.abs(ay-mid.y)-mid.h)**2)-mid.size;
         let color=mid.tint;
         for(let i=0;i<3;i+=2){
           const dot=p.keys[i],limb=Math.sqrt((ax-dot.x)**2+Math.max(0,Math.abs(ay-dot.y)-dot.h)**2)-dot.size;
           color=lerp(color,dot.tint,clamp(.5-(limb+edge)*unit));
-          if(p.search)rim=i===0?limb:Math.min(rim,limb);
-          else form=Math.min(form,limb);
+          if(p.search&&!p.pairKeys)rim=i===0?limb:Math.min(rim,limb);
+          else form=i===0&&weld?join(form,limb,weld):Math.min(form,limb);
         }
-        d=lerp(d,r+form,p.keyMix);
-        tint=lerp(tint,color,p.keyMix);
+        d=lerp(d,r+form,keyMix);
+        tint=lerp(tint,color,keyMix);
       }
       let line=edge;
       if(p.search){
         const radial=Math.sqrt(ax*ax+ay*ay);
         let face=lerp(d-r,radial-p.lens,p.search);
         if(lensStem)face=lerp(face,Math.sqrt(ax*ax+Math.max(0,Math.abs(ay)-bar*(1-p.search))**2)-lerp(r,p.lens,p.search),lensStem);
-        if(p.keys)face=lerp(face,join(face,rim,rimJoin),p.keyMix);
+        if(p.keys&&!p.pairKeys)face=lerp(face,join(face,rim,rimJoin),keyMix);
         const along=(ax+ay)*Math.SQRT1_2;
         const shaft=Math.sqrt(.5*(ax-ay)**2+(along-clamp(along,0,p.stick))**2)-Math.min(.53*dot,p.stick);
         d=r+(p.stick?Math.min(face,shaft):face);
@@ -1301,16 +1478,19 @@ function disc(c,x,y,r,fill,alpha=1){
   c.globalAlpha=clamp(alpha);c.fillStyle=fill;
   c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill();c.globalAlpha=1;
 }
-function drawSave(c,p,scale,cap,ms){
-  const ramp=t=>smooth(clamp(t)),r=cap.diameter*.5;
-  const arrive=ramp(ms/105),fall=ramp((ms-82)/222);
+function saveShape(c,p,ms,weight=1,follow=null){
+  const ramp=t=>smooth(clamp(t)),r=+radius.value*.5;
+  const arrive=ramp(ms/105)*weight,fall=1-(1-ramp((ms-82)/222))*weight;
   const absorb=ramp((ms-170)/90),pigment=ramp((ms-190)/110);
   const glow=pigment*(1-ramp((ms-300)/260));
-  const offsetX=r*(1.9-.38*arrive-.87*fall)*(1-fall);
-  const lift=r*(1.2+1.02*arrive+.8*fall)*(1-fall);
-  const bounce=.215*absorb*(1-ramp((ms-260)/300))*Math.min(1,+$('dotDeform').value*.01);
+  const lag=.38*r*arrive*(1-fall);
+  const offsetX=r*(1.9-.38*arrive-.87*fall)*(1-fall)+lag*(follow?.lagX||0);
+  const lift=r*(1.2+1.02*arrive+.8*fall)*(1-fall)-lag*(follow?.lagY||0);
+  const bounce=.215*absorb*(1-ramp((ms-260)/300))*Math.min(1,+$('dotDeform').value*.01)*weight;
   c.scale(1+bounce,1+bounce);
-  paint(c,{...p,offsetX,lift,bead:.69*r*arrive,neck:.88*r*arrive*(1-absorb),dye:arrive*(1-pigment)},scale,cap,0,cursorTint(.72*glow,false));
+  const bound=Math.max(Math.hypot(offsetX,lift)+r,p.boundX||0,p.boundY||0);
+  return {...p,offsetX,lift,bead:.69*r*arrive,neck:.88*r*arrive*(1-absorb),dye:arrive*(1-pigment),
+    glow:.72*glow*weight,boundX:bound,boundY:bound};
 }
 function drawDrop(c,cap,live,tone){
   const width=cap.diameter,edge=Math.min(+$('edge').value,width*.23);
@@ -1334,8 +1514,8 @@ function typingBeat(kind,time,i){
   const wave=.5+.5*Math.sin(time-i*1.45);
   return kind===1?wave*wave:kind===2?smooth(wave):wave;
 }
-function typingLayout(r,t,kind,time,gap,blend,xx,xy,yy){
-  const pulse=kind===1?.245*t:0,center=pulse?r*(1+pulse*typingBeat(1,time,0)):r;
+function typingLayout(r,t,kind,time,gap,blend,xx,xy,yy,intensity=1){
+  const pulse=kind===1?.245*t*intensity:0,center=pulse?r*(1+pulse*typingBeat(1,time,0)):r;
   return [-1,0,1].map(i=>{
     const beat=typingBeat(kind,time,i);
     const size=r*(1+pulse*beat);
@@ -1360,13 +1540,17 @@ function typingDots(c,r,t,kind,mini,gap,blend,xx,xy,yy,tone,now){
     }
   }
 }
-function writeTransition(c,b,r,scale,tone,xx,xy,yy,pinch,p){
+function prepareText(c,b,r,xx,xy,yy,pinch,p,nav,v,transfer){
   const full=6.8*Math.sqrt(+radius.value/6);
-  const amount=p.typing+p.bar/full,t=clamp(p.typing/amount);
+  const carry=nav?.fromTyping?1-smooth(clamp((nav.elapsed-100)/74)):0;
+  const typing=carry?lerp(p.typing,nav.fromTyping,carry):p.typing;
+  const amount=typing+(carry?lerp(p.bar,nav.fromBar,carry):p.bar)/full;
+  const live=p.typing+p.bar/full,bend=live>0?clamp(p.typing/live):0;
+  const t=carry?lerp(bend,nav.fromTyping/(nav.fromTyping+nav.fromBar/full),carry):bend;
   const turn=lerp(t,smooth(t),.36)*Math.PI/2,nx=Math.sin(turn),ny=Math.cos(turn);
   const rhythm=smooth(clamp((t-.15)/.85)),clock=bodyClock(b)*.008;
   const flex=smooth(t),lift=.12*(xx+yy);
-  const glyphs=typingLayout(r,1,b.typing,clock,p.gap,0,(xx+lift)*flex,xy*flex,(yy+lift)*flex);
+  const glyphs=typingLayout(r,1,b.typing,clock,p.gap,0,(xx+lift)*flex,xy*flex,(yy+lift)*flex,clamp(amount));
   c.transform(1+(xx-.34*yy)*(1-flex),1.34*xy*(1-flex),1.34*xy*(1-flex),1+(yy-.34*xx)*(1-flex),0,0);
   let boundX=p.boundX||0,boundY=p.boundY||0;
   // The two serifs become the outer dots. Keep the same wave phase on reversal.
@@ -1384,8 +1568,35 @@ function writeTransition(c,b,r,scale,tone,xx,xy,yy,pinch,p){
   }
   const ink={...p,pinch,glyphs,nx,ny,boundX,boundY,rhythm,clock,
     glue:.56*r*Math.sin(t*Math.PI)*clamp(amount),retire:1.65*r*smooth(clamp((t-.12)/.61))*clamp(amount)};
+  if(nav)rollText(ink,r,amount*(1-transfer),nav,v);
+  return {...ink,turn};
+}
+function writeTransition(c,b,r,scale,tone,xx,xy,yy,pinch,p,nav,v,cap){
+  const transfer=smooth(clamp(p.reaction/.48));
+  const ink=prepareText(c,b,r,xx,xy,yy,pinch,p,nav,v,transfer);
+  const {glyphs,nx,ny,turn}=ink;
+  if(p.reaction>0){
+    const axis=b.clipboard?p.angle:0,cos=Math.cos(turn-axis),sin=Math.sin(turn-axis);
+    for(const dot of glyphs){
+      const {x,y}=dot;
+      dot.x=x*cos-y*sin;dot.y=x*sin+y*cos;
+    }
+    glyphs[1].size*=1-smooth(clamp((transfer-.66)/.34));
+    ink.nx=Math.sin(axis);ink.ny=Math.cos(axis);
+    ink.nav*=1-transfer;ink.glue*=1-transfer;
+    ink.retire*=(1-transfer)/(1+42*p.reaction);
+    ink.boundX=ink.boundY=5*r+p.gap;
+    reactionShape(c,b,r,false,scale,tone,ink);
+    return;
+  }
+  ink.scrollX=ny*p.scrollX+nx*p.scrollY;
+  ink.scrollY=ny*p.scrollY-nx*p.scrollX;
+  if(ink.offsetX||ink.lift){
+    const x=ink.offsetX||0,y=ink.lift||0;
+    ink.offsetX=x*ny-y*nx;ink.lift=x*nx+y*ny;
+  }
   c.rotate(turn);
-  paint(c,ink,scale,{length:0,x:0,y:0,diameter:2*r},0,tone);
+  paint(c,ink,scale,cap||{length:0,x:0,y:0,diameter:2*r},0,tone);
 }
 function rightRing(c,t,diameter,ink,push=0){
   const close=smooth(clamp((t-.155)/.68));
@@ -1398,18 +1609,22 @@ function rightRing(c,t,diameter,ink,push=0){
   c.globalAlpha*=opacity;c.lineWidth=stroke;c.strokeStyle=ink;c.stroke();
   c.restore();
 }
-function reactionShape(c,b,r,mini,scale,tone=cursorTint(),p=b.value){
+function reactionShape(c,b,r,mini,scale,tone=cursorTint(),p=b.value,trailRoom=1){
   const kind=b.effect||b.nextEffect,fixed=mini||reduce.matches;
   const time=fixed?.26:Math.max(0,(bodyClock(b)-b.started)/1000);
-  const t=clamp(b.value.reaction);
+  const t=clamp(b.value.reaction+(b.clipboard?b.value.typing:0));
   const rise=smooth(clamp(time/.3)),fall=smooth(clamp((time-.24)/.46));
   const contact=clamp((time-.5)/.52);
   const bounce=t*Math.sin(contact*Math.PI*3)*Math.exp(-4.3*contact);
   const now=bodyClock(b);
   if(b.clipboard){
-    const ink={...p,clip:t,glue:.16*r*Math.sin(Math.PI*t),rhythm:smooth(clamp(t/.94))};
-    if(p.all||p.search)ink.boundX=ink.boundY=2*+radius.value+p.gap;
+    const deposit=clamp(p.relay)*(1-clamp(p.pickup));
+    const ink={...p,clip:t,pairHandles:b===cursorBody&&pairHandles,clipGlue:.16*r*Math.sin(Math.PI*t)*(1-deposit)*(1-smooth(clamp(p.gather||0))),
+      clipRhythm:smooth(clamp(t/.94))*(1-deposit*smooth(clamp((1-t)/.52)))};
+    if(p.all||p.search)ink.boundX=ink.boundY=Math.max(2*+radius.value+p.gap,p.boundX||0,p.boundY||0);
     c.rotate(p.angle);
+    const squeeze=.17*t*(p.landing||0);
+    c.scale(1+squeeze,1-.77*squeeze);
     paint(c,ink,scale,{length:0,x:0,y:0,diameter:2*r},0,tone);
     return;
   }
@@ -1432,26 +1647,31 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint(),p=b.value){
   }
   if(kind==='busy'){
     const ink={...b.value};
-    const work=smooth(clamp(ink.background)),curl=work*(1-work);
+    const work=clamp(ink.background),shift=ink.orbitShift-work,lead=shift/Math.sqrt(1+6*shift*shift);
     const carry=fixed?0:t*(1-t)*smooth(clamp(-b.velocity.reaction*.21))*clamp(+$('otherDeform').value*.01);
     const bead=t+carry,span=(t+.55*carry)*r*2.52;
-    const orbit=span*(1-.25*curl),angle=fixed?.75:time*4.65;
-    const ux=Math.sin(angle-.46*curl),uy=-Math.cos(angle-.46*curl),pivot=orbit-span*.5*(1-work);
+    const orbit=span*(1+.19*lead),angle=fixed?.75:time*4.65;
+    const turn=angle+.85*work*(1-work)+.42*lead;
+    const ux=Math.sin(turn),uy=-Math.cos(turn),pivot=span*(.5+.5*work+.7*lead);
     c.translate(pivot*Math.sin(angle)-orbit*ux,-pivot*Math.cos(angle)-orbit*uy);
     const live=b===cursorBody&&!fixed;
-    const lx=live?springValues.lagX*r*t:0,ly=live?springValues.lagY*r*t:0;
+    const follower=live?springValues:b===sample&&study?.control==='followDelay'?study.springValues:null;
+    const lx=follower?follower.lagX*r*t:0,ly=follower?follower.lagY*r*t:0;
     const inward=Math.min(0,ux*lx+uy*ly);
-    Object.assign(ink,{offsetX:ux*(orbit-.86*inward)+lx,lift:-(uy*(orbit-.86*inward)+ly),
-      neck:r*bead*.97,bead:r*bead*lerp(.93,.65,work),dye:bead});
+    const join=p.bead?smooth(clamp(t/.48)):1;
+    Object.assign(ink,{offsetX:lerp(p.offsetX||0,ux*(orbit-.86*inward)+lx,join),lift:lerp(p.lift||0,-(uy*(orbit-.86*inward)+ly),join),
+      neck:lerp(p.neck||0,r*bead*.97,join),bead:lerp(p.bead||0,r*bead*lerp(.93,.65,work),join),dye:lerp(p.dye||0,bead,join)});
     const dx=live?trail[2].x-point.x:0,dy=live?trail[2].y-point.y:0,dist=Math.hypot(dx,dy);
     const alignment=(dx*ux+dy*uy)/Math.max(r,dist);
-    const weight=smooth(clamp(ink.tail))*(1-.8*t*smooth(clamp((alignment-.24)/.76)));
+    const weight=trailRoom*smooth(clamp(ink.tail))*(1-.8*t*smooth(clamp((alignment-.24)/.76)));
     const diameter=2*r*(1-.07*t*(1-work)+.38*carry*smooth(clamp((.59-t)/.33)));
     paint(c,ink,scale,{length:dist*weight,x:dx/(dist||1),y:dy/(dist||1),weight,diameter},0,tone);
     return;
   }
   if(kind==='right'){
+    c.save();c.globalAlpha*=smooth(clamp(t/.24))*(1-smooth(clamp((p.ban||0)/.56)));
     rightRing(c,fixed?.32:time*1000/rightMs,2*r,accent);
+    c.restore();
     if(edge)disc(c,0,0,r,tone.border);
     disc(c,0,0,r-edge,washFill(c,tone,r-edge));
     return;
@@ -1462,7 +1682,7 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint(),p=b.value){
     const sweep=fixed||center?1:smooth(clamp(time/.225));
     const reach=r*(center?1.16+1.28*t:1.84+.32*t);
     const angle=t*(center ? .21 : .14+.72*sweep),width=(center ? .44 : .48)*r*t;
-    const retreat=b.goal&&!b.goal.reaction?1-t:0;
+    const retreat=(1-t)*smooth(clamp((time-.09)/.14));
     c.lineCap='round';
     for(let i=0;i<(center?4:2);i++){
       const mid=center?i*Math.PI/2:(2*i-1)*Math.PI/2-1.04*spin-.41*(1-sweep)+retreat*.87;
@@ -1471,8 +1691,11 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint(),p=b.value){
       if(edge){c.lineWidth=2*w;c.strokeStyle=borderColor;c.stroke()}
       c.lineWidth=2*(w-Math.min(edge,w*.38));c.strokeStyle=accent;c.stroke();
     }
-    if(edge)disc(c,0,0,r,tone.border);
-    disc(c,0,0,r-edge,washFill(c,tone,r-edge));
+    if(p.all||p.search||p.lift)paint(c,p,scale,{length:0,x:0,y:0,diameter:2*r},0,tone);
+    else{
+      if(edge)disc(c,0,0,r,tone.border);
+      disc(c,0,0,r-edge,washFill(c,tone,r-edge));
+    }
     return;
   }
   if(kind==='sleep'){
@@ -1488,11 +1711,18 @@ function reactionShape(c,b,r,mini,scale,tone=cursorTint(),p=b.value){
     return;
   }
   // Paste lands on the hotspot. The two circles share one outline as they merge.
-  const arrive=t*rise;
-  const lift=(2*r+Math.min(b.value.gap,1.14*r))*rise*(1-fall)*(1-clamp(b.value.blend));
-  c.translate(0,.31*lift*arrive+.22*r*bounce);
-  c.scale(1+.3*bounce,1-.16*bounce);
-  const ink={...b.value,lift,bead:r*arrive,dye:arrive*(1-smooth(fall)),neck:r*arrive*Math.sin(Math.PI*Math.sqrt(fall))};
+  const arrive=clamp(t+p.typing)*rise;
+  const flex=Math.sqrt(+spring.value*.01),pop=1+.22*flex*smooth(clamp((time-.115)/.137))*(1-smooth(clamp((time-.252)/.155)));
+  const lift=(2*r+Math.min(b.value.gap,1.14*r))*rise*pop*(1-fall)*(1-clamp(b.value.blend));
+  const anchor=p.all?smooth(clamp(p.all/.58))*smooth(clamp((p.handles??1)/.52)):0;
+  c.translate(0,(.31*lift*arrive*(1-(p.keyMix||0))+.22*r*bounce)*(1-anchor));
+  c.scale(1+.56*flex*bounce,1-.36*flex*bounce);
+  let share=1-smooth(clamp((p.offsetX||0)/(.32*r)))*(1-smooth(t));
+  if(p.offsetX>0)share=lerp(share,1,smooth(clamp(time/.096))*(1-smooth(clamp(shortcutPulse(now,outgoing.get('saveOn')).age/96))));
+  const lag=b===cursorBody&&!fixed?.38*r*arrive*(1-fall)*share:0;
+  const ink={...p,offsetX:(p.offsetX||0)*(1-share)+lag*springValues.lagX,lift:lerp(p.lift||0,lift,share)-lag*springValues.lagY,
+    bead:lerp(p.bead||0,r*arrive,share),dye:lerp(p.dye||0,arrive*(1-smooth(fall)),share),
+    neck:lerp(p.neck||0,r*arrive*Math.sin(Math.PI*Math.sqrt(fall)),share)};
   paint(c,ink,scale,{length:0,x:0,y:0,diameter:2*r},0,tone);
 }
 const shadowOn=$('shadowOn');
@@ -1516,47 +1746,95 @@ function compositeCursor(c,ink,scale){
   c.drawImage(ink.canvas,0,0);
 }
 function render(c,b,scale,phase,live,mini=false,track=desktop,back=c){
+  const p=b.value;
+  let gather=0;
+  if(p.ban>0&&p.ban<.92&&b.effect!=='dragCopy'){
+    const v=track.springValues,r=Math.max(1,p.diameter*.5);
+    const mixed=p.cross?Math.max(Math.min(p.axis+p.cross,p.bar),Math.min(p.axis,p.cross))/r:0;
+    let mass=Math.max(mixed,Math.hypot(p.scrollX,p.scrollY),p.typing,p.reaction,p.blend,Math.abs(v.heft||0),
+      p.axis&&!p.bar?Math.abs(b.velocity.angle)*.012*clamp(p.axis/r):0,live?v.duplicate||0:0);
+    if(b===cursorBody){
+      if(shortcutOn)mass=1;
+      for(const exit of outgoing.values())mass=Math.max(mass,shortcutPulse(bodyClock(b),exit).weight);
+    }
+    if(live&&b.navigation?.foldText)mass=Math.max(mass,b.navigation.fromTyping||0,navigationPose(b.navigation.value,bodyClock(b)-b.navigation.at,b.navigation.initial).side);
+    const flight=(bodyClock(b)-b.ringAt)/440;
+    if(flight>=0&&flight<1&&bodyClock(b)<b.ringEnd)
+      mass=Math.max(mass,b.ringPower*(1-smooth(flight))*smooth(clamp((b.ringEnd-bodyClock(b))/116)));
+    if(b.handoff)mass=1;
+    const closed=p.ban/.92;
+    gather=smooth(clamp(mass/(.095+.14*closed)))*(1-closed);
+  }
+  if(gather)c.save();
+  renderBody(c,b,scale,phase,live,mini,track,back,gather);
+  if(gather){
+    c.restore();
+    drawNoDrop(c,+radius.value*.5,+$('edge').value,p.ban,0,false,null,null,null,gather);
+  }
+}
+function renderBody(c,b,scale,phase,live,mini,track,back,gather){
   const now=bodyClock(b),wake=clamp((now-b.wakeAt)/600);
   const bloom=wake>0&&wake<.64?Math.sin(Math.PI*wake/.64)**2:0;
   const {springValues:v,motion,point,trail}=track;
   let p=b.value,tone=cursorTint(lerp(smooth(clamp(p.ink)),1,.68*bloom),false);
   const wheel=Math.hypot(p.scrollX,p.scrollY);
   const lock=mini?0:smooth(clamp(Math.max(wheel,p.typing)/.86));
-  const diameter=lock?lerp(p.diameter,+radius.value,lock):p.diameter;
-  const r=Math.max(.65,diameter*.5);
+  let diameter=lock?lerp(p.diameter,+radius.value,lock):p.diameter;
+  let r=Math.max(.65,diameter*.5);
   const mirror=live||b===sample&&lastTarget===zoom&&!demoTimer;
   const demoClick=!live&&demoTimer&&previewMode==='link'&&!reduce.matches;
   const press=mirror?clamp(v.press,-.3,1.22):demoClick?Math.exp(-((phase-.54)**2)/.003):0;
   const pop=mirror?clamp(v.pop,-.4,1):demoClick?.72*Math.exp(-((phase-.69)**2)/.006):0;
   const active=clamp(Math.max(p.cross/r,p.axis/r,p.bar/(r*2.4),wheel,p.typing,p.reaction));
-  const free=live?smooth(clamp(p.tail))*(1-smooth(.8*active))*(1-smooth(clamp(p.bar/(1.15*r)))):wheel?1-smooth(.8*active):1;
+  let free=live?smooth(clamp(p.tail))*(1-smooth(.8*active))*(1-smooth(clamp(p.bar/(1.15*r)))):wheel?1-smooth(.8*active):1;
   const breathing=b.effect==='sleep'&&!reduce.matches?Math.sin((now-b.started)*.00235):0;
   const halo=1-.12*press+.14*pop-(.17-.08*breathing)*clamp(p.reaction)*+(b.effect==='sleep');
   if(!mini&&$('diskOn').checked)disc(back,0,0,halo*(1+.24*bloom)*+$('diskSize').value/2,diskColor,(1-.22*b.relaxed)*(1-b.faded)*+$('backing').value/100);
   const copy=b.effect==='dragCopy',copyAxes=live&&copy?dragStretch(v,press,p.reaction,p.ban):null;
-  const pinch=p.bar&&mirror&&!reduce.matches?
-    (1-smooth(clamp(2*Math.max(p.axis/r,wheel,p.typing,p.reaction))))*smooth(clamp(p.bar/(2*r)))*
-    clamp(press-.68*pop,-.32,1.2)*Math.min(1,+$('otherDeform').value*.01):0;
-  if(p.ban>0){
-    const caret=p.bar&&!copy?{radius:Math.max(1,r)*(1+.14*pinch),bar:p.bar*(1-.26*pinch)}:null;
-    drawNoDrop(c,+radius.value*.5,+$('edge').value,p.ban,copy?clamp(p.reaction):0,false,copyAxes,caret);
-    return;
+  const roll=live&&b.navigation;
+  const pose=roll?.foldText?{...navigationPose(roll.value,now-roll.at,roll.initial),fromTyping:roll.fromTyping,fromBar:roll.fromBar}:null;
+  const nav=pose&&(p.reaction<=0||b.clipboard||b.effect==='paste')&&(!wheel||p.reaction||pose.fromTyping||p.bar&&(shortcutOn||outgoing.size))&&
+    (!p.axis||p.bar&&!p.typing)&&!p.cross&&!b.handoff&&!typingShortcut?pose:null;
+  const folded=nav?.fromTyping||nav?.side>.01;
+  const side=pose?pose.side:roll?drawCue(c,roll.kind,roll.value,now-roll.at,+radius.value*.5,+$('edge').value,v,p,roll.initial):0;
+  if(pose&&(pose.fromTyping||side>.01)){
+    const hold=pose.fromTyping?smooth(clamp(pose.fromTyping/.86))*(1-smooth(clamp((pose.elapsed-100)/74)))*(pose.fromBar?smooth(clamp(pose.elapsed/53)):1):0;
+    const orbitRadius=lerp(r,+radius.value*.5,Math.max(hold,pose.fold));
+    pose.radius=orbitRadius;
   }
+  const tag=live&&b.cues?drawCue(null,b.cues.kind,b.cues.value,now-b.cues.at,+radius.value*.5,+$('edge').value,{},{},b.cues.initial):0;
+  const cue=Math.max(side,tag);
+  const landed=b.handoff?.path==='text'?smooth(clamp((b.handoff.ms-180)/175))*(1-smooth(b.handoff.settle)):0;
+  const pinch=p.bar&&mirror&&!reduce.matches?
+    lerp((1-smooth(clamp(2*Math.max(p.axis/r,wheel,p.typing,p.reaction))))*smooth(clamp(p.bar/(2*r))),1,landed)*
+    clamp(press-.68*pop,-.32,1.2)*Math.min(1,+$('otherDeform').value*.01)*(1-(pose?.fold||0)):0;
   const release=(now-b.ringAt)/440;
-  if(release>=0&&release<1){
+  if(release>=0&&release<1&&now<b.ringEnd){
     const eased=1-(1-release)**3,orbit=b.ringSize*(1+1.23*b.ringPower+1.58*eased);
     const width=b.ringSize*b.ringPower*(.41-.19*eased),edge=+$('edge').value;
-    c.save();c.lineCap='round';c.globalAlpha=b.ringPower*(1-smooth(release));
+    c.save();c.lineCap='round';c.globalAlpha=b.ringPower*(1-smooth(release))*smooth(clamp((b.ringEnd-now)/116));
     c.beginPath();c.arc(0,0,orbit,-Math.PI/2,Math.PI*(2*b.ringSweep-.5));
     if(edge){c.lineWidth=2*width;c.strokeStyle=borderColor;c.stroke()}
     c.lineWidth=2*(width-Math.min(edge,width*.39));c.strokeStyle=accent;c.stroke();
     c.restore();
   }
+  if(p.ban>0&&!gather){
+    const contact=1+(1-smooth(clamp(p.axis/r)))*(1-clamp(p.bar/(2.4*r)))*(-.16*press+.18*pop);
+    const caret=p.bar&&(!p.cross||p.bar>=p.axis+p.cross)&&!copy?{radius:Math.max(1,r)*(1+.14*pinch)*contact,bar:p.bar*(1-.26*pinch)*contact}:null;
+    const pair=(!caret||!p.cross)&&(p.axis||p.cross)?{...p,press:clamp(press),pop,tension:1.6*motion.slider.slider*+$('otherDeform').value*.01}:null;
+    drawNoDrop(c,+radius.value*.5,+$('edge').value,p.ban,copy?clamp(p.reaction):0,false,copyAxes,caret,pair);
+    return;
+  }
+  if(gather){
+    const size=b.effect==='right'&&p.reaction?1:1-.42*(p.ban/.92)**2;
+    c.scale(size,size);
+  }
 
   c.save();
   const keepSize=copy||b.effect==='grab'||b.effect==='longPress';
   const tap=1-clamp(Math.max((p.axis+p.cross)/r,p.bar/(2.4*r),wheel,p.typing,keepSize?p.reaction:0));
-  const scaleOnPress=1+tap*(-.16*press+.18*pop);
+  const contactWeight=release>=0&&release<.25?1-b.ringPower*(1-smooth(4*release)):1;
+  const scaleOnPress=1+tap*contactWeight*(1-landed)*(b.handoff?smooth(clamp(Math.max(b.handoff.settle,(b.handoff.ms-155)/195))):1)*(-.16*press+.18*pop);
   c.scale(scaleOnPress,scaleOnPress);
   const deformation=+$('otherDeform').value*.01;
   const freedom=deformation*(1-smooth(clamp(2*press)));
@@ -1582,50 +1860,101 @@ function render(c,b,scale,phase,live,mini=false,track=desktop,back=c){
     const bend=.19*clamp(p.blend)*(1-.64*active);
     c.rotate(p.heading);c.scale(1+bend,1-.23*bend);c.rotate(-p.heading);
   }
+  if(!nav&&pose?.radius){
+    r=pose.radius;diameter=2*r;
+    const shape=prepareText(c,b,r,0,0,0,pinch,p,pose,v,0);
+    tone=detachRoll(c,shape,r,tone);
+    if(p.bar)p={...p,bar:p.bar*(1-shape.nav)*(pose.fromTyping?smooth(clamp((pose.elapsed-100)/74)):1)};
+  }
   const strain=live&&!(p.reaction>0&&(b.effect==='longPress'||b.effect==='busy'))?freedom*active*(p.reaction>0&&(copy||b.effect==='grab')?.68:1):0;
   const xx=v.xx*strain,xy=copy?0:v.xy*strain,yy=v.yy*strain;
   if(b.handoff){
-    paintHandoff(c,b,xx,xy,yy);
+    paintHandoff(c,b,xx,xy,yy,pinch);
     c.restore();return;
   }
   const command=b===cursorBody&&shortcutOn&&shortcutOn!=='saveOn';
   if(b===cursorBody&&outgoing.size){
     for(const [kind,exit] of outgoing){
+      if(kind==='saveOn')continue;
       const {age,weight}=shortcutPulse(now,exit);
       p=shortcutShape(c,p,kind,age,weight);
     }
-    if(p.reaction>0&&(b.effect==='copy'||b.effect==='cut'))p.pairExit=b.effect;
     tone=shortcutTone(p,tone);
+  }
+  if(b===cursorBody&&(shortcutOn==='saveOn'||outgoing.has('saveOn'))){
+    const {age,weight}=shortcutPulse(now,outgoing.get('saveOn'));
+    p=saveShape(c,p,age,weight,springValues);
+    tone=cursorTint(lerp(tone.t,1,p.glow),false);
   }
   if(b===cursorBody&&typingShortcut){
     const carry=shortcutPulse(now,outgoing.get(typingShortcut.kind)).weight;
     p=typingToShortcut(p,typingShortcut,now-typingShortcut.at,carry,xx,xy,yy);
+  }else if(!folded&&(b.clipboard||b.effect==='paste')&&p.typing>0&&p.reaction>0&&p.reaction<.88){
+    let keys;
+    if(p.bar&&b.goal.typing){
+      c.save();
+      const {glyphs,nx,ny}=prepareText(c,b,r,xx,xy,yy,pinch,p,null,v,0);
+      c.restore();
+      keys=glyphs.map(g=>({...g,x:g.x*ny-g.y*nx,y:g.y*ny+g.x*nx}));
+    }else keys=typingLayout(r,clamp(p.typing+p.reaction),b.typing,now*.008,p.gap,0,xx,xy,yy);
+    const keyMix=Math.min(smooth(clamp(p.typing/(.44*(p.typing+p.reaction)))),1-smooth(clamp((p.reaction-.52)/.36)));
+    p={...p,keys,keyMix,pairKeys:true,reachX:0,boundX:5*r+p.gap,boundY:5*r+p.gap};
   }
-  if(command&&(p.reaction>0||p.typing>0&&!p.keys)){
+  if(command&&(folded||p.reaction>0||p.typing>0&&!p.keys)){
     const {age,weight}=shortcutPulse(now);
     p=shortcutShape(c,p,shortcutOn,age,weight);
     tone=shortcutTone(p,tone);
   }
-  if(p.reaction>0){
+  let trailRoom=1;
+  if(live&&(cue>.15||v.duplicate>.15)){
+    const nearby=Math.max(v.duplicate||0,side);
+    const room=r*(.33+.32*smooth(clamp(tag))*(1-smooth(clamp(nearby))));
+    const distance=Math.hypot(trail[2].x-point.x,trail[2].y-point.y);
+    trailRoom=lerp(1,room/Math.hypot(room,distance),smooth(clamp((Math.max(nearby,cue)-.15)/.56)));
+    free*=trailRoom;
+  }
+  if(p.reaction>0&&!folded){
     c.transform(1+xx-.34*yy,1.34*xy,1.34*xy,1+yy-.34*xx,0,0);
     if(b.effect==='grab')c.scale(1+.72*pullX,1-.72*pullX);
-    if(copy)drawAdobe(c,'prCursorID-5',r,accent,color,+$('edge').value,clamp(p.reaction),.72,1,'prCursorID-5',1,{stretch:copyAxes});
-    else if(b.effect==='grab')drawAdobe(c,'aeHand',r,accent,color,+$('edge').value,clamp(p.reaction),.72,clamp(press));
-    else reactionShape(c,b,r,mini,scale,tone,p);
+    if(copy)drawAdobe(c,'prCursorID-5',r,accent,color,+$('edge').value,clamp(p.reaction),.72,1,'prCursorID-5',1,{stretch:copyAxes,grip:p.cross?p:null});
+    else if(b.effect==='grab')drawAdobe(c,'aeHand',r,accent,color,+$('edge').value,clamp(p.reaction),.72,clamp(press),'aeHand',1,{caret:p.bar,pinch});
+    else reactionShape(c,b,r,mini,scale,tone,p,trailRoom);
     c.restore();return;
   }
-  if(p.typing>0&&!p.keys){
-    if(p.bar>0){
-      writeTransition(c,b,r,scale,tone,xx,xy,yy,pinch,p);
-      c.restore();return;
+  const writing=p.typing>0&&(!p.keys||b.goal.typing>0);
+  if(folded||writing&&p.bar>0){
+    let cap;
+    if(folded&&live&&!p.typing&&free>0){
+      const dx=trail[2].x-point.x,dy=trail[2].y-point.y,length=Math.hypot(dx,dy);
+      cap={length:length*free,x:dx/(length||1),y:dy/(length||1),diameter:2*nav.radius,weight:free,track};
     }
-    if(p.all||p.search){
-      const glyphs=typingLayout(r,clamp(p.typing),b.typing,now*.008,p.gap,0,xx,xy,yy);
-      paint(c,{...p,glyphs,nx:0,ny:1,retire:3*r,rhythm:1,glue:0,boundX:5*r+p.gap,boundY:3*r},scale,
+    writeTransition(c,b,nav?nav.radius:r,scale,tone,xx,xy,yy,pinch,p,nav,v,cap);
+    c.restore();return;
+  }
+  if(writing){
+    const lift=.12*(xx+yy);
+    const wheel=Math.hypot(p.scrollX,p.scrollY);
+    if(!mini&&p.typing<1||wheel>.001||p.keys||p.all||p.search||b===cursorBody&&outgoing.has('saveOn')){
+      const glyphs=typingLayout(r,clamp(p.typing),b.typing,now*.008,p.gap,.31*clamp(p.blend),xx+lift,xy,yy+lift);
+      let glue=0;
+      if(wheel>.001){
+        const flow=wheel/(wheel+p.typing),mass=clamp(wheel+p.typing);
+        const half=.5*scrollSpan(2*r)*mass*(.86+.34*(p.rush||0)),speed=Math.sqrt(+spring.value*.01);
+        glue=r*.93*Math.sin(Math.PI*flow)*mass;
+        for(const [i,bead] of glyphs.entries()){
+          const reversed=clamp(p.reverse||0),head=i===1?0:(i-1)*p.wheelSide>0?1-reversed:reversed;
+          const wind=lerp(flow,smooth(flow),.38)+.028*(2*head-1)*Math.sin(Math.PI*flow);
+          const turn=p.wheelTurn*(wind+.062*speed*Math.sin(Math.PI*wind));
+          const reach=bead.x+(i-1)*half*flow*(1+.17*speed*Math.sin(Math.PI*wind));
+          const height=bead.y*(1-wind);
+          bead.x=reach*Math.cos(turn)-height*Math.sin(turn);bead.y=reach*Math.sin(turn)+height*Math.cos(turn);
+          bead.h*=1-wind;bead.tint=lerp(bead.tint,head,wind);
+        }
+      }
+      paint(c,{...p,glyphs,nx:0,ny:1,retire:3*r,rhythm:1,glue,boundX:5*r+p.gap,boundY:wheel>.001?5*r+p.gap:3*r},scale,
         {length:0,x:0,y:0,diameter:2*r},0,tone);
       c.restore();return;
     }
-    const lift=.12*(xx+yy);
     typingDots(c,r,clamp(p.typing),b.typing,mini,mini?3:p.gap,.31*clamp(p.blend),xx+lift,xy,yy+lift,tone,now);
     c.restore();return;
   }
@@ -1634,15 +1963,12 @@ function render(c,b,scale,phase,live,mini=false,track=desktop,back=c){
   const distance=Math.hypot(dx,dy);
   const cap={length:distance*free,x:dx/(distance||1),y:dy/(distance||1),
     diameter:Math.max(2,diameter),bend:live?0:.84,weight:free,track:live?track:null};
-  if(b===cursorBody&&(shortcutOn||v.duplicate>0)){
-    if(shortcutOn==='saveOn')drawSave(c,p,scale,cap,now-shortcutAt);
-    else{
-      const {age,weight}=shortcutPulse(now);
-      drawShortcut(c,shortcutOn||'ctrlDragOn',p,scale,cap,tone,age,clamp(v.duplicate,0,1.1),weight);
-    }
+  if(command||b===cursorBody&&v.duplicate>0){
+    const {age,weight}=shortcutPulse(now);
+    drawShortcut(c,shortcutOn||'ctrlDragOn',p,scale,cap,tone,age,clamp(v.duplicate,0,1.1),weight);
     c.restore();return;
   }
-  if(active<.001&&!p.blend&&!p.all&&!p.search&&!p.keys){
+  if(active<.001&&!p.blend&&!p.all&&!p.search&&!p.keys&&!p.lift){
     drawDrop(c,cap,live,tone);
     c.restore();return;
   }
@@ -1651,21 +1977,25 @@ function render(c,b,scale,phase,live,mini=false,track=desktop,back=c){
     const spin=b.velocity.angle**2,rigid=b.rigidity||0,flex=1-rigid,lift=.18*(xx+yy);
     const reach=1+.18*Math.max(0,press)+rigid*(.52*Math.max(0,xx+yy)+.105*deformation*spin/(spin+64));
     ink={...p,pinch,axis:p.axis*reach};
-    if(live&&motion.slider.active)ink.axis*=1+1.6*motion.slider.slider*deformation;
+    if(live&&(motion.slider.active||motion.slider.slider>0))ink.axis*=1+1.6*motion.slider.slider*deformation;
     else Object.assign(ink,{xx:(xx+lift+.64*pullX)*flex,xy:(xy+.64*pullY)*flex,yy:(yy+lift-.64*pullX)*flex});
-  }else if(wheel){
+  }
+  if(wheel){
     // Keep the diameter constant while the spine extends.
     const lift=.25*(xx+yy);
     const gather=1/(1+cap.length**2/(r*r*2.25));
-    ink={...p,pinch,rawX:p.scrollX,rawY:p.scrollY,
-      scrollX:gather*(p.scrollX*(1+xx+lift)+p.scrollY*xy),scrollY:gather*(p.scrollY*(1+yy+lift)+p.scrollX*xy)};
-  }else if(!p.bar){
+    const align=smooth(clamp(p.axis/(.74*r)));
+    ink={...ink,rawX:p.scrollX,rawY:p.scrollY,
+      scrollX:lerp(gather*(p.scrollX*(1+xx+lift)+p.scrollY*xy),p.scrollX,align),
+      scrollY:lerp(gather*(p.scrollY*(1+yy+lift)+p.scrollX*xy),p.scrollY,align)};
+  }else if(!p.bar&&!p.axis&&!p.cross){
     c.transform(1+xx-.34*yy,1.34*xy,1.34*xy,1+yy-.34*xx,0,0);
   }
   paint(c,ink,scale,cap,press,tone);
   c.restore();
 }
 function toolPreview(c,now,scale,back=c){
+  returnLens(now);
   const amount=reduce.matches?1:clamp((now-entryStart)/revealTime(toolKind()));
   const press=reduce.matches||study?0:previewPressure(now);
   if($('diskOn').checked)disc(back,0,0,(1-.12*press)*+$('diskSize').value/2,diskColor,+$('backing').value/100);
@@ -1680,14 +2010,15 @@ function toolPreview(c,now,scale,back=c){
     const v=study.springValues,k=.68*+$('otherDeform').value*.01*amount,kind=toolKind();
     if(kind==='aeLayerMove'||kind==='prCursorID-5'||motionKey(kind)==='aeSlip'||adobeMarks[kind]?.family==='edit')drag={stretch:dragStretch(v,1,amount)};
     else{
+      if(adobeMarks[kind]?.corner||adobeMarks[previousTool]?.corner)drag={stretch:dragStretch(v,0,amount)};
       const xy=/^pr(Slip|Slide)(NA)?$/.test(kind)?0:1.34*k*v.xy;
       c.transform(1+k*(v.xx-.34*v.yy),xy,xy,1+k*(v.yy-.34*v.xx),0,0);
     }
   }
-  drawAdobe(c,toolKind(),+radius.value/2,accent,color,+$('edge').value,amount,.72,press,
-    previousTool||toolKind(),!previousTool||reduce.matches?1:clamp((now-toolStart)/transitionMs),
-    study?.tools?drag:!reduce.matches&&now-pulseAt<zoomCycle?{zoom:zoomStage(now-pulseAt,zoomResume),wheel:zoomPulse(now)}:
-      toolAction(toolKind(),holdingPick?Math.min(now-clickAt,195):now-clickAt));
+  drawAdobe(c,displayedTool,+radius.value/2,accent,color,+$('edge').value,amount,.72,press,
+    previousTool||displayedTool,!previousTool||reduce.matches?1:clamp((now-toolStart)/transitionMs),
+    study?.tools?drag:!reduce.matches&&now-pulseAt<zoomCycle?{zoom:isLens(toolKind())?1:zoomStage(now-pulseAt,zoomResume),wheel:zoomPulse(now)}:
+      toolAction(toolKind(),holdingPick?Math.min(now-clickAt+pickRise,195):now-clickAt+pickRise));
 }
 function draw(canvas,large,now){
   if(large)now=previewClock(now);
@@ -1720,8 +2051,14 @@ function draw(canvas,large,now){
   const phase=clamp((now-demoStart)/(+duration.value+550));
   if(large&&study)c.translate(study.point.x*.115,study.point.y*.115);
   const ink=cursorLayer(c);
+  const badge=!large&&b.cues;
+  if(badge)ink.save();
   if(large&&app&&(!study||study.tools))toolPreview(ink,now,scale,c);
   else render(ink,b,scale,phase,!large||!!study,false,large&&study?study:desktop,c);
+  if(badge){
+    ink.restore();
+    drawCue(ink,b.cues.kind,b.cues.value,now-b.cues.at,+radius.value*.5,+$('edge').value,desktop.springValues,{},b.cues.initial);
+  }
   if(c!==ink)compositeCursor(c,ink,scale);
   c.restore();
 }
@@ -1767,7 +2104,7 @@ function drawReactionThumbnail(canvas,kind){
     p.scrollY=1;p.rush=1;
   }else{
     b.effect=kind==='working'?'busy':kind;
-    p.reaction=1;p.background=+(kind==='working');
+    p.reaction=1;p.background=p.orbitShift=+(kind==='working');
     if(kind==='working'){c.translate(-2.4,0);c.rotate(Math.PI/2-.75)}
     if(kind==='sleep'){p.diameter=5;disc(c,0,0,8,diskColor,.28)}
   }
@@ -1782,7 +2119,7 @@ function idleStage(b,dt,soft){
   const changed=relaxed!==b.relaxed||faded!==b.faded||deep!==b.deep;
   b.relaxed=relaxed;b.faded=faded;b.deep=deep;
   const now=bodyClock(b);
-  return changed||now-b.wakeAt<600||now-b.ringAt<440;
+  return changed||now-b.wakeAt<600||now-b.ringAt<440&&now<b.ringEnd;
 }
 function tick(now){
   frame=0;
@@ -1791,17 +2128,29 @@ function tick(now){
   const bounce=+spring.value/100,soft=reduce.matches;
   const enabled=showLocalPointer()&&morph.checked&&!soft;
   if(shortcutOn&&(!enabled||down||!canRest()||shortcutOn==='saveOn'&&mode!=='dot'||
-    !$(shortcutOn).checked||now-shortcutAt>=560))retireShortcut(now);
-  if(outgoing.size)for(const [kind,exit] of outgoing)
+    !$(shortcutOn).checked||now-shortcutAt>=shortcutDuration(shortcutOn)))retireShortcut(now);
+  const yielding=outgoing.size&&!cursorBody.value.reaction&&(mode==='grab'||mode==='dragCopy');
+  if(outgoing.size)for(const [kind,exit] of outgoing){
+    if(yielding)exit.at-=1500*dt;
     if(!enabled||now-exit.at>=176||!$(kind).checked)outgoing.delete(kind);
+  }
+  if(yielding)aim(cursorBody,outgoing.size?(cursorBody.value.bar?'text':'dot'):mode,now);
   if(typingShortcut&&(now-typingShortcut.at>=192||typingShortcut.kind!==shortcutOn&&!outgoing.has(typingShortcut.kind)))
     typingShortcut=null;
-  let {tempo,target,moving}=advanceTrail(dt,soft,bounce,desktop,cursorBody,custom,over,down,mode);
+  let {tempo,target,moving}=advanceTrail(dt,soft,bounce,desktop,cursorBody,custom,over,down,mode,now);
+  if(cursorBody.cues){
+    if(!enabled||!$(cursorBody.cues.kind).checked||now-cursorBody.cues.at>=960)cursorBody.cues=null;
+    else moving=true;
+  }
+  if(cursorBody.navigation){
+    if(!enabled||!$('navigationOn').checked||now-cursorBody.navigation.at>=navigationReturn+navigationExit)cursorBody.navigation=null;
+    else moving=true;
+  }
   if(copyPress||springValues.duplicate||speed.duplicate){
-    if(!enabled||!$('ctrlDragOn').checked||mode!=='dot'&&mode!=='link'){
+    if(!enabled||!$('ctrlDragOn').checked||mode==='dragCopy'){
       springValues.duplicate=speed.duplicate=0;
     }else{
-      const copying=copyPress?.moved&&copyPress.ctrl;
+      const copying=copyPress?.moved&&copyPress.ctrl&&(mode==='dot'||mode==='link');
       const response=copying?springStep(dt,32,1-.6*Math.sqrt(bounce)):springStep(dt,25,.86);
       moving=integrate(springValues,speed,{duplicate:copying?1:0},'duplicate',response)||moving;
     }
@@ -1861,15 +2210,15 @@ function clearEffect(){
 }
 function react(kind){
   if(!custom||!morph.checked||!over||touch||down||drag||wheelMode)return;
-  const brief=kind==='cut'||(mode==='text'||cursorBody.clipboard)&&clipboardActions.includes(kind)
-    ||kind==='paste'&&cursorBody.goal.typing&&cursorBody.value.typing>=.8;
+  const brief=(mode==='text'||cursorBody.clipboard)&&clipboardActions.includes(kind)
+    ||kind==='paste'&&(outgoing.get('selectAllOn')?.paste||cursorBody.goal.typing&&cursorBody.value.typing>=.8);
   clearEffect();
   effect=kind;
   cursorBody.replay=cursorBody.effect===kind;
   evaluate();
   if(kind!=='sleep')effectTimer=setTimeout(()=>{
     effect='';evaluate();rest();
-  },brief?390:effectDuration(kind));
+  },kind==='copy'||kind==='cut'?610:brief?390:effectDuration(kind));
 }
 function canRest(){return mode==='dot'||mode==='text'||mode==='link'}
 function rest(){
@@ -1884,7 +2233,7 @@ function rest(){
 // Only the browser event matters. Clipboard contents stay with the editor.
 for(const name of clipboardActions)document.addEventListener(name,()=>{
   if(name==='cut'&&(!$('cutOn').checked||reduce.matches))return;
-  retireShortcut(performance.now());
+  retireShortcut(performance.now(),name==='paste');
   clearTyping();react(name);
 });
 function startPan(el){
@@ -1945,9 +2294,11 @@ document.addEventListener('keydown',e=>{
     if(kind!=='saveOn'&&value.typing>=.8&&value.bar<=.1&&value.reaction<=.05&&goal.typing&&!cursorBody.handoff)
       typingShortcut={kind,at:now,amount:clamp(value.typing),style:typing};
     clearTyping();clearWheel();clearEffect();evaluate();
-    if(canRest()&&(shortcutOn!==kind||now-shortcutAt>=560)){
+    if(canRest()&&(shortcutOn!==kind||now-shortcutAt>=shortcutDuration(shortcutOn))){
       const exit=outgoing.get(kind);
       const resume=exit&&now-exit.at<176?shortcutPulse(now,exit):null;
+      if(kind==='selectAllOn'&&!resume)
+        pairHandles=cursorBody.clipboard&&!value.caretPaste&&value.reaction>.2&&value.gather<.8;
       outgoing.delete(kind);
       retireShortcut(now);
       shortcutOn=kind;resuming=resume;
@@ -1968,7 +2319,9 @@ function locate(e){
   const entered=!over||touch!==(e.pointerType==='touch');
   if(entered){
     motion.x=motion.lastX=e.clientX;motion.y=motion.lastY=e.clientY;motion.gain=motion.travel=0;
+    motion.lastPress=-Infinity;motion.run=0;
     springValues.lagX=springValues.lagY=speed.lagX=speed.lagY=0;
+    springValues.badgeX=springValues.badgeY=speed.badgeX=speed.badgeY=0;
     motion.dragging=motion.held=cursorBody.wheelCatch=false;
     springValues.recoil=speed.recoil=0;
     springValues.brakeX=springValues.brakeY=speed.brakeX=speed.brakeY=0;
@@ -2062,8 +2415,14 @@ document.addEventListener('mousedown',e=>{
 });
 document.addEventListener('pointerdown',e=>{
   if(!e.isPrimary)return;
+  if(e.button===3||e.button===4){
+    localCue('navigationOn',e.button===3?-1:1);
+    if(typed||resumeUntil)stopTyping();
+    return;
+  }
   retireShortcut(performance.now());copyPress=null;wake();
-  cursorBody.ringAt=cursorBody.wakeAt=-1e9;
+  cursorBody.ringEnd=Math.min(cursorBody.ringEnd,performance.now()+116);
+  cursorBody.wakeAt=-1e9;
   if(typed||resumeUntil)stopTyping();
   if(effect==='sleep'){clearEffect();evaluate();rest()}
   if(pan){
@@ -2094,7 +2453,12 @@ document.addEventListener('pointerdown',e=>{
     }
   }
   // Even a tap completed between frames must leave a visible compression.
-  if(custom&&!reduce.matches){speed.press=32;speed.pop=0;springValues.recoil=speed.recoil=0;catchWheel()}
+  if(custom&&!reduce.matches){
+    const now=performance.now();
+    motion.run=(.54+.46*motion.run)*smooth(clamp((540-(now-motion.lastPress))/460));
+    motion.lastPress=now;
+    speed.press=32*(1-.48*motion.run);speed.pop=0;springValues.recoil=speed.recoil=0;catchWheel();
+  }
   if(touch)clickWave(e,false);
 });
 function clearWaves(){
@@ -2167,10 +2531,10 @@ document.addEventListener('pointerup',e=>{
   releasePick();
   endHold();
   if(custom&&down&&!reduce.matches){
-    const bounce=(+spring.value/100)**.55;
+    const bounce=(+spring.value/100)**.55,strength=1-.52*clickRun(motion,performance.now());
     if($('releaseOn').checked&&pull&&(pull.a||pull.b)){
-      letGo(pull,bounce);
-    }else speed.pop=20*bounce;
+      letGo(pull,bounce,strength);
+    }else speed.pop=20*bounce*strength;
   }
   pull=null;
   down=false;
@@ -2271,7 +2635,7 @@ function settings(){
   $('sleepHint').textContent=sleepOn.checked?tr('Через ')+sleepDelay.value+tr(' с'):tr('Выключен');
   for(const input of sliders){
     input.style.setProperty('--progress',100*(input.value-input.min)/(input.max-input.min)+'%');
-    const unit=[duration,typingDelay,typingStartDelay].includes(input)?tr(' мс'):input===typingThreshold?tr(' симв.'):input===sleepDelay?tr(' с'):
+    const unit=[duration,typingDelay,typingStartDelay,$('followDelay')].includes(input)?tr(' мс'):input===typingThreshold?tr(' симв.'):input===sleepDelay?tr(' с'):
       ['size','gap','edge','diskSize','trailSize'].includes(input.id)?' px':' %';
     document.querySelector('output[for="'+input.id+'"]').value=input.value.replace('.',root.lang==='en'?'.':',')+unit;
   }
@@ -2304,12 +2668,14 @@ const motionHints={
   spring:'Отскок виден в конце перехода, когда форма возвращается к своему размеру.',
   dotDeform:'Точка вытягивается при разгоне и собирается на поворотах.',
   otherDeform:'Сдвинь ползунок, чтобы увидеть растяжение и возврат в покой.',
+  followDelay:'Чем больше задержка, тем дольше дополнительные элементы догоняют точку.',
   stretch:'Чем выше инерция, тем позже хвост поворачивает вслед за точкой.',
   scrollSize:'Длина меняется по обеим осям прокрутки.'
 };
 function motionSequence(control){
   if(!morph.checked)return ['dot'];
   if(control==='scrollSize')return ['scrollY','scrollX','dot'];
+  if(control==='followDelay')return ['working'];
   if(control==='otherDeform')return [app==='ae'?'aeLayerMove':app==='pr'?'prSlip':'move'];
   if(app&&!['stretch','dotDeform','feel'].includes(control))return app==='ae'?
     ['aeHandPointSlider','aeResizeHorizontal','aeTextEdit','aeResizeHorizontal']:
@@ -2320,16 +2686,17 @@ function motionSequence(control){
 function focusMotion(input){
   if(!study||!(input.id in motionHints))return;
   const sequence=motionSequence(input.id);
-  const stopped=study.control==='otherDeform';
+  const stopped=study.control==='otherDeform'||study.control==='followDelay';
+  const once=input.id==='otherDeform'||input.id==='followDelay';
   study.control=input.id;
   study.still=false;
-  if(input.id==='otherDeform')study.stopAt=study.time+.95;
-  if(stopped&&input.id!=='otherDeform'||!sequence.includes(study.tools?toolKind():previewMode)){
+  if(once)study.stopAt=study.time+(input.id==='followDelay'?1.25:.95);
+  if(stopped&&!once||!sequence.includes(study.tools?toolKind():previewMode)){
     cancelPreview(demoTimer);
     demoIndex=-1;
     demoTimer.run();
   }else evaluate();
-  if(input.id==='otherDeform')cancelPreview(demoTimer);
+  if(once)cancelPreview(demoTimer);
 }
 $('motionPanel').addEventListener('focusin',e=>focusMotion(e.target));
 $('motionPanel').addEventListener('input',e=>focusMotion(e.target));
@@ -2375,7 +2742,9 @@ function play(on,pair=null){
       if(scroll){
         demoTimer.scroll=scroll;
         demoTimer.toScroll=state===scroll;
-        selectTool(6,pair.includes(app+'ZoomOut'),true);
+        const lens=pair.find(isLens);
+        const index=lens?tools[app].length+adobeTools[app].findIndex(row=>row[0]===lens):6;
+        selectTool(index,pair.includes(app+'ZoomOut'),true);
         toolEnd=demoStart+zoomRise;
       }else if(app&&(!study||study.tools)){
         const quick=state===app+'ZoomOut'?6:tools[app].findIndex(row=>row[0]===state);

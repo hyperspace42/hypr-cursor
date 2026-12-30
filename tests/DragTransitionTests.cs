@@ -36,10 +36,89 @@ namespace Hypr
                 throw new InvalidOperationException("Held stretch did not settle: "+kind);
         }
 
+        static void BlockedPieces(Renderer renderer)
+        {
+            var s=new Settings {diskOn=false};
+            foreach(string kind in new[]{"grab","resize","slider","aeTrim","prRazorNA","prUIFInsert","prFistNo","prNo","prSlipNA"})
+            {
+                var scene=new Interactions();
+                scene.Reset(new XY(),1,0);
+                var normal=new Input {kind=kind,angle=Math.PI/2};
+                var blocked=new Input {kind="forbidden"};
+                for(int i=1;i<=200;i++)scene.Step(normal,s,i*5,.005,1);
+                byte[] last=Tests.Raster(renderer,scene.motion,s,1000);
+                for(int t=1;t<=560;t++)
+                {
+                    scene.Step(t<=270?blocked:normal,s,1000+t,.001,1);
+                    if(t>7 && t<270 || t>450)continue;
+                    byte[] current=Tests.Raster(renderer,scene.motion,s,1000+t);
+                    int delta=0;
+                    for(int i=3;i<current.Length;i+=4)delta+=Math.Abs(current[i]-last[i]);
+                    if(t!=270 && delta>20*4*255)
+                        throw new InvalidOperationException("Blocked shape switched abruptly: "+kind+" at "+t);
+                    last=current;
+                }
+            }
+        }
+
+        static void BlockedShortcut(Renderer renderer)
+        {
+            var s=new Settings{diskOn=false};
+            foreach(var command in new[]{EditGesture.SelectAll,EditGesture.Find})
+            {
+                var scene=new Interactions();
+                scene.Reset(new XY(),1,0);
+                for(int t=5;t<=1000;t+=5)
+                    scene.Step(new Input{kind="text",gesture=t==800?command:EditGesture.None},s,t,.005,1);
+                byte[] before=Tests.Raster(renderer,scene.motion,s,1000);
+                scene.Step(new Input{kind="forbidden"},s,1001,.001,1);
+                byte[] after=Tests.Raster(renderer,scene.motion,s,1001);
+                int jump=0;
+                for(int i=3;i<before.Length;i+=4)jump+=Math.Abs(before[i]-after[i]);
+                if(jump>12*4*255)throw new InvalidOperationException("Lost the live shortcut before a blocked drag: "+command);
+            }
+        }
+
+        static void GripSign(Renderer renderer)
+        {
+            var s=new Settings {diskOn=false,shadowOn=false,size=8,duration=400};
+            foreach(string shape in new[]{"aeLayerMove","prCursorID-5"})
+            foreach(string grip in new[]{"hold","move"})
+            foreach(bool toGrip in new[]{true,false})
+            {
+                var m=new Motion();
+                m.Reset(0,0);
+                bool shared=false;
+                for(int i=-120;i<=120;i++)
+                {
+                    string kind=(i<0)==toGrip?shape:grip;
+                    m.Tick(s,kind,0,0,true,0,0,0,1000+i*1000d/120,1d/120);
+                    var p=m.b.value;
+                    if(!shared && p.reaction>.32 && p.reaction<.52 && p.cross>2.3)
+                    {
+                        shared=true;
+                        var pixels=Tests.Raster(renderer,m,s,1000+i*1000d/120);
+                        int left=0,right=0;
+                        for(int y=0;y<80;y++)for(int x=0;x<32;x++)
+                        {
+                            left+=pixels[(80*y+x)*4+3];
+                            right+=pixels[(80*y+79-x)*4+3];
+                        }
+                        if(left<1000 || right<1000)throw new InvalidOperationException("Grip lost a moving stroke: "+shape+" "+grip+" "+toGrip+" "+left+"/"+right);
+                    }
+                }
+                if(!shared || (m.b.value.cross>0)!=toGrip || (m.b.value.reaction>0)==toGrip)
+                    throw new InvalidOperationException("Grip did not hand off to "+shape);
+            }
+        }
+
         internal static unsafe void Run()
         {
             const int n=96;
             var renderer=new Renderer();
+            GripSign(renderer);
+            BlockedPieces(renderer);
+            BlockedShortcut(renderer);
             var model=new Interactions();
             var frame=new byte[n*n*4];
             var options=new Settings { diskOn=false, size=8, prOn=false, reduced=true,
@@ -77,6 +156,11 @@ namespace Hypr
 
             foreach(int hz in new[]{60,144,240})
             {
+                model.Reset(input.p,1,0);
+                for(int i=1;i<=hz;i++)model.Step(new Input{kind="forbidden"},options,1000d*i/hz,1d/hz,1);
+                model.Step(new Input{kind="prRazorNA"},options,1000+1000d/hz,1d/hz,1);
+                if(model.motion.b.value.reaction<.95)
+                    throw new InvalidOperationException("Razor restarted on the first frame after no-drop at "+hz);
                 foreach(string kind in new[]{"aeLayerMove","prCursorID-5","aeSlip","prSlip"})
                     HeldStretch(renderer,kind,hz);
                 model.Reset(input.p,1,0);

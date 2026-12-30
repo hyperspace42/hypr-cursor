@@ -40,10 +40,35 @@ namespace Hypr
             if(model.b.value.background!=1)throw new InvalidOperationException("Background center drifted on exit");
             s.reduced=true;
             model.Tick(s,"busy",0,0,false,0,0,0,920,.01);
-            if(model.b.value.background!=0)throw new InvalidOperationException("Reduced motion delayed the switch");
+            if(model.b.value.background!=0 || model.b.value.orbitShift!=0)throw new InvalidOperationException("Reduced motion delayed the switch");
             foreach(int hz in new[]{60,144,240})
+            {
+                CheckOrbit(hz);
                 foreach(string kind in new[]{"busy","working"})CheckLanding(kind,hz);
+            }
             CheckReload();
+        }
+
+        static void CheckOrbit(int hz)
+        {
+            var s=new Settings { reduced=true };
+            var m=new Motion();
+            double dt=1.0/hz;
+            m.Tick(s,"busy",0,0,false,0,0,0,0,dt);
+            s.reduced=false;
+            int frame=0;
+            foreach(string kind in new[]{"working","busy"})
+            {
+                double rebound=0;
+                for(int i=0;i<hz;i++)
+                {
+                    m.Tick(s,kind,0,0,false,0,0,0,++frame*dt*1000,dt);
+                    double offset=m.b.value.orbitShift-m.b.goal.background;
+                    rebound=Math.Max(rebound,kind=="working"?offset:-offset);
+                }
+                if(rebound<.05 || rebound>.2 || m.b.value.orbitShift!=m.b.goal.background)
+                    throw new InvalidOperationException("Loading orbit failed to rebound and settle");
+            }
         }
 
         static void CheckLanding(string kind,int hz)

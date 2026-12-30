@@ -1,6 +1,11 @@
-function drawNoDrop(c,r,edge,k,copy=0,layer=false,stretch=null,caret=null){
+function pairAngle(p,axis,stem){
+  return stem&&axis&&!p.cross&&!p.reaction?
+    lerp((Math.floor(p.angle/Math.PI)+.5)*Math.PI,p.angle,smooth(clamp(axis/(.65*stem)))):p.angle;
+}
+function drawNoDrop(c,r,edge,k,copy=0,layer=false,stretch=null,caret=null,pair=null,gather=0){
   const ease=t=>smooth(clamp(t));
   const sx=1+(stretch?.x||0),sy=1+(stretch?.y||0);
+  const lag=layer?(stretch?.rail||0):.60,dx=lag*(stretch?.lagX||0),dy=lag*(stretch?.lagY||0);
   let outer=r*(1+1.18*k),rim=Math.min(edge,r*.46);
   let shaft=0;
   if(caret&&k<1){
@@ -8,7 +13,22 @@ function drawNoDrop(c,r,edge,k,copy=0,layer=false,stretch=null,caret=null){
     outer=lerp(caret.radius,2.18*r,k);
     rim=Math.min(edge,outer*lerp(.46,.3,clamp(shaft/outer)));
   }
-  const band=.56*r*ease(k/.84),slash=ease((k-.22)/.78);
+  let dxPair=0,dyPair=0;
+  if(pair&&k<.72){
+    const part=1-ease(k/.72),arm=pair.axis*(1+.18*pair.press+pair.tension);
+    dxPair=(arm+pair.cross)*part;
+    dyPair=pair.cross*part*followPair((arm+pair.cross)*Math.SQRT2/(pair.diameter+.36*pair.gap));
+    const tap=1-clamp(2*(pair.axis+pair.cross)/pair.diameter);
+    const base=r*(1+1.18*k)+(.5*pair.diameter*(1+tap*(-.16*pair.press+.18*pair.pop))-r)*part;
+    outer=lerp(base,outer,ease(shaft/r));
+    rim=Math.min(edge,outer*lerp(.46,.3,clamp(shaft/outer)));
+  }
+  if(gather){
+    const visible=1-gather*gather;
+    if(visible<=0)return;
+    outer=lerp(r,outer,visible);
+  }
+  const band=Math.min(outer-rim,.56*r*ease(k/.84)),slash=ease((k-.22)/.78);
   let span=(outer-rim-band*.5)*slash,angle=-Math.PI*.25;
   let w=.48*band*ease(slash/.5),x=0,y=0,stem=0,border=0;
   if(layer){
@@ -20,7 +40,7 @@ function drawNoDrop(c,r,edge,k,copy=0,layer=false,stretch=null,caret=null){
     angle*=ease((turn-.05)/.71);
     function rail(bar,i,outline){
       const move=ease((turn-.095*i)/.84);
-      x=r*(1-move)*(bar.x+bar.a)*.5*sx+lift;y=r*(1-move)*bar.y*sy-lift;
+      x=r*(1-move)*((bar.x+bar.a)*.5*sx+dx)+lift;y=r*(1-move)*(bar.y*sy+dy)-lift;
       span=lerp(r*(bar.a-bar.x)*.5*sx,outer-rim-band*.5,move)*(1-.19*Math.sin(Math.PI*move));
       const edgeWidth=Math.min(edge,.44*r*bar.w)*(1-ease((turn-.6)/.31));
       const width=lerp(r*bar.w,band*.48+edgeWidth,move);
@@ -35,11 +55,11 @@ function drawNoDrop(c,r,edge,k,copy=0,layer=false,stretch=null,caret=null){
       return v+(i===4?0:(+spring.value-45)*.013*ease((phase-.48)/.26)*(v-a[n-5+i]))+a[n+i]*ease(phase);
     }
     const phase=clamp(copy),read=i=>sample(line,phase,i),coreWidth=sample(core,copy,4);
-    const turn=clamp(k),travel=1-turn,join=ease(copy/.16),lift=ease(turn/.055)*ease(copy/.32);
+    const turn=clamp(k),travel=1-turn,join=ease(copy/.16),lift=ease(turn/(.055+.16*(1-ease(copy/.87))))*ease(copy/.32);
     outer+=r*(coreWidth-1)*travel;
     rim=lerp(rim,Math.min(edge,.44*r*coreWidth),travel);
-    x=r*travel*join*lerp((read(0)+read(2))*.5*sx,2.48,lift);
-    y=r*travel*join*lerp(read(1)*sy,2.48,lift);
+    x=r*travel*join*(lerp((read(0)+read(2))*.5*sx,2.48,lift)+dx);
+    y=r*travel*join*(lerp(read(1)*sy,2.48,lift)+dy);
     angle*=lerp(1,ease((turn-.14)/.7),join);
     const half=r*lerp((read(2)-read(0))*.5,.98,lift);
     span=lerp(span,lerp(half,outer-rim-.5*band,turn),join);
@@ -52,6 +72,7 @@ function drawNoDrop(c,r,edge,k,copy=0,layer=false,stretch=null,caret=null){
   const face=Math.abs(luma(normalRGB)-luma(activeRGB))>=78000?normalRGB:
     Array(3).fill(luma(activeRGB)>=128000?18:248);
   c.save();
+  if(gather)c.globalAlpha*=ease(1-gather*gather);
   function stroke(width,paint){
     c.save();c.translate(x,y);c.rotate(angle);
     c.beginPath();c.moveTo(-span,0);c.lineTo(span,0);
@@ -61,6 +82,17 @@ function drawNoDrop(c,r,edge,k,copy=0,layer=false,stretch=null,caret=null){
   if(layer)layer(true);
   else if(border)stroke(w,borderColor);
   function capsule(radius,paint){
+    if(dxPair){
+      c.save();c.rotate(pairAngle(pair,pair.axis,pair.bar));
+      for(const sign of [-1,1]){
+        if(shaft){
+          c.beginPath();c.moveTo(sign*dxPair,0);c.lineTo(sign*(dxPair+shaft),0);
+          c.lineCap='round';c.lineWidth=2*radius;c.strokeStyle=paint;c.stroke();
+        }else disc(c,sign*dxPair,0,radius,paint);
+        if(dyPair)disc(c,sign*(dxPair-pair.cross*(1-ease(k/.72))),sign*dyPair,radius,paint);
+      }
+      c.restore();return;
+    }
     if(!shaft)return disc(c,0,0,radius,paint);
     c.beginPath();c.moveTo(0,-shaft);c.lineTo(0,shaft);
     c.lineCap='round';c.lineWidth=2*radius;c.strokeStyle=paint;c.stroke();
@@ -77,7 +109,7 @@ function drawNoDrop(c,r,edge,k,copy=0,layer=false,stretch=null,caret=null){
       fill.addColorStop(i/8,'rgb('+base.map((v,j)=>Math.round(lerp(v,activeRGB[j],tint))).join(',')+')');
     }
   }
-  capsule(outer-rim-band,fill);
+  if(outer>rim+band)capsule(outer-rim-band,fill);
   if(layer)layer(false);
   else if(w>0)stroke(w-border,accent);
   c.restore();
@@ -135,11 +167,25 @@ function drawExtraReaction(c,kind,elapsed,r,edge,halo,cap){
   }else{
     const cycle=Math.floor(elapsed/970),ms=elapsed%970;
     if(kind==='browserZoomOn'){
-      const reset=cycle%3===2;
-      const k=reset?clamp(ms/zoomRise):1-clamp(ms/zoomRise)+clamp((ms-zoomHold)/zoomRise);
-      const orbit=r*(reset?3.35:cycle%3?1.46:3.5)*(1-k)*(1+k-1.2*k*k);
+      const sample=cycle%6,reset=sample===2,out=sample===1||sample===4;
+      const hold=sample===5?190:zoomHold;
+      const turn=sample===3?86:sample===4?375:Infinity;
+      function zoomOrbit(t,target,from=0,momentum=0){
+        const closing=!reset&&t>=hold;
+        const p=clamp((t-(closing?hold:0))/zoomRise),k=closing||reset?p:1-p;
+        if(closing)from=momentum=0;
+        return Math.max(0,from+(target-from)*(1-k)*(1+k-1.2*k*k)+momentum*p*(1-p)**3);
+      }
+      const start=reset?3.35:out?1.46:3.5;
+      let orbit=r*zoomOrbit(ms,start);
+      if(ms>=turn){
+        const from=zoomOrbit(turn,start),speed=(from-zoomOrbit(turn-.1,start))/.1;
+        const target=out?3.5:1.46;
+        orbit=r*zoomOrbit(ms-turn,target,from,zoomRise*speed-.8*(target-from));
+      }
       if(orbit>0){
-        const width=.32*r*ease(ms/65)*ease(orbit/r);
+        const ink=sample===5?Math.min(ms/65,1-(ms-hold)/zoomRise):ms/65;
+        const width=.32*r*ease(ink)*ease(orbit/r);
         c.beginPath();c.arc(0,0,orbit,0,2*pi);
         if(width>0)stroke(width);
       }

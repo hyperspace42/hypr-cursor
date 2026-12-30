@@ -1,4 +1,4 @@
-# hypr Cursor 3.3 user guide
+# hypr Cursor 3.5 user guide
 
 [Project on GitHub](https://github.com/hyperspace42/hypr-cursor) · [Download for Windows](https://github.com/hyperspace42/hypr-cursor/releases/latest)
 
@@ -54,7 +54,7 @@ Try reversing direction halfway through a resize, or switching between Slip and 
 2. Reproduce the transition and choose **Cursor replay → View replay…**. The player opens a snapshot. Reopen it for a fresh one.
 3. Use **Space** to pause and **←** or **→** to step through samples. Switch between a centered view and **Show path**. The small view shows the cursor at actual size.
 
-Replay samples up to 60 times a second, independently of the display refresh rate. It keeps cursor shapes, timing, click waves and relative movement in memory. Screen images, sampled colors, absolute desktop positions, typed text, key codes, app names and clipboard contents are excluded. The animation can still reveal actions such as saving or copying.
+Replay samples up to 60 times a second, independently of the display refresh rate. It keeps cursor shapes, timing, click waves and relative movement in memory. Screen images, sampled colors, absolute desktop positions, typed text, key codes, app names and clipboard contents are excluded. The animation can show the input language code, Caps Lock state and actions such as saving or copying.
 
 Recording starts off and resets on exit. Uncheck **Remember the last 10 seconds** to discard the buffer. A snapshot already open in the player stays available until you close it. **Save HTML** writes a standalone local file you can open in a browser. Review the movement and action names before sharing.
 
@@ -98,14 +98,18 @@ By default, the halo starts dimming after 3.2 seconds. The dot keeps its shape a
 
 Open **Windows → Reactions** and click a card to preview it. Cards with switches let you turn that reaction on or off.
 
-- **Copy, cut, and paste.** In a text field, **Ctrl+C** splits the caret into two dots horizontally. **Ctrl+X** splits them diagonally. With **Ctrl+V**, the accent bead slides down the caret and flows back into the gradient. Pasting immediately after copying keeps both dots in motion. The **Cut** switch controls the Ctrl+X reaction. hypr Cursor never reads clipboard contents.
+- **Copy, cut, and paste.** In a text field, **Ctrl+C** splits the caret into two dots horizontally. **Ctrl+X** splits them diagonally. During typing, the left bead scoops under the middle one as the accent swings upward. Press **Ctrl+V** before the pair settles to carry that swing into the paste. With **Ctrl+V**, the accent bead slides down the caret and flows back into the gradient. Pasting immediately after copying keeps both dots in motion. The **Cut** switch controls the Ctrl+X reaction. hypr Cursor never reads clipboard contents.
 - **Long press.** Hold the left button still over a dot or link for 420 ms to draw an arc. On release, the ring expands and fades over 440 ms.
 - **Repeated clicks.** Nearby ripples push the earlier waves outward and reduce their brightness where they overlap. A single click keeps its usual timing. Try alternating the left and right buttons.
 - **Resizing.** When you leave a text field for a resize handle, the ends of the caret separate into two dots. At a window corner the pair swings around its center. When Windows switches to the move pointer, the two dots split into four. Try these transitions in **Two states**.
-- **Busy** and **Working in background** follow the Windows busy indicators. The accent dot lags behind the moving pointer, catches up in orbit and flows back into the main dot when loading ends. Adjust the main smear with the dot's stretch and trail controls. Set stretch for other shapes to zero to remove the extra lag. The large preview shows the orbit independently of mouse movement.
+- **Busy** and **Working in background** follow the Windows busy indicators. When you can interact again, the main dot curves back to the click position and the smaller dot continues its orbit. Reversing the change keeps both dots in motion. The accent dot lags behind the moving pointer, catches up in orbit and flows back into the main dot when loading ends. Adjust the main smear with the dot's stretch and trail controls. Set stretch for other shapes to zero to remove the extra lag. The large preview shows the orbit independently of mouse movement.
 - **Dragging.** A plus beside the dot means Windows is offering to copy the item. When you move from a blocked area to a valid copy target, the slash swings out of the circle and becomes the plus. Try **Unavailable action → Drag to copy** in **Two states**. The plus survives brief gaps between copy signals. Recognized move arrows from NanaZip, 7-Zip and WinRAR use the plain dot. Other move and shortcut indicators keep their system pointers. If File Explorer or OneCommander hides the pointer during a drag, a plain dot remains visible.
 
 Open **Effects → Mouse** and select **LMB**, **RMB**, **MMB**, **Hold**, or **Release** to loop a gesture in the large preview. Select it again to restart. Try **¼×** to inspect the timing. Previewing a gesture leaves your settings unchanged.
+
+- **Side buttons** roll a small dot to the left for Back and to the right for Forward. On a caret, the dot rolls out of the stem. During typing, Back carries the right bead left under the center while the left bead travels over it. Forward mirrors this path. Press the other button to reverse the roll. The cursor settles on the new target. Only characters typed after navigation count toward the next typing animation. Mouse software that remaps these buttons to keyboard shortcuts may bypass the effect.
+- **Rapid clicks** soften the press and rebound. Pause briefly or hold the button to restore the full response.
+- **Motion → Follow delay** controls how quickly secondary elements catch up to the pointer, including the second dot, copy badge, layer reorder bars, volume arcs, language and Caps Lock indicators. The range is 0–150 ms and the default is 65 ms. The language and Caps Lock bubbles take 20% longer to follow than other elements. Setting either **Follow delay** or **Stretch → Others** to zero keeps them aligned with the pointer. The click position always follows the mouse immediately.
 
 The same group controls click ripples, bounce after dragging, Ctrl-drag and reactions to native Windows sliders. Enable **Follow cursor** to move both left- and right-click ripples with the pointer. By default they stay where you clicked. The Adobe pen marker stays on the anchor point.
 
@@ -113,7 +117,10 @@ Hover over a row or focus it with **Tab** to preview it. **Unavailable action** 
 
 Open **Effects → Keys** for keyboard shortcuts, including undo and redo (**Ctrl+Z**, **Ctrl+Y**, **Ctrl+Shift+Z**), and volume feedback. These switches control the animation only. Your application still handles the shortcut, drag or volume change.
 
-- **Select all (Ctrl+A)** splits the caret into two connected handles. While typing, the two outer dots become the handles and the middle dot stretches between them. Press **Ctrl+C** to roll the handles into two separate dots. The Select all and Find previews cycle through the dot, caret and typing indicator.
+- **Select all (Ctrl+A)** splits the caret into two connected handles. While typing, the two outer dots become the handles and the middle dot stretches between them. Press **Ctrl+C** to roll the handles into two separate dots.
+- **Linked shortcuts** carry the moving dot into the next gesture. Press **Ctrl+A → Ctrl+V** to turn the ends of the selection into two dots that roll into place together. Hover over **Select all** or **Cut** to preview **Ctrl+A → Ctrl+C → Ctrl+V** or **Ctrl+X → Ctrl+V** without changing your clipboard.
+- **Keyboard language** briefly shows a two-letter code such as EN or RU when Windows reports a language change in the focused window. The letters arrive one at a time above the current pointer. Switching between two layouts for the same language leaves the indicator hidden.
+- **Caps Lock** shows an uppercase A in the accent color when enabled and a lowercase a in the main color when disabled. Both indicators leave the typing animation running.
 - **Find (Ctrl+F)** opens a small magnifier around the click point. While typing, the dots join the rim of the lens. Its handle retracts first, then the lens closes back into the dot or caret. Both keyboard effects work on the dot, links and text fields. Holding a key plays the effect once.
 - **Ctrl + drag** adds a second bead once the dot or link has moved at least 4 logical pixels with the left button held. Press or release Ctrl during the drag to see the bead separate or return. A copy badge or blocked target reported by Windows takes priority.
 - **Volume** shows changes on the default Windows media output. The arcs open with the level and close to a dash on mute. If the device is unavailable, the volume keys provide approximate feedback. No audio is recorded.
@@ -149,14 +156,14 @@ For link detection, hypr Cursor queries Windows for the role of the element unde
 
 Turn on hypr Cursor and **Motion → Morphing**. Select the editor in the top bar and enable **Replace cursors in After Effects** or **Replace cursors in Premiere Pro**.
 
-Press **1–7** to preview common tools. **All cursors** opens the catalog of 52 After Effects shapes or 77 Premiere Pro shapes. Browse by group or search by tool name or file. Hover over a card to preview the tool and its click animation. For **Zoom**, use the wheel over the preview or choose **+** or **−**.
+Press **1–7** to preview common tools. **All cursors** opens the catalog of 52 After Effects shapes or 78 Premiere Pro shapes. Browse by group or search by tool name or file. Hover over a card to preview the tool and its click animation. For **Zoom**, use the wheel over the preview or choose **+** or **−**.
 
-The click position stays fixed when you switch tools. Related tools share strokes, so switching from Razor to an unavailable Razor adds only the prohibition mark. If you switch again mid-transition, the next animation starts from the current shape.
+The click position stays fixed when you switch tools. Moving from Pen to Eyedropper carries the stroke into the pipette. Moving from Razor to an unavailable Razor adds only the prohibition mark. If you switch again mid-transition, the next animation starts from the current shape.
 
 - Selection, direct selection, and ordinary movement use a plain dot. Rotation handles share a design across corners. Trim start, trim end, copy, and unavailable actions have distinct indicators.
 - Creating and editing text use the same icon for each orientation. You can still bind the tools separately.
 - **Adjust value** responds to the speed of a numeric drag. The beads draw closer for small adjustments and spread out during a fast sweep. After Effects also responds to **Ctrl** for fine adjustment and **Shift** for a larger step. Premiere Pro follows movement speed. Preview both under **All cursors → Adjust value**. This changes the animation only.
-- **Zoom tool +** and **Zoom tool −** show a persistent magnifier while the editor reports that tool. Its center stays on the click target. Wheel zoom uses the compact dot and capsule, then returns to the selected tool. In **Two states**, pair wheel zoom with horizontal or vertical scrolling to see the gradient flow between them.
+- **Zoom tool +** and **Zoom tool −** show a persistent magnifier while the editor reports that tool. Its center stays on the click target. To preview the transition, select the magnifier and scroll over the preview. It folds into the compact zoom indicator and reopens 320 ms after the last wheel step. In **Two states**, pair the magnifier or wheel zoom with horizontal or vertical scrolling to see the gradient flow between them.
 - **Rotation** follows the direction of your drag. The pen tangent follows a pulled handle. On recognized timeline handles, Slip and Slide, the leading side responds to direction and speed. These gestures show mouse movement. They do not measure an angle or read the playhead time. **Motion → Stretch → Others** at zero turns off this extra motion.
 - Shared tools use the same shapes and timing in both applications. When you switch from **Hand** to **Wheel zoom +**, the side arcs fold into the dot. When you move from a numeric adjustment to a text tool, the two outside beads form the ends of the caret.
 - Ordinary input fields use the same gradient caret as Windows. The type tools share a shape with their matching text-frame tools. Horizontal and vertical versions are rotated by 90 degrees. Typing uses the same delays as in Windows.
@@ -169,6 +176,8 @@ The wheel shows horizontal scrolling on a recognized timeline and vertical scrol
 If Premiere Pro hides the panel name, hypr Cursor looks for the narrow toolbar docked to the left of the timeline. In a different layout, hover over a clip edge or move the Razor tool over the timeline. The app can remember a timeline that has its own panel window. If detection fails, the animation defaults to vertical scrolling.
 
 Dragging an existing clip keeps the dot under the pointer. When you add material from the Project panel, including audio or captions, a plus appears at the lower right. A blocked target shows the unavailable symbol.
+
+**Audio fade** and both transition edges in Premiere Pro use the same tilted square with rounded corners. Hold the mouse button to pull it into a slightly smaller circle. The corners spring back on release. The center of a transition and normal clip trim keep their own shapes.
 
 At a cut, the accent bar marks the edit point. The dark arm shows which side will change. When **Ctrl** activates a rolling edit, the arm extends to both sides. Release **Ctrl** to return to a single edge.
 
@@ -188,7 +197,7 @@ Use **Alt+wheel** on the timeline to see the zoom animation. In an unnamed timel
 In **Effects → Apps**, enable the reactions for the tools you use. Both depend on recognizing the active tool.
 
 - **Pen** stays visible while you drag a tangent in the same panel. When you add an anchor point, a round marker appears at the click position and fades away.
-- **Eyedropper** samples the on-screen RGB value of a single pixel and keeps it only in memory. Hold the left mouse button to keep the pipette filled. The fill recedes when you release it. HDR, linear color, and averaged sampling can produce different values in the editor. Windows excludes the cursor layer from screen capture during sampling, so the eyedropper may be missing from recordings. If exclusion is unavailable, including on Windows 10 before version 2004, the tool retains its normal color.
+- **Eyedropper** samples the on-screen RGB value of a single pixel and keeps it only in memory. Hold the left mouse button to keep the pipette filled. The fill recedes when you release it. When you use an automatic outline, its color changes smoothly as you sample lighter and darker areas. HDR, linear color, and averaged sampling can produce different values in the editor. Windows excludes the cursor layer from screen capture during sampling, so the eyedropper may be missing from recordings. If exclusion is unavailable, including on Windows 10 before version 2004, the tool retains its normal color.
 
 The cursor starts returning to its previous shape 320 ms after the last wheel step. To help detect wheel zoom in an unnamed Composition panel, move the Zoom tool over it. hypr Cursor remembers a separate panel until you switch windows. If several panels share a window, the wheel may still show scrolling.
 

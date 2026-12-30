@@ -50,7 +50,7 @@ aeXZ|Плоскость XZ|Камера и 3D|XZ|axis|xz
 aeYZ|Плоскость YZ|Камера и 3D|YZ|axis|yz
 aePin|Булавка|Марионетка|Pin,PinAdd,PinAdvancedAdd,AdvancedAdd,PinBendAdd,BendAdd,PinOverlap|pin|
 aeStarch|Жёсткость|Марионетка|Starch,StarchAdd|starch|
-prSelect|Точка|Навигация|Select,DirectSelect,Move,MoveCrossArrow,UIFOverlay,ObjectSelection,ObjectSelectionAdd,ObjectSelectionSubstract,CubeCrossSelection,CursorID-21,DirectSelectMove,DirectSelectVerticalDrag,DirectControlPointSelect,SmallMarquee,TinyMarquee,Reselect,ReselectAnchor,MoveAnchor,MoveHorizontal,MoveLine,DragFrame,DragTab,CrossArrow,CursorID-19,CursorID-203|dot|
+prSelect|Точка|Навигация|Select,DirectSelect,Move,UIFOverlay,ObjectSelection,ObjectSelectionAdd,ObjectSelectionSubstract,CubeCrossSelection,CursorID-21,DirectSelectMove,DirectSelectVerticalDrag,DirectControlPointSelect,SmallMarquee,TinyMarquee,Reselect,ReselectAnchor,MoveAnchor,MoveHorizontal,MoveLine,DragFrame,DragTab,CrossArrow,CursorID-19,CursorID-203|dot|
 prObjectLassoSelection|Лассо|Навигация|ObjectLassoSelection,ObjectLassoSelectionAdd,ObjectLassoSelectionSubstract|lasso|
 prNo|Действие недоступно|Навигация|No,DirectSelectNo,MoveCopyNo,CursorID-4|no|
 prHand|Рука|Навигация|Hand,CursorID-13|hand|
@@ -117,9 +117,10 @@ prReverseSegment|Обратный ход|Монтаж|ReverseSegment|swap|
 prRearrangeLeft|Переставить влево|Монтаж|RearrangeLeft|left|move
 prRearrangeRight|Переставить вправо|Монтаж|RearrangeRight|right|move
 prLockToMedia|Привязка к медиа|Монтаж|LockToMedia|anchor|tick
-prSingleTransitionStart|Начало перехода|Переходы|SingleTransitionStart,DoubleTransitionStart,TrimTransitionHead|fadeIn|
+prAudioFade|Аудиофейд|Переходы|MoveCrossArrow|audioFade|
+prSingleTransitionStart|Начало перехода|Переходы|SingleTransitionStart,DoubleTransitionStart,TrimTransitionHead|audioFade|
 prSingleTransitionCenter|Центр перехода|Переходы|SingleTransitionCenter,DoubleTransitionCenter|fade|
-prSingleTransitionEnd|Конец перехода|Переходы|SingleTransitionEnd,DoubleTransitionEnd,TrimTransitionTail|fadeOut|
+prSingleTransitionEnd|Конец перехода|Переходы|SingleTransitionEnd,DoubleTransitionEnd,TrimTransitionTail|audioFade|
 pr3DRotate|Поворот в 3D|Камера и 3D|3DRotate,CursorID-12,CursorID-22|orbit|
 prPrecise|Точное наведение|Камера и 3D|Precise,PrecisePath,CursorID-29|target|
 prLight5|Свет|Камера и 3D|Light5,Light1,Light2,Light3,Light4|light|5

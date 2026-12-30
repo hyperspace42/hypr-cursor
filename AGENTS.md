@@ -12,11 +12,18 @@ Read [the guide](docs/guide.md) for user-visible behavior and [the roadmap](docs
 
 ## Motion and input
 
+- Give every cursor and every transition a deliberate elastic response, including hover, press, drag, release, cancellation and rapid reversals. Carry velocity through handoffs, let secondary parts follow with weight, and settle with a controlled rebound. Review both directions at actual speed and in slow motion. Respect the user's motion settings.
+- When removing a visual element, preserve the timing, trajectory and size of every remaining part. Compare against the previous motion frame by frame.
 - Keep the dot's hotspot on the pointer. Apply inertia to the silhouette and companion beads. Keep clicks centered, preserve bead size when held and avoid rotation from pressure.
+- Give each detached element visible inertia at actual size, including language and Caps Lock badges. Move the label with its bubble. Test each variant on its own through slow movement, reversal and rest, and check that zero deformation disables the lag.
 - In After Effects, grow the leading bead on a numeric drag, a layer edge or a horizontal marker drag on the timeline. Panel dividers stay symmetric. Test single-pixel steps, reversals and stationary holds.
 - Keep unapproved Before/After studies in a separate preview. Compare both endpoints with the regular renderer. Shared Adobe tools use the same geometry and timing, while detection follows each application.
 - Inspect the outline, contrast and spacing at actual size before judging an enlarged frame. Check dark and light backgrounds. Keep the outline a single color.
 - Test short passes, mid-transition reversals, release while moving, and the final resting pose. Related shapes should share a continuous path. Preserve momentum without delaying the input. Honor reduced motion and zero stretch.
+- Treat each input as a handoff from the visible pose. A navigation gesture consumes pending and active typing, including its resume window. Only fresh characters may start a new typing sequence.
+- Inspect the rendered bead paths through the full rebound. A spring can still be moving after the drawing code clamps its progress. Check the visible turn and settling time at normal speed.
+- Check A → B → C as well as A → B → A. Interrupt at 10% and 90%, then trace the next half second. Inspect secondary strokes as well as the hotspot. A fully opaque center can hide a missing tool sign.
+- Share geometry across related tools, sum the visible contributions of a returning tool, and keep drawing side effects out of the motion model. Compare the native renderer with the settings preview.
 - Keep typing thresholds, idle timing and the priority of held gestures independent of animation speed. In particular, wheel ticks during middle-button panning must keep the pan active.
 - Preserve native app cursors when no mapping is known. Keep browser shortcuts scoped to browsers, and test Adobe tool switches separately from ordinary text fields. Do not log typed text, clipboard contents or screen pixels.
 

@@ -145,7 +145,7 @@ namespace Hypr
             bool panInput=f.panCursor || f.middle && f.kind!="grab" && f.kind!="grabbing" && !Motion.Adobe(f.kind);
             panDismissed=f.panCursor && (panDismissed || stopPan);
             bool action=f.taps!=0 || f.wheel!=0 || edit || f.shortcut!=null || f.left || f.middle || f.panCursor ||
-                f.web!=WebAction.None || webBusy || command || f.volume.changed;
+                f.web!=WebAction.None || webBusy || command || f.volume.changed || f.navigation!=0 || f.caps!=0 || f.language!=null;
             if (!sleepAllowed || system || action) motion.wakeAt=-1e9;
             else if (kind=="sleep" && moved && s.wakeOn && !s.reduced)
                 motion.Wake((f.p.x-previous.x)/scale,(f.p.y-previous.y)/scale,now);
@@ -159,7 +159,8 @@ namespace Hypr
                 scroll=effect=null; tracking=false; sx=sy=0;
                 editEnd=now+180;
             }
-            if (f.cancelTyping || f.taps!=0 || f.left || f.middle) CancelTyping();
+            if (f.cancelTyping || f.navigation!=0 || f.taps!=0 || f.left || f.middle) CancelTyping();
+            if (f.navigation!=0 && !edit) editEnd=0;
             bool webCommand=f.browser && (f.web==WebAction.Open || f.web==WebAction.Close ||
                 f.web==WebAction.Next || f.web==WebAction.Previous || BrowserMotion.IsZoom(f.web)) &&
                 BrowserInput.Enabled(f.web,s);
@@ -189,7 +190,7 @@ namespace Hypr
             if (f.editing && typed>=s.typingThreshold) lastTyped=now;
             if ((f.taps&1)!=0)
             {
-                if (!s.reduced) motion.Press();
+                if (!s.reduced) motion.Press(now);
                 dragging=f.kind=="move";
                 copyCandidate=f.kind=="dot" || f.kind=="link";
                 displaced=false;
@@ -198,7 +199,7 @@ namespace Hypr
                 tracking=false;
             }
             Drag(f,s,scale);
-            if(!f.left || f.escape || f.middle || f.wheel!=0 || (f.kind!="dot" && f.kind!="link"))copyCandidate=false;
+            if(!f.left || f.escape || f.middle || f.wheel!=0 || (f.kind!="dot" && f.kind!="link" && f.kind!="prCursorID-5"))copyCandidate=false;
             if(copyCandidate && !displaced)
             {
                 double dx=f.p.x-pressPoint.x,dy=f.p.y-pressPoint.y;
@@ -210,7 +211,7 @@ namespace Hypr
                 press=null;
             if (!f.left)
             {
-                if (!s.reduced && (held || (f.taps&1)!=0)) motion.Release(s);
+                if (!s.reduced && (held || (f.taps&1)!=0)) motion.Release(s,now);
                 dragging=grabbing=pulling=false;
                 motion.dragX=motion.dragY=0;
             }
@@ -229,9 +230,10 @@ namespace Hypr
                 {
                     bool middle=(f.taps&4)!=0;
                     effect=middle?"middle":f.shortcut;
-                    bool brief=effect=="cut" || (f.kind=="text" || motion.b.clipboard) && Motion.Clipboard(effect)
-                        || effect=="paste" && motion.b.goal.typing>0 && motion.b.value.typing>=.8;
-                    effectEnd=now+(middle?Math.Max(410,s.duration*.85+70):brief?390:Math.Max(1120,s.duration+480));
+                    bool brief=(f.kind=="text" || motion.b.clipboard) && Motion.Clipboard(effect)
+                        || effect=="paste" && (motion.actions.HasSelection(now) ||
+                            motion.b.goal.typing>0 && motion.b.value.typing>=.8);
+                    effectEnd=now+(middle?Math.Max(410,s.duration*.85+70):effect=="copy" || effect=="cut"?610:brief?390:Math.Max(1120,s.duration+480));
                     if (effect!=null && motion.b.effect==effect) motion.Replay();
                     if (middle) { origin=f.p; tracking=true; autoScroll=false; }
                     editEnd=0;
@@ -324,15 +326,16 @@ namespace Hypr
             }
             bool blocked=stopPan || tracking && autoScroll || system || kind=="typing" || kind=="middle";
             // A stationary pointer needs one final redraw when an accent ends or is cancelled.
-            bool hadAccent=motion.actions.gesture!=EditGesture.None || motion.web.action!=WebAction.None;
+            bool hadAccent=motion.actions.gesture!=EditGesture.None || motion.web.Active;
             bool gesture=motion.actions.Step(f,s,last,scale,now,dt,blocked || webCommand,
                 copyCandidate && displaced && f.ctrl && kind==f.kind);
             if(f.gesture>=EditGesture.SelectAll && motion.actions.gesture==f.gesture && motion.actions.start==now)
                 motion.actions.FromTyping(motion.b,motion.handoff,now);
             bool web=motion.web.Step(f,s,now,webBusy,blocked || motion.actions.gesture!=EditGesture.None);
             bool audio=motion.volume.Step(f,s,now,dt,kind,blocked || gesture || web);
+            bool cue=motion.cues.Step(f,s,now,dt,system || autoScroll && tracking || f.left || f.middle || f.wheel!=0);
             return motion.Tick(s,kind,f.p.x/scale,f.p.y/scale,f.left || handPan,f.angle,sx,sy,now,dt,f.timelineDrag,f.numericMode) ||
-                web || gesture || hadAccent || audio;
+                web || gesture || hadAccent || audio || cue;
         }
     }
 }

@@ -54,8 +54,8 @@
       const wheel=other.value==='scrollX'||other.value==='scrollY';
       for(const o of el.options){
         const axis=o.value==='scrollX'||o.value==='scrollY';
-        o.hidden=axis&&!isZoomTool(other.value);
-        o.disabled=o.hidden||wheel&&!isZoomTool(o.value);
+        o.hidden=axis&&!isZoomTool(other.value)&&!isLens(other.value);
+        o.disabled=o.hidden||wheel&&!isZoomTool(o.value)&&!isLens(o.value);
       }
     }
     run.disabled=from.value===to.value;
@@ -289,5 +289,9 @@
   document.addEventListener('click',e=>{if(e.target.closest('button'))save()});
   document.addEventListener('keydown',e=>{if(/^[1-3]$/.test(e.key)&&!e.target.closest('textarea'))save()});
   window.hyprStudio={snapshot,save,apply,refresh,restore};
+  host?.addEventListener('message',({data})=>{
+    if(data?.type==='inputLanguage'&&typeof data.code==='string'&&/^[A-Z]{2}$/.test(data.code))
+      localCue('languageOn',data.code);
+  });
   host?.postMessage({type:'ready'});
 })();

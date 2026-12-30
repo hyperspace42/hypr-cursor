@@ -9,12 +9,34 @@ function handoffTarget(b,kind,now){
   if(kind!=='paste')b.pasting=false;
   if(!b.handoff){
     let path;
-    if(!(b===cursorBody&&typingShortcut)&&b.goal.typing&&v.typing>=.8&&v.reaction<.05&&(kind==='dot'||kind==='link'||kind==='text'||kind==='paste')){
+    const roll=b.navigation,rolling=roll&&now-roll.at<navigationReturn+navigationExit&&kind!=='paste';
+    if(rolling&&roll.consume){
+      if(kind!=='typing'&&!v.bar)v.typing=b.velocity.typing=0;
+      roll.consume=false;
+    }
+    if(rolling&&!roll.foldText&&kind==='typing'&&!v.ban&&!geometryKind(v)&&navigationPose(roll.value,now-roll.at,roll.initial).fold>=.998)roll.foldText=true;
+    if(rolling&&roll.foldText&&!v.reaction&&(b.goal.bar>0||b.goal.typing>0)&&(kind==='scrollX'||kind==='scrollY')&&
+       navigationPose(roll.value,now-roll.at,roll.initial).fold>.998){
+      v.bar=b.velocity.bar=v.typing=b.velocity.typing=b.velocity.diameter=0;
+      v.diameter=+radius.value;
+    }
+    if(b.goal.typing&&v.typing>=.8&&v.bar>0&&!v.reaction&&clipboardActions.includes(kind))return 'typing';
+    const shortcut=b===cursorBody&&(typingShortcut||outgoing.size||shortcutOn&&shortcutOn!=='saveOn');
+    if(!rolling&&!shortcut&&b.goal.typing&&v.typing>=.8&&v.bar<=.1&&v.reaction<.05&&(kind==='dot'||kind==='link'||kind==='text'||kind==='paste')){
+      if(Math.abs(v.scrollX)+Math.abs(v.scrollY)>.022)return 'typing';
       path=kind==='link'?'dot':kind;
       b.pasting=kind==='paste';
+      if(b.pasting)b.replay=false;
     }else if((kind==='scrollX'||kind==='scrollY')&&b.nextEffect==='pan'&&b.effect==='pan'&&v.reaction>=.75)path='pan';
     if(path)b.handoff={path,ms:0,settle:0,phase:now,rate:clamp(duration.value/560,.55,1.6),
       amount:clamp(path==='pan'?v.reaction:v.typing),end:{dot:432,text:495,paste:791,pan:553}[path]};
+  }
+  const h=b.handoff;
+  if(h?.path==='pan'&&(h.settle||!['pan','scrollX','scrollY'].includes(kind))&&!['dot','link','text'].includes(kind))return 'dot';
+  if(h&&h.path!=='pan'){
+    h.bridge=!['dot','link','text','typing'].includes(kind)&&!(kind==='paste'&&b.pasting)||
+      kind==='typing'&&(h.path==='paste'||h.settle>0);
+    if(h.bridge)return h.path==='dot'||h.toDot?'dot':'text';
   }
   return b.pasting?'text':kind;
 }
@@ -25,30 +47,70 @@ function typingClock(h){
 function advanceHandoff(b,step){
   const h=b.handoff,kind=b.requested,pan=h.path==='pan';
   const reverse=pan?kind==='pan':!h.settle&&kind==='typing'&&h.path!=='paste'&&h.ms<355;
+  if(h.bridge&&b.replay&&!b.value.reaction){b.effect='';b.replay=false}
   const keep=pan?kind==='scrollX'||kind==='scrollY':h.path===kind||h.path==='dot'&&kind==='link'||
     h.path==='paste'&&(kind==='text'||kind==='dot');
   if(!step||b.replay||!pan&&b.typing!==typingChoice){b.handoff=null;return}
   const dt=step[4]*duration.value/6800;
   const field=kind==='dot'||kind==='text'||kind==='link';
   const redirect=b===cursorBody&&shortcutOn&&shortcutOn!=='saveOn'||!keep||h.path==='paste'&&h.ms>451&&h.toDot!==(kind==='dot');
-  if(!pan&&field&&(h.settle||redirect)){
-    h.settle=clamp(h.settle+dt/.096);
+  if(pan&&(h.settle||!keep&&!reverse)){
+    if(!h.settle){
+      const v=b.value,u=b.velocity;
+      b.fold=v.blend=u.blend=v.reaction=u.reaction=0;
+      v.scrollX=v.scrollY=u.scrollX=u.scrollY=0;
+    }
+    h.settle=clamp(h.settle+dt/.088);
     h.ms=Math.min(h.end,h.ms+dt*1000/h.rate*(1-h.settle));
-    b.value.typing=b.velocity.typing=b.value.tail=b.velocity.tail=0;
-    if(h.settle>=1)b.handoff=null;
+    if(h.settle===1){b.handoff=null;aim(b,kind)}
+    return;
+  }
+  if(!pan&&(h.bridge||field&&(h.settle||redirect))){
+    h.settle=clamp(h.settle+dt/(h.bridge?.076:.096));
+    h.ms=Math.min(h.end,h.ms+dt*1000/h.rate*(1-h.settle));
+    b.value.typing=Math.min(b.value.typing,1-h.settle);
+    b.velocity.typing=b.value.tail=b.velocity.tail=0;
+    if(h.settle>=1){
+      b.handoff=null;
+      if(h.bridge)aim(b,kind);
+    }
     return;
   }
   if(!keep&&!reverse){
-    if(kind==='typing'&&h.path==='dot'&&h.ms>=355)b.value.typing=b.velocity.typing=0;
+    if(kind==='typing'&&!pan&&h.ms>=355){
+      b.value.typing=b.velocity.typing=0;
+      if(h.path==='text'){
+        const unit=Math.sqrt(+radius.value/6),impulse=+radius.value*caretImpulse(h.ms);
+        b.value.bar=6.8*unit+.064*impulse;b.value.diameter=5*unit-.025*impulse;
+        b.velocity.bar=b.velocity.diameter=0;
+      }
+    }
     b.handoff=null;return;
   }
   if(!h.started){
-    h.started=true;h.x=b.goal.scrollX;h.y=b.goal.scrollY;
+    h.started=true;
+    if(pan){
+      h.bearing=Math.atan2(-b.goal.scrollX,b.goal.scrollY);
+      h.origin=Math.round(h.bearing/(Math.PI/2))*Math.PI/2;
+      h.power=Math.hypot(b.goal.scrollX,b.goal.scrollY);h.bias=1;
+    }
     return;
   }
   if(pan&&!reverse){
     const k=1-Math.exp(-dt/.038);
-    h.x=lerp(h.x,b.goal.scrollX,k);h.y=lerp(h.y,b.goal.scrollY,k);
+    const delta=Math.atan2(-b.goal.scrollX,b.goal.scrollY)-h.bearing;
+    const sign=Math.cos(delta)<-1e-6?-1:1,angle=h.bearing,reach=h.power,color=h.bias;
+    h.bearing+=k*Math.atan2(sign*Math.sin(delta),sign*Math.cos(delta));
+    h.power=lerp(h.power,Math.hypot(b.goal.scrollX,b.goal.scrollY),k);
+    h.bias=lerp(h.bias,sign,1-Math.exp(-dt/.058));
+    if(h.ms+dt*1000/h.rate>=h.end&&dt>0){
+      const p=b.value,u=b.velocity;
+      p.scrollX=-sign*Math.sin(angle)*reach;p.scrollY=sign*Math.cos(angle)*reach;
+      p.reverse=.5*(1-sign*color);
+      u.scrollX=(-sign*Math.sin(h.bearing)*h.power-p.scrollX)/dt;
+      u.scrollY=(sign*Math.cos(h.bearing)*h.power-p.scrollY)/dt;
+      u.reverse=.5*sign*(color-h.bias)/dt;
+    }
   }
   h.toDot=kind==='dot';
   if(!reverse)h.resumeAt=0;
@@ -85,6 +147,7 @@ function drawHandoff(c,r,edge,shapes,field={}){
   if(field.oval){ex=Math.max(ex,field.rx);ey=Math.max(ey,field.ry)}
   if(field.flow)ey=Math.max(ey,.548*field.flow+1.26);
   const {returnMix,returnStem,returnRadius,rgb=normalRGB}=field;
+  const ca=Math.cos(field.returnAngle||0),sa=Math.sin(field.returnAngle||0);
   const strength=returnMix?clamp(returnStem/returnRadius):0;
   if(returnMix){ex=Math.max(ex,returnRadius);ey=Math.max(ey,returnRadius+returnStem)}
   const startX=Math.ceil((ex+.32)*perRadius),startY=Math.ceil((ey+.32)*perRadius);
@@ -97,13 +160,15 @@ function drawHandoff(c,r,edge,shapes,field={}){
     let base=0,pigment=0,offset=0,extra=0;
     if(gradient){
       base=smooth(clamp(.34-y/(stem+caret)));
+      if(field.history)base=field.history(base,y/((stem+caret)*.78));
       if(heat)base=lerp(base,smooth(clamp(1.43-Math.abs(y-hot)/span)),heat);
     }
     if(flow){
-      const tip=clamp(y,-.452*flow,.548*flow),z=tip/flow+.452;
+      const bias=field.bias,lo=flow*(.048*bias-.5),tip=clamp(y,lo,lo+flow);
+      const at=(tip-lo)/flow,z=.5+bias*(at-.5);
       offset=y-tip;
       extra=depth*(.23*smooth(clamp((z-.18)/.78))+.042*smooth(clamp(1-z/.4)));
-      pigment=depth*smooth(clamp(z*1.32-.12));
+      pigment=depth*smooth(clamp((1-Math.abs(at-(1+bias)*.5)*(1+.36*(1-bias**4)))*1.32-.12));
     }
     for(let i=0;i<w;i++){
       const x=(i+.5-startX)/perRadius;
@@ -135,9 +200,10 @@ function drawHandoff(c,r,edge,shapes,field={}){
         tint=lerp(tint,pigment,gradientMix);
         line=lerp(line,Math.min(trim,.46),flowMix);
       }
+      const targetY=x*sa+y*ca;
       if(returnMix){
-        const dy=Math.max(0,Math.abs(y)-returnStem);
-        d=lerp(d,Math.sqrt(x*x+dy*dy)-returnRadius,returnMix);
+        const dx=x*ca-y*sa,dy=Math.max(0,Math.abs(targetY)-returnStem);
+        d=lerp(d,Math.sqrt(dx*dx+dy*dy)-returnRadius,returnMix);
       }
       const index=(j*image.width+i)*4,coverage=.5-d*perRadius;
       if(coverage<=0){ink[index+3]=0;continue}
@@ -147,7 +213,8 @@ function drawHandoff(c,r,edge,shapes,field={}){
         line=lerp(line,Math.min(trim,lerp(.3*caret,.46,fade||0)),gradient);
       }
       if(returnMix){
-        tint=lerp(tint,strength*smooth(clamp(.34-y/(returnStem+returnRadius))),returnMix);
+        const at=targetY/(returnStem+returnRadius),shaft=smooth(clamp(.34-at));
+        tint=lerp(tint,strength*(field.history?field.history(shaft,at/.78):shaft),returnMix);
         line=lerp(line,Math.min(trim,returnRadius*lerp(.46,.3,strength)),returnMix);
       }
       const border=clamp(1-coverage+line*perRadius)*clamp(line*perRadius);
@@ -158,13 +225,15 @@ function drawHandoff(c,r,edge,shapes,field={}){
   stampTile(c,ctx,image,w,h,startX,startY,unit);
 }
 
-function paintHandoff(c,b,xx,xy,yy){
+function handoffEase(t,a=0,b=1){
+  const u=clamp((t-a)/(b-a));
+  return u*u*u*(10+u*(6*u-15));
+}
+function caretImpulse(t){return handoffEase(t,162,315)*(1-handoffEase(t,315,495))}
+function paintHandoff(c,b,xx,xy,yy,pinch=0){
   const h=b.handoff,t=h.ms,r=+radius.value*.5,edge=+$('edge').value;
-  const shapes=[],field={rgb:cursorTint(b.value.ink).rgb};
-  function ease(t,a=0,b=1){
-    const u=clamp((t-a)/(b-a));
-    return u*u*u*(10+u*(6*u-15));
-  }
+  const shapes=[],field={rgb:cursorTint(b.value.ink).rgb,history:b.value.history};
+  const ease=handoffEase;
   function glide(a,b){
     const u=clamp((t-a)/(b-a));
     return .67*smooth(u)+.33*ease(u);
@@ -177,24 +246,25 @@ function paintHandoff(c,b,xx,xy,yy){
   const bar=(ax,ay,bx,by,width,dye,merge=0)=>shapes.push({ax,ay,bx,by,width,dye,merge});
   if(h.path==='pan'){
     const arc=(arc,mid,angle,width,dye,merge,line)=>shapes.push({ax:0,ay:0,arc,mid,angle,width,dye,merge,edge:line});
-    const power=clamp(Math.hypot(h.x,h.y),.1,1.22);
+    const power=clamp(h.power,.1,1.22);
     const travel=scrollSpan(2*r)*.86*power/r,depth=clamp(power);
     const front=glide(87,388),side=glide(0,274),melt=glide(76,237);
-    const angle=Math.atan2(-h.x,h.y),cardinal=Math.round(angle/(Math.PI/2))*Math.PI/2;
+    const angle=field.returnAngle=h.bearing,cardinal=h.origin;
     const align=(cardinal-angle)*(1-glide(0,253));
     c.rotate(angle);
     const reach=1.16+1.28*h.amount,w=.44*h.amount,a=.21*h.amount;
+    const tuck=1-smooth(clamp(h.settle/.79)),trail=1-smooth(clamp((h.settle-.10)/.82));
     const height=.65*glide(93,393);
     bar(0,-height,0,height,1,0);
     for(const i of [-1,1]){
-      arc(lerp(reach,.32,side),(i===1?0:Math.PI)+align,a*(1-side),w-.102*side*h.amount,1-melt,.6*bump(27,135,275),.1672);
-      const end=travel*(i===1?.548:.452);
-      arc(lerp(reach,end,front),i*Math.PI/2+align,a*(1-front),lerp(w,i===1?1.125:.964,front),
-        i===1?1:1-glide(161,357),.67*bump(102,238,394),lerp(.1672,edge/r,front));
+      arc(tuck*lerp(reach,.32,side),(i===1?0:Math.PI)+align,a*(1-side),w-.102*side*h.amount,1-melt,.6*bump(27,135,275),.1672);
+      const end=travel*(.5+.048*i*h.bias);
+      arc(trail*lerp(reach,end,front),i*Math.PI/2+align,a*(1-front),lerp(w,1.0445+.0805*i*h.bias,front),
+        1-(.5-.5*i*h.bias)*glide(161,357),.67*bump(102,238,394),lerp(.1672,edge/r,front));
     }
-    Object.assign(field,{depth,flow:travel*(1+.044*bump(232,373,553)),gradientMix:glide(158,406),flowMix:glide(224,425)});
+    Object.assign(field,{depth,bias:h.bias,flow:travel*(1+.044*bump(232,373,553)),gradientMix:glide(158,406),flowMix:glide(224,425)});
   }else{
-    const scale=Math.sqrt(r/3)/r,caret=2.5*scale,stem=6.8*scale;
+    const scale=Math.sqrt(r/3)/r,caret=2.5*scale*(1+.14*pinch),stem=6.8*scale*(1-.26*pinch);
     const text=h.path==='text',phase=.008*typingClock(h);
     const residual=1-glide(0,190),lift=.12*(xx+yy);
     const dots=typingLayout(1,lerp(h.amount,1,glide(0,120)),b.typing,phase,b.value.gap/r,0,xx+lift,xy,yy+lift);
@@ -217,7 +287,7 @@ function paintHandoff(c,b,xx,xy,yy){
           dot.size-.46*ease(k,.19,1),lerp(dot.tint,dye,ease(k,.21,.76)),.56*press);
       }
     }else if(text){
-      const growth=glide(92,375),impulse=bump(162,315,495);
+      const growth=glide(92,375),impulse=caretImpulse(t);
       const reach=stem*growth+.128*impulse+center.h;
       const dye=center.tint*(1-glide(77,327));
       bar(0,cy-reach,0,cy+reach,lerp(center.size,caret,growth)+.035*bump(62,174,268)-.025*impulse,dye);
@@ -248,9 +318,9 @@ function paintHandoff(c,b,xx,xy,yy){
     }
   }
   if(h.settle){
-    const k=field.returnMix=smooth(h.settle);
-    field.returnStem=b.value.bar/r;
-    field.returnRadius=Math.max(1,b.value.diameter*.5)/r;
+    const k=field.returnMix=smooth(h.path==='pan'?clamp((h.settle-.27)/.73):h.settle);
+    field.returnStem=b.value.bar*(1-.26*pinch)/r;
+    field.returnRadius=Math.max(1,b.value.diameter*.5)*(1+.14*pinch)/r;
     c.transform(1+(xx-.34*yy)*k,1.34*xy*k,1.34*xy*k,1+(yy-.34*xx)*k,0,0);
   }
   drawHandoff(c,r,edge,shapes,field);

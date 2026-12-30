@@ -23,7 +23,7 @@ function stagger(f,i,t){
 }
 function pose(shape,m,i,t,press){
   const {family:f,split,badge}=shape;
-  if(!m.core&&i<split)t=stagger(f,i,t);
+  if(!m.core&&i<split)t=stagger(f,f==='dolly'&&i===1?0:i,t);
   const u=(a,b)=>ease(t,a,b);
   // Stretch and settle on a single curve, with no change of acceleration at the peak.
   function reach(start,peak,extra=.065){
@@ -34,6 +34,10 @@ function pose(shape,m,i,t,press){
     return 1-(1-z)**3*(1+3*z-k*z*z);
   }
   let {x,y,a,b,w,mid,orbit,sweep}=m;
+  if(f==='audioFade'){
+    // Measure the inradius. Rounding off the four corners shortens the diagonal on press.
+    return [0,0,0,0,mix(1,w,reach(0,.61,.12))+.095*press];
+  }
   if(f==='lens'){
     const expand=reach(0,.66,.05),radius=.65+(2.46-.65)*expand+.16*press;
     if(orbit)return [0,0,radius,mid,w*u(0,.34),sweep*u(.05,.795)];
@@ -113,6 +117,7 @@ function pose(shape,m,i,t,press){
     }else trace(q,badge==='plus'||badge==='minus'||badge==='cross'?.5:0);
   }else if(orbit){
     // Both ends unwind together; the moving bead stays attached to the leading end.
+    if(f==='dolly')return [0,0,orbit*(reach(0,.65)-.135*press),mid+.11*(1-reach(0,.72)),0,0];
     w*=u(0,.39);
     const q=u(0,.88);
     if(f==='hand'){
@@ -307,7 +312,7 @@ function pose(shape,m,i,t,press){
 // Compatible skeletons share real strokes instead of drawing two symbols on top of each other.
 const skeleton={move:'target',marquee:'anchor',cylinder:'node',link:'dot',
   plane:'slide',swap:'slide',pause:'slip',starch:'target',rotate:'orbit',camera:'orbit',razor:'trim',
-  audio:'slip',no:'zoom',sphere:'zoom',clock:'zoom'};
+  audio:'slip',no:'clock',dolly:'orbit',bend:'feather'};
 function turned([x,y,a,b],[u,v,c,d]){
   return Math.abs((a-x)*(d-v)-(b-y)*(c-u))>1e-8 ||
     Math.abs((x+a)*(v+d)-(y+b)*(u+c))>1e-8;
@@ -350,13 +355,13 @@ function toolPath(from,ms,pose){
   return bridge(from,ms,ms,pose,true);
 }
 function gatherBeads(e,bump,press,spring){
-  const load=bump(0,.29,.69),land=spring*bump(.14,.6,1);
-  const root=e(.09,.65),mass=e(.16,.68);
-  const h=(.8+.185*press)*(1-e(0,.66))+.26*load+.09*land;
-  const end=mix(2.82-.28033*press,2.38+.3451*press,e(.12,.7))+.04*load+.34*land+
-    .55*press*bump(.08,.425,.85);
-  const start=mix(.62+.03075*press,end,root),w=mix(.53,.94,mass)+.07*load-.05*land;
-  return [[0,-h,0,h,mix(.86,.94,mass)+.12*load],
+  const load=bump(0,.24,.68),land=spring*bump(.18,.625,1);
+  const root=e(.025,.73),mass=e(.135,.79);
+  const h=(.8+.185*press)*(1-e(0,.71))+.15*load+.055*land;
+  const end=mix(2.82-.28033*press,2.38+.3451*press,e(.035,.76))+.055*load+.29*land+
+    .49*press*bump(.015,.39,.87);
+  const start=mix(.62+.03075*press,end,root),w=mix(.53,.94,mass)+.06*load-.04*land;
+  return [[0,-h,0,h,mix(.86,.94,mass)+.095*load],
     ...[-1,1].map(side=>[side*start,0,side*end,0,w,0,(1-root)*.34*load])];
 }
 function rotateStroke(x,y,a,b,w,turn){
@@ -371,6 +376,21 @@ function spreadCaret(e,bump,press,spring){
   const w=(1.23+.1353*press)*open*(1-.18*load+.14*land);
   return [[0,-h,0,h,mix(.94,.74,open)+.12*load],
     ...[-1,1].map(side=>rotateStroke(-w,side*reach,w,side*reach,mix(.94,.64,open)+.06*load,turn))];
+}
+function lockLens(e,bump,press,spring){
+  // Carry the actual rim to the corner. Its handle rolls over the rim and becomes the slash.
+  const load=bump(0,.29,.69),land=spring*bump(.35,.71,1),flight=e(.05,.87)+.05*land;
+  const x=2.52*flight+.21*load,y=-2.52*flight+.21*load;
+  const radius=mix(2.46+.16*press,1.18,e(.01,.83))-.1*load+.06*land;
+  const arm=.92*(1+.08*press)*(1-e(.01,.51));
+  const turn=pi/4*(1-2*e(.01,.68)),c=cos(turn),s=sin(turn);
+  const root=mix(radius+.24115,-.77*Math.SQRT2,e(.37,.88));
+  const tip=mix(radius+1.75435,.77*Math.SQRT2,e(.02,.69));
+  const roll=bump(.19,.46,.74);
+  return [[-arm,0,arm,0,mix(.44,1.34+.12*press,e(.03,.75))+.06*load+.085*roll-.07*land],
+    [0,-arm,0,arm,.44*(1-e(.15,.55))],
+    [x,y,radius,pi/4,mix(.42,.39,flight)+.045*load+.065*roll,pi],
+    [x+c*root,y+s*root,x+c*tip,y+s*tip,mix(.46,.38,flight)]];
 }
 function unfoldBan(e,bump,press,spring){
   const load=bump(0,.29,.69),land=spring*bump(.43,.75,1);
@@ -397,6 +417,71 @@ function turnRails(e,bump,press,spring){
     return rotateStroke(x-tilt,-h,x+tilt,h,mix(.53,.56,z)+.12*load,turn);
   })];
 }
+function gatherRails(e,bump,press,spring){
+  // The rails pool at their centres before the marker grows between them.
+  const load=bump(0,.29,.69),land=spring*bump(.38,.72,1);
+  const rise=e(.12,.87),h=(1.34+.185*press)*rise+.16*land;
+  return [[0,-h,0,h,mix(1,.71,rise)+.09*load],...[-1,1].map(side=>{
+    const q=e(side<0?.02:.105,side<0?.71:.8);
+    const x=side*(mix(2.32-.28*press,2.35+.34075*press,q)-.20*load+.17*land);
+    const y=1.47*(1+.08*press)*(1-q);
+    return [x,-y,x,y,mix(.53,.84,q)+.095*load-.045*land];
+  })];
+}
+function curlVolume(e,bump,press,spring){
+  // The two volume beads take the short turn into opposite transition handles.
+  const load=bump(0,.26,.68),land=spring*bump(.35,.68,1),open=e(.07,.82);
+  const r=mix(2.38+.3451*press,2.45+.18*press,open)-.24*load+.15*land;
+  return [[0,0,0,0,mix(.94,.95,open)+.11*load],...[0,1].map(i=>{
+    const turn=(pi/2-.66)*(e(.035+.055*i,.8+.04*i)+.105*land);
+    const sweep=.67*(1+.13*press)*e(.11+.06*i,.79+.07*i)+.055*land;
+    return [0,0,r,(i?-1:1)*pi/2+turn,mix(.94,.56,open)-.04*land,sweep];
+  })];
+}
+function turnClock(e,bump,press,spring){
+  // Both hands pivot at the hotspot and meet the rim from inside.
+  const load=bump(0,.27,.68),land=spring*bump(.35,.68,1),open=e(.06,.84);
+  const radius=mix(2.55,2.17,open)*(1-.09*press)+.11*load-.07*land;
+  const reach=1.55*Math.SQRT2*(1-.085*press)-.08*land,w=mix(.44,.47,open);
+  const minute=mix(1.28*(1-.09*press),reach,e(.06,.83));
+  const hour=mix(Math.hypot(.94,.56)*(1-.09*press),reach,e(.17,.9));
+  const turn=mix(Math.atan2(.56,.94),3*pi/4,e(.1,.82)+.065*land);
+  return [rotateStroke(0,0,0,-minute,w,pi/4*(e(.02,.75)+.085*land)),
+    [0,0,radius,-pi/2,.44,pi],rotateStroke(0,0,hour,0,w,turn)];
+}
+function carryInsert(e,bump,press,spring){
+  // Keep the plus intact as it swings from the drop target to the gap below the cut.
+  const load=bump(0,.23,.69),land=spring*bump(.34,.7,1);
+  const q=e(.01,.84),turn=pi/4*(1+q+.084*land);
+  const radius=mix(2.48*Math.SQRT2,3.12,q)+.15*load-.1*land;
+  const x=cos(turn)*radius,y=sin(turn)*radius;
+  const span=mix(.98,1.06,q),w=mix(.43,.49,q)+.035*load;
+  const arm=span*(1+.09*press*q-.2*load+.1*land);
+  return [[0,0,0,0,1+.08*press],[x-span,y,x+span,y,w+.0441*press*q],[x,y-arm,x,y+arm,w]];
+}
+function foldNib(e,bump,press,spring,handle=false){
+  // The cap becomes the bulb or the leading handle. The opposite end grows through the anchor.
+  const load=bump(0,.22,.71),land=spring*bump(.35,.68,1);
+  const turn=mix(.59,handle?Math.atan2(2.3,1.3):pi/4,e(.04,.77))+.028*land;
+  const grip=1-.069*press,tip=(handle?Math.hypot(2.3,1.3)*(1+.095*press):2.15*Math.SQRT2*(1-.14*press))+.13*land;
+  const close=e(.09,.77),pinch=1-close,cap=e(.06,.84);
+  const bar=(x,y,a,b,w)=>rotateStroke(x,-y,a,-b,w,turn);
+  const head=mix(4.58*grip,tip,cap),wide=.83*grip*(1-e(.035,.72));
+  const neck=1.83*grip*(1-e(0,.62)),end=mix(3.62*grip,tip,close);
+  const shoulder=1.08*grip*pinch,back=mix(3.7*grip,tip,close),span=.52*grip*pinch;
+  const bead=mix(3.5*grip,tip,cap),body=mix(2.97*grip,tip,close);
+  const leading=bar(-wide,head,wide,head,mix(.48,handle?.79:1.08,e(.1,.79))+.075*load-.045*land);
+  const tail=tip*e(.1,.77)+.19*land;
+  return [
+    handle?bar(0,0,0,0,mix(.96+.075*press,1,close)+.04*load):leading,
+    handle?bar(0,-tail,0,tip*e(.02,.71),.49*e(.01,.28)+.045*load):
+      bar(0,0,0,tip*e(.02,.71),mix(.96+.075*press,.61,e(.01,.65))),
+    ...[-1,1].map(s=>bar(0,neck,s*shoulder,end,.45*pinch)),
+    bar(-span,back,span,back,.94*pinch),bar(0,mix(body,neck,e(.03,.31)),0,body,.88*(1-e(.24,.74))),
+    bar(0,bead,0,bead,.57*pinch),bar(0,bead,0,mix(2.45*grip,tip,close),.31*(1-e(.02,.56))),
+    ...handle?[leading,bar(0,-tail,0,-tail,.79*e(.13,.6)+.04*land)]:[]
+  ];
+}
 module.exports=function animate(shape,style,kind){
   if(shape.marks.filter(m=>m.core).length!==1)throw Error('Expected one primary stroke: '+shape.family);
   // Match small symbols by corner and stroke type, independently of the underlying tool.
@@ -413,7 +498,8 @@ module.exports=function animate(shape,style,kind){
   if(first)shape.corner=(shape.x<0?1:2)*(shape.y<0?-1:1);
   for(const [i,m] of shape.marks.entries()){
     const badge=i>=shape.split;
-    m.channel=m.zoom?'zoom/core':badge?'badge/'+shape.corner+(first.orbit?'/arc/':'/line/')+(i-shape.split):
+    const corner=shape.family==='direction'?'direction':shape.corner;
+    m.channel=m.zoom?'zoom/core':badge?'badge/'+corner+(first.orbit?'/arc/':'/line/')+(i-shape.split):
       (skeleton[shape.family]||shape.family)+'/'+i;
     const last=pose(shape,m,i,1,0),down=pose(shape,m,i,1,1);
     // Pressure can change radius and length, never the heading or the modifier position.
@@ -473,11 +559,18 @@ module.exports=function animate(shape,style,kind){
   shape.family=skeleton[shape.family]||shape.family;
   if(['trimIn','trimOut','trimRoll'].includes(style)&&shape.badge!=='ring'&&shape.badge!=='plus')shape.trim=style;
   if(kind==='aeZoomIn'||kind==='prZoomIn')shape.bridge=bridge(kind.slice(0,2)+'Hand',222,345,absorbGrip);
-  if(kind==='aeResizeHorizontal')shape.bridge=toolPath('aeHandPointSlider',207,gatherBeads);
+  if(kind==='aeResizeHorizontal')shape.bridge=toolPath('aeHandPointSlider',268,gatherBeads);
   if(kind==='aeTextEdit')shape.bridge=toolPath('aeResizeHorizontal',190,spreadCaret);
+  if(kind==='aeNoZoom')shape.bridge=toolPath('aeLensIn',266,lockLens);
   if(kind==='prRazorNA')shape.bridge=toolPath('prRazor',241,unfoldBan);
   if(kind==='prOut')shape.bridge=toolPath('prIn',260,passTrim);
   if(kind==='prSlide')shape.bridge=toolPath('prSlip',345,turnRails);
+  if(kind==='aeTrim')shape.bridge=toolPath('aeSlip',252,gatherRails);
+  if(kind==='prUIFInsert')shape.bridge=toolPath('prCursorID-5',291,carryInsert);
+  if(kind==='aePick')shape.bridge=toolPath('aePen',250,foldNib);
+  if(kind==='aeDirectionHandleSelection')shape.bridge=toolPath('aePen',260,(...args)=>foldNib(...args,true));
+  if(kind==='prSingleTransitionCenter')shape.bridge=toolPath('prResizeVertical',261,curlVolume);
+  if(kind==='prNo')shape.bridge=toolPath('prCursorID-2',250,turnClock);
   return shape;
 };
 module.exports.grip=grip;

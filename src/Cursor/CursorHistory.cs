@@ -37,7 +37,7 @@ namespace Hypr
             next=Math.Max(next+1000.0/60,now+1000.0/120);
             var pose=new Motion {
                 b=m.b.Snapshot(),springValues=m.springValues.Snapshot(),actions=m.actions.Snapshot(),
-                web=m.web.Snapshot(),volume=m.volume,handoff=m.handoff,toolDrag=m.toolDrag,scrub=m.scrub,rush=m.rush,
+                web=m.web.Snapshot(),volume=m.volume,cues=m.cues,handoff=m.handoff,toolDrag=m.toolDrag,scrub=m.scrub,rush=m.rush,
                 relaxed=m.relaxed,faded=m.faded,deep=m.deep,wakeAt=m.wakeAt,wakeX=m.wakeX,wakeY=m.wakeY,
                 ringAt=m.ringAt,ringSize=m.ringSize,ringPower=m.ringPower,ringSweep=m.ringSweep,
                 recoilX=m.recoilX,recoilY=m.recoilY
@@ -51,6 +51,8 @@ namespace Hypr
             style.profiles=null; style.bindings=null; style.excluded=null;
             string label=m.web.action!=WebAction.None ? "web · "+m.web.action :
                 m.actions.gesture!=EditGesture.None ? m.actions.gesture.ToString() :
+                m.cues.label!=null?(m.cues.label.Length==2?"keyboardLanguage":"capsLock"):
+                m.cues.direction!=0?(m.cues.direction<0?"back":"forward"):
                 m.volume.presenting?"volume":m.actions.duplicate>.05?"ctrlDrag":kind;
             var frame=new Frame { time=now,label=label,pose=pose,style=style };
             if(previousTime>0 && now-previousTime<100)

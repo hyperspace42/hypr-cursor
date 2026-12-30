@@ -265,6 +265,7 @@ namespace Hypr
                 WheelLanding(hz);
                 TextSelection(hz);
                 BlockedTextDrag(hz);
+                TypingWheel(hz);
                 Zoom(hz);
                 var s=new Settings { diskOn=false };
                 var m=new Motion();
@@ -317,12 +318,43 @@ namespace Hypr
             }
         }
 
+        static void TypingWheel(int hz)
+        {
+            double dt=1.0/hz;
+            for(int style=0;style<3;style++)
+            foreach(int x in new[]{-1,0,1})
+            {
+                var m=new Motion();
+                var s=new Settings { diskOn=false,typingChoice=style,duration=400 };
+                int y=x==0?-1:0;
+                double now=0;
+                bool first=true;
+                foreach(string kind in new[]{"typing",x==0?"scrollY":"scrollX","typing"})
+                {
+                    bool turns=false;
+                    for(int i=0;i<hz;i++)
+                    {
+                        m.Tick(s,kind,0,0,false,0,x,y,now+=dt*1000,dt);
+                        var p=m.b.value;
+                        double travel=Math.Abs(p.scrollX)+Math.Abs(p.scrollY);
+                        if(travel>.05 && p.typing>.05)
+                        {
+                            Check(m.b.fold==0 && p.typing+travel>.83 && Math.Abs(p.wheelSide)==1,"Typing lost a wheel endpoint");
+                            turns=true;
+                        }
+                    }
+                    if(!first)Check(turns,"Missing typing to wheel handoff");
+                    first=false;
+                }
+            }
+        }
+
         static void Zoom(int hz)
         {
             double dt=1.0/hz,now=0;
             var s=new Settings { diskOn=false };
             foreach(string app in new[]{"ae","pr"})
-            foreach(string direction in new[]{"ZoomIn","ZoomOut"})
+            foreach(string direction in new[]{"ZoomIn","ZoomOut","LensIn","LensOut"})
             {
                 var m=new Motion();
                 string axis=app=="ae"?"scrollY":"scrollX",zoom=app+direction;
@@ -345,6 +377,15 @@ namespace Hypr
                 Check(m.b.value.reaction==1 && m.b.value.scrollX==0 && m.b.value.scrollY==0,"Zoom kept the old wheel");
                 run(axis,240);
                 Check(m.b.value.reaction==0 && Math.Abs(m.b.value.scrollX)+Math.Abs(m.b.value.scrollY)>.95,"Zoom release lost scroll");
+                if(hz<120)continue;
+                run(zoom,36);
+                var renderer=new Renderer();
+                var before=Tests.Raster(renderer,m,s,now);
+                m.Tick(s,app=="ae"?"aePick":"prRazor",0,0,false,0,0,0,now+=1,.001);
+                var after=Tests.Raster(renderer,m,s,now);
+                int change=0,area=0;
+                for(int i=0;i<before.Length;i++){change+=Math.Abs(before[i]-after[i]);area+=before[i];}
+                Check(area>0 && change<area*.15,"Interrupted wheel jumped on "+zoom);
             }
         }
     }

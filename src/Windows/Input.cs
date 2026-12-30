@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Hypr
@@ -87,6 +89,8 @@ namespace Hypr
     internal struct Input
     {
         internal XY p;
+        internal int navigation,caps;
+        internal string language;
         internal string kind, shortcut, zoom, prResource;
         internal WebAction web;
         internal EditGesture gesture;
@@ -322,6 +326,8 @@ namespace Hypr
         [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput input);
         [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread,ref ThreadInfo info);
         [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll")] static extern short GetKeyState(int key);
+        [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint thread);
         [DllImport("user32.dll")] static extern bool RegisterRawInputDevices(ref Device device, int count,int size);
         [DllImport("user32.dll")] static extern int GetRawInputData(IntPtr h,int command,IntPtr data,ref int size,int header);
         [DllImport("user32.dll")] static extern int GetSystemMetrics(int id);
@@ -427,6 +433,8 @@ namespace Hypr
                 }
                 return true;
             }
+            // Premiere can reuse MoveCrossArrow. It cannot identify a timeline panel on its own.
+            if(kind=="prAudioFade")return false;
             string[] row;
             if (kind==null || !kind.StartsWith("pr",StringComparison.Ordinal) || !AdobeTools.tools.TryGetValue(kind,out row) ||
                 (row[2]!="Монтаж" && row[2]!="Выделение" && row[2]!="Переходы")) return false;
@@ -609,7 +617,110 @@ namespace Hypr
         double checkKeysUntil;
         bool horizontal, copy, paste, undo, redo, cut, save, left, right, middle;
         bool selectAll,find;
-        bool watchShots, shotPulse, shotHeld;
+        bool watchKeys, watchShots, shotPulse, shotHeld;
+        Signals signals;
+        internal void ReadSignals(ref Input input,Settings settings,double now,IntPtr focus,bool paused,bool localPointer)
+        {
+            signals.Read(ref input,settings,now,focus,paused,localPointer);
+        }
+        internal void LanguageShown() { signals.Presented(); }
+        internal struct Signals
+        {
+            double next,languageUntil;
+            int caps,localCaps,locale,navigation;
+            bool held,pending;
+            Task<int> check;
+            string language;
+
+            internal void Pause()
+            {
+                // Win+Space can temporarily put a shell window above the overlay.
+                navigation=0;
+                pending=false;
+                check=null;
+            }
+            internal void Mouse(int flags)
+            {
+                // Raw mouse flags report changes, so movement while held never retriggers the effect.
+                if ((flags&0x40)!=0) navigation=-1;
+                if ((flags&0x100)!=0) navigation=1;
+            }
+            internal void CapsKey(bool down)
+            {
+                if (down && !held && caps!=0) pending=true;
+                held=down;
+            }
+            static int Toggle() { return (GetKeyState(0x14)&1)!=0 ? 1 : -1; }
+            int ReadCaps()
+            {
+                int current=Toggle();
+                if (caps==0 || current!=localCaps)
+                {
+                    pending=false;
+                    check=null;
+                    return localCaps=current;
+                }
+                // A background input queue can be stale. On a press, verify on a fresh thread without blocking the renderer.
+                if (pending)
+                {
+                    pending=false;
+                    check=Task.Factory.StartNew<int>(Toggle,TaskCreationOptions.LongRunning);
+                }
+                if (check==null || !check.IsCompleted) return caps;
+                int value=check.Status==TaskStatus.RanToCompletion ? check.Result : caps;
+                check=null;
+                return value;
+            }
+            internal void Read(ref Input input,Settings settings,double now,IntPtr focus,bool paused=false,bool localPointer=false)
+            {
+                // Changing pages ends the typing session even when visual feedback is off.
+                if (!paused && navigation!=0) input.cancelTyping=true;
+                if (paused || !settings.enabled || !settings.context || settings.reduced)
+                {
+                    this=default(Signals);
+                    return;
+                }
+                if (settings.navigationOn) input.navigation=navigation;
+                navigation=0;
+                if (settings.capsOn && (input.activity || held)) CapsKey(Down(0x14));
+                if (!settings.languageOn) { locale=0; language=null; languageUntil=0; }
+                if (now>=next)
+                {
+                    if (now-next>1000) { caps=locale=0; language=null; }
+                    next=now+32;
+                    int id=settings.languageOn && focus!=IntPtr.Zero ? Layout(focus) : 0;
+                    Sample(ref input,settings.capsOn ? ReadCaps() : 0,id,now);
+                }
+                // A shell panel or rejected pointer can hide the first frame after a layout change.
+                input.language=(input.kind!=null || localPointer) && now<languageUntil ? language : null;
+                if(localPointer) Presented();
+            }
+            internal void Presented() { languageUntil=0; }
+            static int Layout(IntPtr foreground)
+            {
+                // A focused child can belong to a different input thread than the top-level window.
+                var gui=new ThreadInfo {size=72};
+                int pid;
+                uint thread=GetGUIThreadInfo(0,ref gui) && gui.focus!=IntPtr.Zero ?
+                    GetWindowThreadProcessId(gui.focus,out pid) : 0;
+                if (thread==0) thread=GetWindowThreadProcessId(foreground,out pid);
+                return thread==0 ? 0 : (int)(GetKeyboardLayout(thread).ToInt64()&0xffff);
+            }
+            internal void Sample(ref Input input,int toggle,int id,double now)
+            {
+                if (caps!=0 && toggle!=0 && toggle!=caps) input.caps=toggle;
+                caps=toggle;
+                if (id==0 || id==locale) return;
+                locale=id;
+                string name;
+                try { name=CultureInfo.GetCultureInfo(id).TwoLetterISOLanguageName; }
+                catch (CultureNotFoundException) { return; } // Windows also assigns transient layout IDs.
+                if (name.Length!=2 || name=="iv") return;
+                string code=name.ToUpperInvariant();
+                if (language!=null && code!=language) languageUntil=now+800;
+                language=code;
+            }
+        }
         internal static bool ScreenshotChord(Func<int,bool> down)
         {
             return down(44) || (down(91) || down(92)) && down(16) && down(83);
@@ -617,11 +728,16 @@ namespace Hypr
         internal bool ScreenshotPressed(Settings s)
         {
             bool watch=EyeSampler.Supported && s.enabled && s.hideScreenshots!=s.hideVideo;
+            bool keys=watch || s.enabled && s.context && s.capsOn && !s.reduced;
+            if (keys!=watchKeys)
+            {
+                // Wake on brief Caps Lock and Print Screen presses even when the pointer is idle.
+                var keyboard=new Device {page=1,usage=6,flags=keys?0x100:1,target=keys?Handle:IntPtr.Zero};
+                RegisterRawInputDevices(ref keyboard,1,Marshal.SizeOf(keyboard));
+                watchKeys=keys;
+            }
             if (watch!=watchShots)
             {
-                // Wake the idle renderer on short Print Screen presses. Never intercept Windows shortcuts.
-                var keyboard=new Device {page=1,usage=6,flags=watch?0x100:1,target=watch?Handle:IntPtr.Zero};
-                RegisterRawInputDevices(ref keyboard,1,Marshal.SizeOf(keyboard));
                 watchShots=watch;
                 shotPulse=shotHeld=false;
             }
@@ -645,10 +761,12 @@ namespace Hypr
                 int bytes=64;
                 byte* data=stackalloc byte[64];
                 int received=GetRawInputData(m.LParam,0x10000003,(IntPtr)data,ref bytes,24);
-                if (received>=40 && *(int*)data==1 && watchShots && (*(ushort*)(data+26)&1)==0)
+                if (received>=40 && *(int*)data==1 && watchKeys)
                 {
                     int key=*(ushort*)(data+30);
-                    if (key==44 || key==83 && (Down(91) || Down(92)) && Down(16)) shotPulse=true;
+                    bool down=(*(ushort*)(data+26)&1)==0;
+                    if (key==0x14) signals.CapsKey(down);
+                    if (watchShots && down && (key==44 || key==83 && (Down(91) || Down(92)) && Down(16))) shotPulse=true;
                 }
                 else if (received>=48 && *(int*)data==0)
                 {
@@ -656,6 +774,7 @@ namespace Hypr
                     if ((flags&1)!=0) taps|=swapped?2:1;
                     if ((flags&4)!=0) taps|=swapped?1:2;
                     if ((flags&16)!=0) taps|=4;
+                    if ((flags&0x140)!=0) signals.Mouse(flags);
                     if ((flags&0xc00)!=0)
                         Wheel(*(short*)(data+30),(flags&0x800)!=0,Down(16),Down(17),Down(18));
                 }
@@ -665,6 +784,7 @@ namespace Hypr
         internal void Clear(bool retainBrowser=false)
         {
             taps=wheel=0; pressed=0;
+            signals.Pause();
             if(!retainBrowser)browser.Clear();
             // A press that began over a custom pointer is not a new click on return.
             left=right=middle=copy=paste=undo=redo=cut=save=selectAll=find=true;
@@ -703,7 +823,7 @@ namespace Hypr
                 if (app=="ae" && !settings.aeOn || app=="pr" && !settings.prOn) app=null;
                 bool timelineWheel=!wheelCtrl && !input.horizontal && (app=="ae" && wheelAlt || app=="pr" && !wheelAlt);
                 WheelAxis(ref input,app,wheelCtrl,wheelAlt,app=="ae" && Composition(targetWindow,root),
-                    timelineWheel && Timeline(targetWindow,root,input.prSelect,timelineTool,app=="ae"));
+                    timelineWheel && Timeline(targetWindow,root,input.prSelect || input.kind=="prAudioFade",timelineTool,app=="ae"));
             }
             ReadKeys(ref input,now,Down,typing,focus);
             if(input.escape)handRoot=IntPtr.Zero;
@@ -775,7 +895,7 @@ namespace Hypr
             browser.Clear();
             var device=new Device {page=1,usage=2,flags=1};
             RegisterRawInputDevices(ref device,1,Marshal.SizeOf(device));
-            if (watchShots) { device.usage=6; RegisterRawInputDevices(ref device,1,Marshal.SizeOf(device)); }
+            if (watchKeys) { device.usage=6; RegisterRawInputDevices(ref device,1,Marshal.SizeOf(device)); }
             DestroyHandle();
         }
     }

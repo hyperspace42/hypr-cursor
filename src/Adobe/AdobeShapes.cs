@@ -48,7 +48,19 @@ namespace Hypr
         internal static string MotionKey(string kind)
         {
             Drawing drawing;
-            return kind!=null && drawings.TryGetValue(kind,out drawing)?drawing.motion:kind;
+            if(kind==null || !drawings.TryGetValue(kind,out drawing))return kind;
+            return drawing.family=="text"?"aeTextEdit":drawing.motion;
+        }
+        internal static bool AdobeFollower(string kind)
+        {
+            Drawing drawing;
+            return kind!=null && drawings.TryGetValue(kind,out drawing) && drawing.corner!=0;
+        }
+
+        internal static bool BlockMark(string kind)
+        {
+            Drawing d;
+            return kind=="prNo" || kind!=null && drawings.TryGetValue(kind,out d) && d.badge=="no";
         }
         internal static bool Related(string a,string b) { return drawings[a].family==drawings[b].family; }
         static bool Conflicting(Drawing a,Drawing b)
@@ -57,6 +69,12 @@ namespace Hypr
         }
         internal static double ToolSeconds(string a,string b,double duration)
         {
+            if(a=="aeNoZoom" && b=="aeLensOut")b="aeLensIn";
+            if(b=="aeNoZoom" && a=="aeLensOut")a="aeLensIn";
+            if(drawings[a].family=="audioFade" || drawings[b].family=="audioFade")
+                return Clamp(duration*.5/1000,.22,.38);
+            if(Motion.Zoom(a) && drawings[b].family=="lens" || Motion.Zoom(b) && drawings[a].family=="lens")
+                return Clamp(duration*.22/560,.17,.29);
             var path=drawings[b].bridge;
             bool forward=path!=null && path.from==a;
             if(!forward)path=drawings[a].bridge;
@@ -107,6 +125,7 @@ namespace Hypr
             // Lines use a,b for the other end. Arcs use them for radius and bearing.
             public double x,y,a,b,w,sweep,tint,angle,squash,taper;
             public bool arc,pipette,badge;
+            public string family;
             public void Add(Mark m,double t,double pressure,double share,double turn,double spring,double pressTint,bool sharedCore=false,double lead=0,double closing=0)
             {
                 arc=m.orbit!=0;
@@ -148,6 +167,14 @@ namespace Hypr
         readonly double[] offsets=new double[Body.MaxSources+1];
         readonly StrokePose[] strokes=new StrokePose[1+maxMarks*(Body.MaxSources+1)];
 
+        static double ToolTime(double share) { return .5+Math.Sin(Math.Asin(2*Clamp(share)-1)/3); }
+
+        // A newly arriving track must grow out of the remaining pose before replacing it.
+        static double BridgeCoverage(double amount,double share)
+        {
+            return amount>=1?1:Smooth(share/(.25*Math.Sqrt(1-amount)));
+        }
+
         // Recover the path from the visible blend so reversing or interrupting a turn keeps its pose.
         int BridgeStrokes(int last,int count,double t,double pressure,double wheel,double travel=0)
         {
@@ -156,7 +183,12 @@ namespace Hypr
                 var shape=sources[i];
                 var path=shape.bridge;
                 if(shares[i]<=0)continue;
-                double source=0,target=0,roll=0;
+                bool handle=shape.family=="handle";
+                bool nib=shape.motion=="aePick" || handle;
+                bool lockLens=shape.motion=="aeNoZoom";
+                double source=0,target=0,rival=0,roll=0,textTurn=0,support=-1,plusArm=0;
+                bool flipStem=false;
+                double edgeShare=0;
                 if(shape.trim!=null)
                 {
                     // The rolling edit sits halfway across the pass, with both ends extended.
@@ -168,23 +200,67 @@ namespace Hypr
                         if(sources[k].trim=="trimRoll")roll+=shares[k];
                     }
                     if(source+target<=0)continue;
+                    support=source+target+roll-Math.Max(roll,Math.Max(source,target));
                     source+=roll*.5;target+=roll*.5;
                 }
-                else if(Motion.NumberTool(shape.motion) || shape.motion=="aeTextEdit")
+                else if(lockLens)
+                {
+                    if(ink.scrollX!=0 || ink.scrollY!=0)continue;
+                    double drift=0,lead=0;
+                    for(int k=0;k<=last;k++)
+                    {
+                        if(sources[k].family=="lens"){source+=shares[k];drift+=offsets[k];}
+                        if(sources[k].motion=="aeLensIn"){plusArm+=shares[k];lead+=offsets[k];}
+                        if(sources[k]==shape)target+=shares[k];
+                    }
+                    if(source>0)plusArm=plusArm/source*(1-drift)+lead;
+                }
+                else if(nib)
+                {
+                    if(handle)path=drawings["aeDirectionHandleSelection"].bridge;
+                    for(int k=0;k<=last;k++)
+                    {
+                        if(sources[k].family=="pen")source+=shares[k];
+                        if(sources[k].family==shape.family)target+=shares[k];
+                        else if(sources[k].family=="handle" || sources[k].motion=="aePick")rival+=shares[k];
+                    }
+                }
+                else if(shape.motion=="prSlide" || shape.motion=="prSlideNA")
+                {
+                    path=drawings["prSlide"].bridge;
+                    for(int k=0;k<=last;k++)
+                    {
+                        string tool=sources[k].motion;
+                        if(tool=="aeSlip" || tool=="prSlipNA")source+=shares[k];
+                        if(tool=="prSlide" || tool=="prSlideNA")target+=shares[k];
+                    }
+                }
+                else if(Motion.NumberTool(shape.motion) || shape.family=="text")
                 {
                     // Treat all three poses as one track. A third tool can interrupt either segment.
-                    double rails=0,dots=0,text=0;
+                    double rails=0,dots=0,text=0,drift=0,turn=0,axis=0;
                     for(int k=0;k<=last;k++)
                     {
                         if(sources[k].motion=="aeHandPointSlider")rails+=shares[k];
                         if(sources[k].motion=="aeResizeHorizontal")dots+=shares[k];
-                        if(sources[k].motion=="aeTextEdit")text+=shares[k];
+                        if(sources[k].motion=="aeTrim")edgeShare+=shares[k];
+                        if(sources[k].family=="text")
+                        {
+                            if(text==0)axis=sources[k].angle;
+                            text+=shares[k];
+                            textTurn+=sources[k].angle*shares[k];
+                            drift+=offsets[k];
+                            turn+=sources[k].angle*offsets[k];
+                        }
                     }
                     if(rails+text==0)continue;
+                    support=rails+dots+text-Math.Max(text,Math.Max(rails,dots));
                     double delta=rails-text;
                     path=drawings[delta>0?"aeResizeHorizontal":"aeTextEdit"].bridge;
                     source=delta>0?delta:dots+2*rails;
                     target=delta>0?dots+2*text:-delta;
+                    if(text>0)textTurn=delta>0?0:textTurn/text*(1-drift)+turn-2*axis;
+                    flipStem=delta<0 && axis!=0;
                 }
                 else
                 {
@@ -198,28 +274,48 @@ namespace Hypr
                 }
                 if(source<=0 || target<=0 && path.from!="aeResizeHorizontal")continue;
                 double weight=source+target;
-                double amount=Smooth((weight-.6)/.4)*Smooth((t-.55)/.45);
-                if(amount<1)amount*=Smooth(Math.Min(source,target)/(.02*(1-amount)+.0001));
+                double amount=nib ? Smooth((weight-.35)/.65)*Smooth(t) : Smooth((weight-.6)/.4)*Smooth((t-.55)/.45);
+                double handles=path.from=="aeHandPointSlider"?Smooth(edgeShare/.1):path.from=="prResizeVertical"?Smooth((1-t)/.1):0;
+                double coverage=BridgeCoverage(amount,(support<0?Math.Min(source,target):support)*(1-.4*handles));
+                // Both pen paths can survive a reversal. Exchange them through their shared live strokes.
+                if(rival>0)coverage*=Smooth((target-rival)/(.78*target));
+                double spanScale=amount,inkScale=amount*Smooth(2*coverage),leave=Smooth(2*coverage-1);
+                // Interrupted grips keep both ends visible as the new handles take over.
+                if(handles>0)
+                {
+                    inkScale=Lerp(inkScale,amount*coverage*(2-coverage),handles);
+                    leave=Lerp(leave,coverage,handles);
+                }
+                amount*=coverage;
                 if(amount<=0)continue;
+                // Hand the pen's round point to the shaft before the cap becomes the picker bulb.
+                double transfer=nib && !handle?Smooth((source-.35)/.42)*Smooth((t-.3)/.61):0;
+                double pivot=Lerp(amount,spanScale*Smooth((coverage-.42)/.18),transfer);
                 double mix=Clamp(target/weight);
-                double frame=path.steps*(.5+Math.Sin(Math.Asin(2*mix-1)/3));
+                textTurn*=mix;
+                double frame=path.steps*ToolTime(mix);
                 int n=Math.Min((int)frame,path.steps-1);
                 double contact=path.elastic?pressure:Lerp(Math.Max(pressure,Clamp(p.grip)),pressure,mix);
                 int lanes=path.elastic?3:2;
                 double spring=path.elastic?Math.Sqrt(body.elasticity):0;
                 if(roll>0)
                 {
-                    double u=.5+Math.Sin(Math.Asin(2*Clamp(roll/weight)-1)/3);
+                    double u=ToolTime(roll/weight);
                     roll=1-(1-u)*(1-u)*(1-u)*(1+3*u-(4+8*spring)*u*u);
                 }
                 // Ctrl can briefly select Ripple before Rolling Trim. Keep its badge on its own track.
-                // Slip and Slide share rails. Keep one at full width while the paths overlap.
+                // Exchange matching marks at full width, even on a last-frame interruption.
                 bool railsMatch=path.from=="prSlip";
-                double retain=railsMatch?1-Smooth(2*amount-1):1-amount;
+                double retain=railsMatch?1-Smooth(2*amount-1):1-spanScale*leave;
                 int kept=1;
                 for(int k=1;k<count;k++)
                 {
-                    if(!strokes[k].badge || shape.trim==null)strokes[k].w*=retain;
+                    if(nib)
+                    {
+                        if(!strokes[k].badge && (strokes[k].family=="pen" || strokes[k].family==shape.family))
+                            strokes[k].w*=1-leave;
+                    }
+                    else if(!strokes[k].badge || shape.trim==null && !railsMatch)strokes[k].w*=retain;
                     if(strokes[k].w>0)strokes[kept++]=strokes[k];
                 }
                 count=kept;
@@ -248,22 +344,60 @@ namespace Hypr
                         if(k==0){m.y=Lerp(m.y,-span,roll);m.b=-m.y;}
                         else {m.x=Lerp(m.x,-span,roll);m.a=Lerp(m.a,span,roll);m.w=Lerp(m.w,.6,roll);}
                     }
+                    if(textTurn!=0)
+                    {
+                        double c=Math.Cos(textTurn),s=Math.Sin(textTurn),x=m.x,a=m.a;
+                        m.x=x*c-m.y*s;m.y=x*s+m.y*c;
+                        m.a=a*c-m.b*s;m.b=a*s+m.b*c;
+                    }
                     if(k==0)
                     {
-                        if(!path.elastic)m.w+=.12*wheel*mix;
-                        else
+                        if(flipStem){m.x=-m.x;m.y=-m.y;m.a=-m.a;m.b=-m.b;}
+                        if(nib && !handle)strokes[0].tint=Lerp(strokes[0].tint,1,pivot);
+                        if(!path.elastic || lockLens)m.w+=.12*wheel*mix;
+                        if(path.elastic)
                         {
-                            strokes[0].x=Lerp(strokes[0].x,m.x,amount);
-                            strokes[0].y=Lerp(strokes[0].y,m.y,amount);
-                            strokes[0].a=Lerp(strokes[0].a,m.a,amount);
-                            strokes[0].b=Lerp(strokes[0].b,m.b,amount);
+                            strokes[0].x=Lerp(strokes[0].x,m.x,pivot);
+                            strokes[0].y=Lerp(strokes[0].y,m.y,pivot);
+                            strokes[0].a=Lerp(strokes[0].a,m.a,pivot);
+                            strokes[0].b=Lerp(strokes[0].b,m.b,pivot);
                         }
                         strokes[0].w=Lerp(strokes[0].w,m.w,amount);
+                        strokes[0].w*=1-transfer*Smooth((coverage-.25)/.17)*(1-Smooth((coverage-.6)/.17));
                     }
                     else if(m.w>0)
                     {
+                        if(lockLens)
+                        {
+                            if(k==1)
+                            {
+                                m.y*=plusArm;m.b=-m.y;
+                                m.tint=strokes[0].tint;
+                            }
+                            else
+                            {
+                                m.badge=true;
+                                FollowModifier(ref m,shape.corner,-1,mix);
+                            }
+                        }
+                        if(nib)
+                        {
+                            // A third tool closes the whole nib around the shaft at the hotspot.
+                            if(k<=5)
+                            {
+                                m.tint=handle && k==1 && !opposing?.38*pressure*mix:0;
+                                m.pipette=!handle && k==1;
+                            }
+                            m.x*=spanScale;m.y*=spanScale;m.a*=spanScale;m.b*=spanScale;
+                        }
                         // Carry a displaced rail into the path before the tool takes over.
-                        if(railsMatch)
+                        if(path.from=="aeSlip")
+                        {
+                            if(pressure>0)StretchDrag(ref m,false,1-mix);
+                            ShiftBead(ref m,travel,motion.toolDrag.origin=="aeSlip");
+                            AdjustBead(ref m,mix,pressure,0);
+                        }
+                        else if(railsMatch)
                         {
                             if(pressure>0)StretchDrag(ref m,false,1-mix);
                             if(motion.toolDrag.origin=="prSlide")
@@ -273,11 +407,20 @@ namespace Hypr
                             }
                             else ShiftBead(ref m,travel,true);
                         }
+                        else if(path.from=="prCursorID-5")
+                        {
+                            var plus=m;
+                            StretchDrag(ref plus,true);
+                            StretchDrag(ref m,false);
+                            m.x=Lerp(plus.x,m.x,mix);m.y=Lerp(plus.y,m.y,mix);
+                            m.a=Lerp(plus.a,m.a,mix);m.b=Lerp(plus.b,m.b,mix);
+                        }
+                        else if(path.from=="prRazor" && k>1)FollowModifier(ref m,shape.corner);
                         if(path.from=="aeHandPointSlider" || path.from=="aeResizeHorizontal")
                             ShiftBead(ref m,travel,false);
                         double dots=path.from=="aeHandPointSlider"?mix:path.from=="aeResizeHorizontal"?1-mix:0;
                         if(dots>.72)AdjustBead(ref m,dots,pressure,motion.toolDrag.stride);
-                        m.w*=railsMatch?Smooth(2*amount):amount;
+                        m.w*=railsMatch || nib && k==1?Smooth(2*(1+transfer)*amount):inkScale;
                         strokes[count++]=m;
                     }
                 }
@@ -320,8 +463,29 @@ namespace Hypr
             return new Rgb(rgb>>16,(rgb>>8)&255,rgb&255);
         }
 
+        double BadgeWeight(bool layer)
+        {
+            if(settings.otherDeform==0 || settings.reduced)return 0;
+            // The nearest rail must stay outside the hotspot as it trails diagonally.
+            double inward=Math.Min(0,motion.springValues.lagX+motion.springValues.lagY);
+            return (layer?.46/Math.Sqrt(1+inward*inward):.60)*Smooth(p.reaction)*(1-Smooth(motion.actions.ban));
+        }
+
+        void FollowModifier(ref StrokePose stroke,int corner,double right=-1,double amount=1)
+        {
+            var v=motion.springValues;
+            double dx=v.lagX,dy=v.lagY;
+            if(dx==0 && dy==0)return;
+            // Both strokes trail as one mark. Limit the inward component near the main silhouette.
+            double x=right>=0?2*right-1:Math.Abs(corner)==1?-1:1,y=Math.Sign(corner);
+            double inward=.38*Math.Min(0,x*dx+y*dy),weight=.78*BadgeWeight(false)*amount;
+            dx=(dx-x*inward)*weight;dy=(dy-y*inward)*weight;
+            stroke.x+=dx;stroke.y+=dy;
+            if(!stroke.arc){stroke.a+=dx;stroke.b+=dy;}
+        }
+
         // Transfer the strain suppressed on contact to the rails, leaving the hotspot round.
-        void StretchDrag(ref StrokePose bar,bool plus,double share=1)
+        void StretchDrag(ref StrokePose bar,bool plus,double share=1,bool layer=false)
         {
             var v=motion.springValues;
             double k=share*.68*settings.otherDeform*.01*Smooth(2*v.press)*Clamp(p.reaction)*(1-Smooth(motion.actions.ban));
@@ -336,25 +500,34 @@ namespace Hypr
             {
                 bar.x*=1+x;bar.a*=1+x;bar.y*=1+y;bar.b*=1+y;
             }
+            if(plus || layer)
+            {
+                double weight=BadgeWeight(layer),dx=v.lagX*weight,dy=v.lagY*weight;
+                bar.x+=dx;bar.a+=dx;bar.y+=dy;bar.b+=dy;
+            }
         }
 
-        static StrokePose CopyBead(double q)
+        StrokePose CopyBead(double q)
         {
-            return new StrokePose {x=1.84*q,y=q*(1.15-.56*Math.Sin(Pi*q)),w=.81*Smooth(q/.78),tint=Smooth(q)};
+            var v=motion.springValues;
+            // Limit radial compression near the dot, keeping tangential motion free.
+            double inward=.65*Math.Min(0,.85*v.lagX+.53*v.lagY);
+            return new StrokePose {x=q*(1.84+.55*(v.lagX-.85*inward)),
+                y=q*(1.15-.56*Math.Sin(Pi*q)+.55*(v.lagY-.53*inward)),w=.81*Smooth(q/.78),tint=Smooth(q)};
         }
 
-        // When Windows confirms a copy, both arms grow out of the existing Ctrl-drag bead.
+        // Use the visible arm length in either direction, including a reversal halfway through.
         double CopyBadge(ref StrokePose bar,double phase)
         {
-            double q=motion.actions.badgeSource;
+            double q=Math.Max(motion.actions.badgeSource,motion.actions.duplicate);
             if(q<=0)return 0;
-            double elapsed=(now-motion.actions.badgeAt)*1.22/Clamp(settings.duration*.79,280,740);
-            double join=(1-Smooth((elapsed-.15)/.4))*Smooth(phase/Math.Max(.001,elapsed));
+            double join=1-Smooth((phase-.15)/.4);
             if(join<=0)return 0;
             var bead=CopyBead(q);
             double radius=settings.size/Math.Max(1.3,p.diameter);
-            double x=Lerp(bead.x*radius,2.48,Smooth(elapsed/.56));
-            double y=Lerp(bead.y*radius,2.48,Smooth(elapsed/.42));
+            double weight=BadgeWeight(false);
+            double x=Lerp(bead.x*radius,2.48+weight*motion.springValues.lagX,Smooth(phase/.56));
+            double y=Lerp(bead.y*radius,2.48+weight*motion.springValues.lagY,Smooth(phase/.42));
             double dx=join*(x-(bar.x+bar.a)*.5),dy=join*(y-(bar.y+bar.b)*.5);
             bar.x+=dx;bar.a+=dx;bar.y+=dy;bar.b+=dy;
             double seed=join*(1-Smooth(phase/.37));
@@ -381,6 +554,30 @@ namespace Hypr
             if(slip)stroke.w*=1+.34*lead;
         }
 
+        // Grow the rim around the wheel mark. Keep the handle seated as the rim rebounds.
+        static void OpenLens(ref StrokePose stroke,int index,double open,double spring)
+        {
+            if(index==1)
+            {
+                double arm=Smooth((open-.19)/.7);
+                stroke.y*=arm;stroke.b*=arm;stroke.w*=arm;
+                return;
+            }
+            double pop=spring*Smooth((open-.18)/.56)*(1-Smooth((open-.74)/.26));
+            double reach=.03+.97*open+.30*pop;
+            if(index==2)
+            {
+                stroke.a*=reach;
+                stroke.w*=Smooth(open/.22)*(1+.52*Math.Sin(Pi*open));
+                return;
+            }
+            double handle=Smooth((open-.47)/.45)+.11*pop;
+            double length=(stroke.a-stroke.x)*handle;
+            stroke.x=stroke.y=stroke.x*reach;
+            stroke.a=stroke.b=stroke.x+length;
+            stroke.w*=Smooth((open-.43)/.28);
+        }
+
         void AdobeShape(string kind,double r,double t)
         {
             double pressure=Clamp(motion.springValues.press);
@@ -396,15 +593,24 @@ namespace Hypr
             }
             offsets[last]=delta;
             sources[last]=drawings[kind]; shares[last]=amount;
-            double pick=0, slider=0, number=0, trim=0, zoom=0, spread=0;
+            double slider=0, number=0, trim=0, zoom=0, lens=0, spread=0, hand=0, picker=0;
+            double fade=0,fadeLead=0,rail=0,dolly=0,slip=0,dot=0;
             for(int i=0;i<=last;i++)
             {
                 string tool=i==last?kind:body.sources[i];
-                if(sources[i].motion=="aePick" && motion.picked>=0)pick+=shares[i];
+                if(sources[i].family=="audioFade"){fade+=shares[i];fadeLead+=offsets[i];}
+                if(sources[i].trim!=null)rail+=shares[i];
+                if(sources[i].motion=="aeDolly")dolly+=shares[i];
+                if(sources[i].family=="dot")dot+=shares[i];
+                if(sources[i].motion=="aeSlip" || sources[i].motion=="prSlipNA" ||
+                    sources[i].motion=="prSlide" || sources[i].motion=="prSlideNA")slip+=shares[i];
+                if(sources[i].motion=="aePick")picker+=shares[i];
+                if(sources[i].motion=="aeHand")hand+=shares[i];
                 if(sources[i].motion=="aeHandPointSlider")slider+=shares[i];
                 if(Motion.NumberTool(tool))number+=shares[i];
                 if(tool=="aeTrim")trim+=shares[i];
-                if(Motion.Zoom(tool))
+                if(sources[i].family=="lens")lens+=shares[i];
+                if(sources[i].family=="zoom")
                 {
                     zoom+=shares[i];
                     if(tool=="prZoomOut" || tool=="aeZoomOut")spread+=offsets[i];
@@ -412,31 +618,40 @@ namespace Hypr
             }
             // Use the visible shares, including interrupted drags, rather than restarting a clip.
             double edit=number>0 && p.bar>0 ? number*CaretShare() : 0;
+            // A short caret can own the whole blend. Keep its length separate from its share.
+            double editReach=edit>0?Clamp(t+number*p.bar/(6.8*Math.Sqrt(settings.size/6))):t;
             double drag=number-slider, pinch=4*slider*drag*Smooth(t+edit)*(1-edit);
             double closing=body.beadExit>=1 ? 1 : Smooth((body.beadExit-t)/(1-body.beadExit));
             closing*=Smooth(drag+trim)*(1-Smooth(edit));
-            double flow=4*edit*(1-edit), spring=Math.Sqrt(body.elasticity);
+            double flow=4*edit*(1-edit)*Smooth(editReach), spring=Math.Sqrt(body.elasticity);
+            double exchange=Smooth(fade/.32),foldRail=exchange*Smooth(rail/.25);
+            double splitRail=slip>0 && rail>0?Smooth((slip+rail-.6)/.4)*Smooth((t-.55)/.45):0;
+            if(splitRail>0)splitRail*=BridgeCoverage(splitRail,Math.Min(slip,rail));
             // As the button lifts, let the beads feed the rails without a second outward pull.
             double tension=pinch*pressure, pull=tension*pressure;
             double neck=.28*pinch*(1-pressure);
             double leadScale=1-number*(1-pressure);
             double recoil=.48*pull*spring*Smooth((drag-.57)/.33);
-            double age=now-motion.pickAt;
+            double age=now-motion.pickFillAt;
             double taken=settings.reduced?0:Smooth(age/175)*(1-Smooth((age-195)/245));
-            double fillSample=pick*Math.Max(Smooth(t),taken);
+            if(picker>0 && p.bar>0)taken*=1-Smooth(p.bar/r);
+            double fillSample=motion.picked>=0?picker*Math.Max(Smooth(t),taken):0;
             double targetAngle=ToolAngle(body,kind);
             var gesture=motion.toolDrag;
             double tx=gesture.tangentX,ty=gesture.tangentY;
-            double active=amount;
-            if(gesture.origin!=null && gesture.origin!=kind)
-            {
-                active=0;
+            // A reversal can put the same moving tool on both sides of the blend.
+            double active=gesture.origin==kind?amount:0;
+            if(gesture.origin!=null)
                 for(int i=0;i<last;i++)if(body.sources[i]==gesture.origin)active+=shares[i];
-            }
             double visible=Smooth((active-.35)/.65)*Smooth(t);
             double travel=gesture.travel*visible;
             bool stemFirst=false;
             int count=1;
+            double grip=last==0 && Motion.DragSign(kind) && p.cross>0?p.cross/r:0;
+            double spreadGrip=grip>0?p.cross*Math.Sqrt(2)/((2*r+.36*p.gap)*(1+.12*Clamp(p.grip))):0;
+            double grab=grip>0?spreadGrip/(spreadGrip+t):0;
+            double up=grip>0?grip*FollowPair(spreadGrip):0;
+            int lensArm=0,orbitBead=0;
             strokes[0]=new StrokePose();
             for(int i=0;i<=last;i++)
             {
@@ -454,24 +669,36 @@ namespace Hypr
                 if(group<=0)continue;
                 angle=angle/group*(1-drift)+turn;
                 double contact=shape.family=="hand" ? Math.Max(pressure,Clamp(p.grip)) : pressure;
+                double presence=shape.family=="zoom" || shape.family=="lens" ? zoom+lens : shape.family=="fade" ? group+fade : group;
+                bool fan=splitRail>0 && (shape.trim!=null || shape.family=="slip");
+                if(fan)presence=Lerp(presence,rail+slip,splitRail);
+                // The authored strokes have their own easing. Give both sides time to meet at the core.
+                double phaseTime=ToolTime(presence);
+                double unfold=shape.family=="audioFade"?group:Lerp(phaseTime*(.4+.6*phaseTime),presence,exchange);
+                if(dot>0 && shape.family=="clock")
+                {
+                    double enter=Smooth((dot+group-.6)/.4);
+                    unfold=Lerp(unfold,phaseTime,enter*BridgeCoverage(enter,dot));
+                }
                 string tool=i==last?kind:body.sources[i];
                 bool dragMark=tool=="aeLayerMove" || tool=="prCursorID-5" || shape.motion=="aeSlip" || shape.family=="edit";
                 for(int k=0;k<shape.marks.Length;k++)
                 {
                     Mark mark=shape.marks[k];
-                    // Finish retracting the old paths before the new ones leave the core.
-                    double phase=(shape.family=="resize"?Clamp(t+edit):t)*Clamp((group-.35)/.65);
+                    // The rails and volume beads meet the corners while the handle is still open.
+                    double phase=(shape.family=="resize"?editReach:t)*unfold;
                     if(mark.core)
                     {
                         double force=mark.zoom!=0 ? contact+.7*Clamp(motion.springValues.pressure) : contact;
                         strokes[0].Add(mark,phase,force,shares[i],angle,settings.spring,pressTint,last>0,
                             (group*offsets[i]-shares[i]*drift)*(shape.family=="resize"?leadScale:1),closing);
-                        strokes[0].w+=.16*t*shares[i]*(1-group);
+                        strokes[0].w+=.16*t*shares[i]*(1-presence)*(1-exchange);
                         continue;
                     }
                     // A shared corner keeps matching strokes. Conflicting symbols take turns.
                     bool seen=false, badge=k>=shape.split;
-                    double total=0,conflict=0,shift=0;
+                    double total=0,conflict=0,shift=0,rightShare=0;
+                    bool crossing=badge && shape.family=="direction";
                     for(int j=0;j<=last;j++)
                     {
                         var d=sources[j];
@@ -481,6 +708,7 @@ namespace Hypr
                         if(j<i){seen=true;break;}
                         total+=shares[j];
                         shift+=offsets[j];
+                        if(crossing && d.corner==-2)rightShare+=shares[j];
                     }
                     if(seen || total<=0)continue;
                     if(badge)
@@ -489,9 +717,10 @@ namespace Hypr
                         double strength=Clamp(total-conflict);
                         strength+=.05*Math.Sin(2*Pi*strength);
                         double open=shape==drawings["prCursorID-5"] ? t : Clamp((t-.18)/.82);
+                        if(grip>0)open=Math.Max(.00001,Lerp(open,t,grab));
                         phase=open*Math.Min(strength,total*support*support);
                     }
-                    else phase*=Clamp(total/group);
+                    else if(shape.motion!="aeDolly" || k!=3)phase*=Clamp(total/group);
                     if(shape.family=="pen" && (tx!=0 || ty!=0))
                     {
                         // Fold only the strokes that would cover the tangent's endpoint.
@@ -500,8 +729,11 @@ namespace Hypr
                     }
                     if(phase<=0)continue;
                     if(shape.family=="text")stemFirst=true;
-                    var stroke=new StrokePose{badge=badge};
+                    var stroke=new StrokePose{badge=badge,family=shape.family};
                     stroke.pipette=mark.channel=="pick/0";
+                    // A closing orbit keeps its weight until the last arc meets the bead.
+                    double wind=shape.family=="orbit" && k==0 ? Clamp(dolly/group) : 0;
+                    double lead=crossing?.44:wind>0?1-Smooth(wind/.25):shape.family=="resize" && !badge?leadScale:1;
                     for(int j=i;j<=last;j++)
                     {
                         var d=sources[j];
@@ -510,10 +742,95 @@ namespace Hypr
                         Mark part=d.marks[index];
                         double weight=shares[j]/total;
                         stroke.Add(part,phase,contact,weight,badge?0:angle,settings.spring,pressTint,false,
-                            (offsets[j]-weight*shift)*(shape.family=="resize" && !badge?leadScale:1),closing);
+                            (offsets[j]-weight*shift)*lead,closing);
                     }
-                    if(dragMark)StretchDrag(ref stroke,tool=="prCursorID-5");
+                    if(shape.family=="lens" && k==2 && t<.41 && (ink.scrollX!=0 || ink.scrollY!=0))
+                    {
+                        // Start the opening rim on the dyed end of the departing wheel.
+                        double dx=ink.scrollX*(1-2*p.reverse),dy=ink.scrollY*(1-2*p.reverse);
+                        double origin=Math.Atan2(dy-dx,dy+dx);
+                        stroke.b+=origin*Smooth(Norm(dx,dy)/.48)*(1-Smooth((t-.085)/.325))*lens;
+                    }
+                    if(shape.motion=="aeHand" && !badge && p.bar>0)
+                        stroke.angle+=Pi*.5*Smooth(p.bar/(6.8*Math.Sqrt(settings.size/6)));
+                    if(shape.family=="lens" && zoom>0)
+                    {
+                        OpenLens(ref stroke,k,Clamp(lens/presence),spring);
+                        if(k==1 && stroke.w>0)lensArm=count;
+                    }
+                    if(exchange>0 && !badge)
+                    {
+                        // The arm retracts first. The spine feeds the upper and lower corners.
+                        if(shape.trim!=null && k==2)
+                        {
+                            double retract=1-.86*Smooth(fade/.62);
+                            stroke.x*=retract;stroke.a*=retract;
+                        }
+                        if(shape.motion=="aeResizeVertical")
+                        {
+                            double pullIn=exchange*Smooth(group/.44);
+                            stroke.x*=1-.46*pullIn;
+                            stroke.w*=1-.2*pullIn;
+                        }
+                        if(shape.family=="fade")
+                        {
+                            // Uncurl two opposite corners of the handle, one just ahead of the other.
+                            double open=Clamp(group/presence),load=4*open*(1-open);
+                            double lift=open+load*((k==0?.11:.025)+.42*spring*open);
+                            stroke.a=Lerp(.85,stroke.a,lift);
+                            stroke.sweep*=Smooth((open-.06)/.87);
+                            stroke.w*=Smooth((open-.025)/.42)*(1+.18*load);
+                        }
+                    }
+                    if(fan && !badge)
+                    {
+                        // Split the edit point into two rails. Slide turns them once they clear the anchor.
+                        double open=slip/(rail+slip);
+                        double seat=Smooth(2*splitRail);
+                        if(shape.trim!=null)
+                        {
+                            if(k==0)stroke.w*=1-Lerp(Smooth(2*splitRail-1),seat,open);
+                            if(k==2)
+                            {
+                                double retract=1-seat*Smooth(open/.64);
+                                stroke.x*=retract;stroke.a*=retract;
+                            }
+                        }
+                        else
+                        {
+                            double reach=open+4*open*(1-open)*((k==0?.045:-.025)+.37*spring*open);
+                            double closed=splitRail*(1-open)*(1-open)*(1-open),h=2.4+.24*pressure;
+                            stroke.angle*=1-seat*(1-Smooth((open-.09)/.81));
+                            stroke.x*=Lerp(1,reach,seat);stroke.a=stroke.x;
+                            stroke.y=Lerp(stroke.y,-h,closed);stroke.b=-stroke.y;
+                            stroke.w=Lerp(stroke.w,.69,closed)-.22*splitRail*open*(1-open);
+                        }
+                    }
+                    if(dragMark)StretchDrag(ref stroke,tool=="prCursorID-5",1,tool=="aeLayerMove");
+                    else if(crossing)
+                    {
+                        // Carry one symbol over the hotspot as the selection changes sides.
+                        rightShare/=total;
+                        double lift=2.16*rightShare*(1-rightShare)*Smooth(phase);
+                        stroke.y-=lift;stroke.b-=lift;
+                        FollowModifier(ref stroke,shape.corner,rightShare);
+                    }
+                    else if(badge)FollowModifier(ref stroke,shape.corner);
                     if(tool=="prCursorID-5" && badge)CopyBadge(ref stroke,phase);
+                    // The right and lower beads of the window grip become the two badge strokes.
+                    if(grip>0 && badge)
+                    {
+                        bool first=k==shape.split;
+                        double peel=first?grip:up;
+                        double bow=(first?-.38:.18)*peel*t;
+                        double x=first?peel:bow,y=first?bow:peel;
+                        stroke.x=x+stroke.x*(1-grab);
+                        stroke.a=x+stroke.a*(1-grab);
+                        stroke.y=y+stroke.y*(1-grab);
+                        stroke.b=y+stroke.b*(1-grab);
+                        stroke.w=Lerp(stroke.w,1,Math.Sqrt(grab));
+                        stroke.tint=Lerp(stroke.tint,first?0:Clamp(p.grip),grab);
+                    }
                     if(number>0 && shape.family=="resize" && !badge)
                     {
                         double side=Math.Sign(stroke.a);
@@ -545,6 +862,7 @@ namespace Hypr
                     }
                     if(!badge && shape.family=="orbit" && k==0)
                     {
+                        if(wind>0)stroke.w*=Smooth((1-wind)/.52)/Math.Max(.001,1-wind);
                         double gather=.16*stroke.sweep*visible*gesture.reach;
                         stroke.b+=gesture.turn+gather;
                         stroke.sweep-=2*gather;
@@ -555,10 +873,32 @@ namespace Hypr
                         var arc=strokes[count-1];
                         stroke.x=stroke.a=arc.a*Math.Cos(arc.b+arc.sweep);
                         stroke.y=stroke.b=arc.a*Math.Sin(arc.b+arc.sweep)*(1-arc.squash);
+                        if(stroke.w>0)orbitBead=count;
                     }
-                    if(stroke.w>0 || typing>0)strokes[count++]=stroke;
+                    if(shape.motion=="aeDolly" && k==3 && orbitBead>0)
+                    {
+                        var bead=strokes[orbitBead];
+                        double split=Smooth((total/group-.055)/.72);
+                        stroke.x=stroke.a=Lerp(-bead.x,stroke.x,split);
+                        stroke.y=stroke.b=Lerp(-bead.y,stroke.y,split);
+                        stroke.w*=split;
+                    }
+                    if(stroke.w>0 || typing>0 || shape.family=="orbit" && k==0)strokes[count++]=stroke;
                 }
             }
+            if(splitRail>0)
+            {
+                double tint=Lerp(1,pressTint*pressure,Smooth((slip/(slip+rail)-.17)/.44));
+                strokes[0].tint=Lerp(strokes[0].tint,tint,splitRail);
+            }
+            if(grip>0)
+            {
+                double proximity=Smooth((spreadGrip+t-.38)/.55);
+                strokes[count++]=new StrokePose{x=-grip,a=-grip,w=Smooth(grab/.43)};
+                strokes[count++]=new StrokePose{y=-up,b=-up,w=Smooth(grab/.43),tint=Clamp(p.grip)*grab};
+                strokes[0].w*=1-proximity*Smooth((grab-.35)/.48);
+            }
+            if(lensArm!=0)strokes[lensArm].tint=strokes[0].tint;
             if(last>0)count=BridgeStrokes(last,count,t,pressure,.7*Clamp(motion.springValues.pressure),travel);
             if((tx!=0 || ty!=0) && visible>0)
             {
@@ -566,14 +906,23 @@ namespace Hypr
                 strokes[count++]=new StrokePose{a=x,b=y,w=.34*weight,tint=1};
                 strokes[count++]=new StrokePose{x=x,y=y,a=x,b=y,w=.71*weight,tint=1};
             }
-            if(zoom>.99999)
+            double carried=0;
+            if(zoom>0 && zoom+lens>.6)
             {
                 // Exchange width for reach on the same core, even if the wheel reverses midway.
-                double flex=spread*Smooth(t)*Math.Sqrt(body.elasticity);
-                strokes[0].w=Math.Max(.54,strokes[0].w-.84*flex);
-                strokes[0].a=Math.Max(0,strokes[0].a+.45*flex);
-                strokes[0].x=-strokes[0].a;
-                if(Norm(ink.scrollX,ink.scrollY)>.001 && p.bar==0 && p.axis==0)
+                double join=Smooth((zoom+lens-.6)/.4);
+                double flex=spread*Smooth(t)*Math.Sqrt(body.elasticity)*zoom;
+                double w=Math.Max(.54-.1*lens,strokes[0].w-.84*flex);
+                double reach=Math.Max(0,strokes[0].a+.45*flex);
+                // Roll the minus into the rim before the sign opens inside it.
+                double gather=Smooth(lens/.22)*(1-Smooth((lens-.22)/.34));
+                strokes[0].w=Lerp(strokes[0].w,w+.46*reach*gather,join);
+                reach*=1-.62*gather;
+                strokes[0].a=Lerp(strokes[0].a,reach,join);
+                strokes[0].x=Lerp(strokes[0].x,-reach,join);
+                // Keep the outgoing shortcut on a wheel zoom, without dropping a blended tool.
+                if(lens==0 && zoom>.99999 && p.bar==0 && p.axis==0 &&
+                   (Norm(ink.scrollX,ink.scrollY)>.001 || ink.all>0 || ink.search>0 || ink.lift>0))
                 {
                     ink.focus=Clamp(strokes[0].tint);
                     ink.reach=strokes[0].a*r;
@@ -581,12 +930,62 @@ namespace Hypr
                     return;
                 }
             }
+            // A third tool can arrive before the wheel has finished contracting into zoom.
+            double wheelSpan=zoom+lens>.6?Norm(ink.scrollX,ink.scrollY):0;
+            if(wheelSpan>.001)
+            {
+                var tipPose=strokes[0];
+                double weight=Smooth((zoom+lens-.6)/.4)*Smooth(wheelSpan/.27)*(1-lens*Smooth((t-.035)/.405));
+                double focus=Clamp(tipPose.tint);
+                double ux=ink.scrollX/wheelSpan,uy=ink.scrollY/wheelSpan;
+                double half=Math.Max(0,tipPose.a), bias=.048*(1-2*Clamp(p.reverse));
+                if(half>0)ZoomAxis(ref ux,ref uy,Math.Max(focus,lens*(1-weight)),half,tipPose.w);
+                // Open the lens across the same axis before the handle and rim separate.
+                double side=ux<0?-1:1;
+                double length=WheelLength(r*tipPose.w,wheelSpan,motion.rush)*(1-focus)/r;
+                double back=half+length*(.5-bias),front=half+length*(.5+bias);
+                strokes[0].x=Lerp(side<0?tipPose.a:tipPose.x,-ux*back,weight);
+                strokes[0].y=Lerp(side<0?tipPose.b:tipPose.y,-uy*back,weight);
+                strokes[0].a=Lerp(side<0?tipPose.x:tipPose.a,ux*front,weight);
+                strokes[0].b=Lerp(side<0?tipPose.y:tipPose.b,uy*front,weight);
+                carried=weight*Clamp(wheelSpan)*(1-focus);
+            }
             if(typing>0 && count>=3)
             {
                 TypeFromTool(r,typing,t);
                 for(int i=3;i<count;i++)strokes[i].w*=1-Smooth(typing/.46);
             }
             strokes[0].w+=.135*tension;
+            double square=0;
+            if(fade>0)
+            {
+                double f=Clamp(t*fade);
+                square=.64*Smooth(f/.76)*(1-pressure);
+                var handlePose=strokes[0];
+                handlePose.tint=Lerp(handlePose.tint,1,Math.Max(Smooth(f/.60),foldRail*Smooth(t)));
+                handlePose.y*=1-foldRail;handlePose.b*=1-foldRail;
+                handlePose.w=Lerp(handlePose.w,.69+.52*Smooth((f-.18)/.57),foldRail);
+                // Retain the incoming velocity across a reversal. The hotspot never translates.
+                handlePose.w+=spring*(.42*t*fadeLead+.115*Math.Sin(Pi*f)*Math.Sin(Pi*(2*f-.85)));
+                strokes[0]=handlePose;
+            }
+            double gripDye=0;
+            if(p.bar>0 && hand+picker>0)
+            {
+                // The guards peel away from the stem. The picker lifts its upper end first.
+                double radius=r,stem=CaretStem(ref radius)/radius;
+                double share=hand+picker,feed=picker*Smooth(.74*stem);
+                if(edit<=0)r=Lerp(r,radius,share);
+                strokes[0].x*=1-.22*feed;strokes[0].y=strokes[0].y*(1-.22*feed)-stem*share;
+                strokes[0].a*=1-feed;strokes[0].b=strokes[0].b*(1-feed)+stem*share;
+                strokes[0].w-=.5*feed*t*(1-t)*(1-.68*pressure);
+                for(int i=1;i<count;i++)if(strokes[i].pipette)
+                {
+                    strokes[i].a=Lerp(strokes[i].a,strokes[0].x,feed);
+                    strokes[i].b=Lerp(strokes[i].b,strokes[0].y,feed);
+                }
+                gripDye=share*Clamp(stem)*(1-Smooth(t));
+            }
             if(edit>0)
             {
                 double stem=number*CaretStem(ref r)/r;
@@ -605,6 +1004,8 @@ namespace Hypr
             for(int i=1;i<=count;i++)
             {
                 StrokePose m=strokes[i==count?0:i];
+                if(ink.blockMark!=null && (m.badge || ink.blockMark=="prNo" && (i==count || m.arc)))
+                    m.w*=1-ink.blockShare;
                 double w=m.w*r;
                 if(w<=0)continue;
                 AdobeBrush brush=new AdobeBrush();
@@ -627,15 +1028,27 @@ namespace Hypr
                     }
                 }
                 brush.outer=w*unit+.5;
+                if(i==count)
+                {
+                    brush.square=w*square;
+                    if(carried>0)
+                    {
+                        brush.wheel=new WheelColor(1-2*Clamp(p.reverse),motion.rush);
+                        brush.flow=carried*w;
+                        brush.sample=accent;
+                        brush.ramp=carried;
+                    }
+                }
                 brush.taper=m.taper*unit*r;
                 brush.opacity=Math.Min(1,2*w*unit);
                 brush.inner=brush.outer-Math.Min(settings.edge,.44*w)*unit;
-                if(i==count && edit>0)
+                if(i==count && (edit>0 || gripDye>0))
                 {
                     brush.sample=accent;
                     brush.stem=p.bar+w;
-                    brush.dye=Smooth(edit/.86);
-                    brush.inner=brush.outer-Math.Min(settings.edge,(.44-.14*edit)*w)*unit;
+                    double stemShare=edit*Clamp(p.bar/r);
+                    brush.dye=Clamp(Smooth(stemShare/.86)+gripDye);
+                    brush.inner=brush.outer-Math.Min(settings.edge,(.44-.14*(stemShare+gripDye))*w)*unit;
                 }
                 tr=original;
                 if(m.angle!=0)tr.Rotate(m.angle);
@@ -654,6 +1067,7 @@ namespace Hypr
                 {
                     double b=m.b*r;
                     brush.line.Set(x,y,a,b);
+                    w+=.415*brush.square+.31*brush.flow;
                     brush.tile=Bounds(Math.Min(x,a)-w,Math.Min(y,b)-w,Math.Max(x,a)+w,Math.Max(y,b)+w);
                 }
                 brushes[used++]=brush;
@@ -717,7 +1131,8 @@ namespace Hypr
             public Rgb color,sample;
             public ActionMotion.Sweep history;
             public double tint;
-            public double dye,pulse,stem,taper;
+            public double dye,pulse,stem,taper,square,flow,ramp;
+            public WheelColor wheel;
             public double outer,inner,opacity,orbit,cos,sin,endX,endY;
             public bool arc;
             public void Cover(int start,int end,int row,int n,double unit,AdobeSample[] grid)
@@ -747,6 +1162,15 @@ namespace Hypr
                             along=(a*line.dx+b*line.dy)*line.inv;
                             double projection=Clamp(along);
                             d=Norm(a-projection*line.dx,b-projection*line.dy);
+                            if(flow>0)d-=flow*wheel.Taper(projection);
+                            if(square>0)
+                            {
+                                // A single signed distance keeps the rim uniform even at sharp corners.
+                                double cx=Math.Abs(a-.5*line.dx),cy=Math.Abs(b-.5*line.dy);
+                                double major=(cx+cy)*.7071067811865476-square;
+                                double minor=Math.Abs(cx-cy)*.7071067811865476-square;
+                                d=Math.Min(d,square+(minor>0?Norm(major,minor):major));
+                            }
                         }
                         d*=unit;
                         if(taper>0)d+=taper*Smooth(1-along);
@@ -755,6 +1179,11 @@ namespace Hypr
                         if(history.amount>0)
                         {
                             Rgb fill=color.Mix(sample,history.Tint(tint,y/stem));
+                            grid[i].Add(edge,ink,ref fill);
+                        }
+                        else if(flow>0)
+                        {
+                            Rgb fill=color.Mix(sample,ramp*wheel.Dye(Clamp(along)));
                             grid[i].Add(edge,ink,ref fill);
                         }
                         else if(dye>0)

@@ -529,6 +529,40 @@ namespace Hypr
             Check(sample(810,null,false)=="dot" && sample(830,"FistNo",true)=="forbidden" &&
                 sample(880,"FistAdd",true)==plus && sample(940,"FistAdd",false)=="dot" &&
                 AdobeTools.Kind("pr","FistAdd")==plus,"subtitle import and release");
+            Check(sample(1000,"MoveCrossArrow",false)=="prAudioFade" && sample(1200,"MoveCrossArrow",true)=="prAudioFade" &&
+                sample(2980,"MoveCrossArrow",true)=="prAudioFade" && sample(2990,"MoveCrossArrow",false)=="prAudioFade" &&
+                sample(3010,"TrimTail",false)=="prOut" && sample(3020,"SelectVerticalAdjust",false)=="prResizeVertical",
+                "fade hover, drag, stationary hold and release to the clip edge and volume line");
+        }
+
+        static void CheckAudioFade()
+        {
+            var renderer=new Renderer();
+            var s=new Settings {diskOn=false,shadowOn=false,size=8};
+            foreach(int hz in new[]{60,144,240})
+            {
+                var motion=new Motion();
+                motion.Reset(0,0);
+                for(int i=0;i<2*hz;i++)
+                {
+                    double t=i/(double)hz;
+                    string kind=t<.45?"prAudioFade":t<.88?"prSingleTransitionStart":t<1.4?"prSingleTransitionEnd":"dot";
+                    motion.Tick(s,kind,0,0,t>=.55 && t<1,0,0,0,t*1000,1.0/hz);
+                    if(i%(hz/60)!=0)continue;
+                    var pixels=Tests.Raster(renderer,motion,s,t*1000);
+                    int reach=0,error=0;
+                    for(int y=0;y<80;y++)
+                    for(int x=0;x<40;x++)
+                    {
+                        int left=pixels[(y*80+x)*4+3],right=pixels[(y*80+79-x)*4+3];
+                        error+=Math.Abs(left-right)+Math.Abs(left-pixels[(x*80+y)*4+3]);
+                        if(left>128 || right>128)reach=Math.Max(reach,40-x);
+                    }
+                    Check(error<320 && reach<=17,"asymmetric or oversized audio fade");
+                    if(t>.42 && t<.54 || t>1.22 && t<1.35)Check(reach>=12 && reach<=13,"fade corner size");
+                    if(t>.78 && t<.98)Check(reach>=10 && reach<=11,"held fade should pull into a smaller circle");
+                }
+            }
         }
 
         static void CheckTimelineZoom()
@@ -590,6 +624,44 @@ namespace Hypr
                 Check(b.value.reaction==1,"selected zoom responds promptly");
                 f.zoom="prZoomIn";f.wheel=-120;run(66);
                 Check(b.effect=="prLensIn" && b.value.reaction==1,"selected lens restored after wheel zoom");
+            }
+        }
+
+        static void CheckLensBridge()
+        {
+            var renderer=new Renderer();
+            var settings=new Settings {diskOn=false,duration=560};
+            foreach(int hz in new[]{60,144,240})
+            foreach(string app in new[]{"ae","pr"})
+            foreach(string sign in new[]{"In","Out"})
+            foreach(string wheel in new[]{"In","Out"})
+            {
+                var model=new Interactions();
+                model.Reset(new XY(),1,0);
+                var f=new Input {kind=app+"Zoom"+sign};
+                double dt=1.0/hz;
+                bool leaving=false,returning=false;
+                for(int frame=-hz;frame<hz;frame++)
+                {
+                    f.wheel=frame==0?(wheel=="In"?-120:120):0;
+                    f.zoom=frame==0?app+"Zoom"+wheel:null;
+                    double now=1000+frame*dt*1000;
+                    model.Step(f,settings,now,dt,1);
+                    var b=model.motion.b;
+                    if(frame<0 || b.toolFrom==null || b.mix<.44 || b.mix>.56)continue;
+                    var image=Tests.Raster(renderer,model.motion,settings,now);
+                    // The lens rim must still wrap the central mark at the crossover.
+                    int above=0,below=0;
+                    for(int y=8;y<=18;y++)
+                    {
+                        above+=image[4*((39-y)*80+40)+3];
+                        below+=image[4*((40+y)*80+40)+3];
+                    }
+                    Check(above>510 && below>510 && image[4*(40*80+40)+3]>200,"lost lens rim or hotspot");
+                    if(b.effect==app+"Lens"+sign)returning=true;
+                    if(b.effect==app+"Zoom"+wheel)leaving=true;
+                }
+                Check(leaving && returning && model.kind==app+"Lens"+sign,"incomplete wheel and lens handoff");
             }
         }
 
@@ -941,8 +1013,10 @@ namespace Hypr
             CheckGestures();
             CheckActionReplays();
             CheckTimelineZoom();
+            CheckLensBridge();
             CheckLayerDrag();
             CheckPremiereDrop();
+            CheckAudioFade();
             CheckEffects();
             CheckUndo();
             CheckAfterEffects();
@@ -1016,7 +1090,7 @@ namespace Hypr
             Check(model.motion.ringAt==now && model.motion.b.effect!="longPress" &&
                 model.motion.b.value.reaction==0,"closed ring releases independently");
             input.left=true; input.taps=1; expect(8,"link"); input.p.x-=8; expect(8,"link");
-            Check(model.motion.ringAt<0,"next press clears the outgoing ring");
+            Check(model.motion.ringEnd>now && model.motion.ringEnd<=now+116,"next press must ease out the outgoing ring");
             input.p.x+=8; expect(420,"link"); input.left=false; expect(8,"link");
             s.longPressOn=false; input.left=true; input.taps=1; expect(8,"link"); expect(500,"link");
             input.left=false; expect(8,"link"); s.longPressOn=true;

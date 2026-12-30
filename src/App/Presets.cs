@@ -15,11 +15,11 @@ namespace Hypr
             public List<string> apps=new List<string>();
         }
         const string Format="hypr-cursor/1";
-        static readonly string[] Fields=("size trailSize hoverSize gap edge diskSize backing duration spring stretch scrollSize "+
+        static readonly string[] Fields=("size trailSize hoverSize gap edge diskSize backing duration spring stretch followDelay scrollSize "+
             "typingChoice typingThreshold typingStartDelay typingDelay sleepDelay color accent diskColor outline "+
             "feel dotDeform otherDeform adaptiveOn context diskOn shadowOn ripple followRipple releaseOn pickOn penOn browserOpenOn browserCloseOn "+
             "browserSwitchOn browserLoadOn browserVideoOn browserZoomOn historyOn saveOn weightOn cutOn sliderOn longPressOn "+
-            "busyOn workingOn sleepOn wakeOn idleOn selectAllOn findOn ctrlDragOn volumeOn").Split(' ');
+            "busyOn workingOn sleepOn wakeOn idleOn selectAllOn findOn ctrlDragOn volumeOn navigationOn languageOn capsOn").Split(' ');
         readonly JavaScriptSerializer json;
         readonly string file;
         internal readonly List<Item> items;
@@ -96,10 +96,11 @@ namespace Hypr
                 item.style.Remove("keyEffectsOn");
                 item.style.Remove("escapeOn");
                 if(!item.style.ContainsKey("followRipple"))item.style["followRipple"]=false;
+                if(!item.style.ContainsKey("followDelay"))item.style["followDelay"]=ui.followDelay;
                 if(!item.style.ContainsKey("shadowOn"))item.style["shadowOn"]=false;
                 if(!item.style.ContainsKey("saveOn"))item.style["saveOn"]=ui.saveOn;
                 if(!item.style.ContainsKey("weightOn"))item.style["weightOn"]=ui.weightOn;
-                foreach(string id in new[]{"selectAllOn","findOn","ctrlDragOn","volumeOn"})
+                foreach(string id in new[]{"selectAllOn","findOn","ctrlDragOn","volumeOn","navigationOn","languageOn","capsOn"})
                     if(!item.style.ContainsKey(id))item.style[id]=typeof(Settings).GetField(id).GetValue(ui);
             }
             if(item==null || item.format!=Format || item.style==null || item.style.Count!=Fields.Length)

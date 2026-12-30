@@ -163,9 +163,9 @@ module.exports=function strokes([kind,,,names,style,variant]){
       both(i=>line(2*i,-1.6,2*i,1.6,.56));center();break;
     case 'pause':both(i=>line(i*1.72,-1.67,i*1.72,1.67,.8));center(.68,false);break;
     case 'audio':both(i=>line(1.91*i,-.7,1.91*i,.7,.53));line(0,-1.84,0,1.84,.7,true,true);break;
-    case 'fade':case 'fadeIn':case 'fadeOut':
-      family='fade';
-      both(i=>arc(2.45,(i<0?pi:0)-.66,style==='fade'?.67:i===(style==='fadeIn'?-1:1)?1.13:.08,.56));
+    case 'audioFade':center(1.21,false);break;
+    case 'fade':
+      both(i=>arc(2.45,(i<0?pi:0)-.66,.67,.56));
       center(.95);break;
     case 'axis':
       for(const axis of 'xyz')tick({x:0,y:-pi/2,z:3*pi/4}[axis],variant.length===1?1.9:.84,3.04,variant.includes(axis)?.53:0);
@@ -174,7 +174,12 @@ module.exports=function strokes([kind,,,names,style,variant]){
     case 'cone':both(i=>line(0,-2.2,i*1.8,1.66,.47));center(.86);break;
     case 'cylinder':both(i=>arc(2.28,i*pi/2,.84,.59));center(.87);break;
     case 'camera':arc(2.29);dot(-1.7,-1.7,.8,true);center(.83);break;
-    case 'dolly':both(i=>dot(-i*1.69,i*1.69,i>0?.98:.53));center(.86);break;
+    case 'dolly':{
+      // The leading bead rides the end of the camera orbit as the ring winds down.
+      angle=-pi/4;
+      const radius=1.69*Math.SQRT2;
+      arc(radius,2*pi,0,0);dot(radius,0,.53);center(.86);dot(-radius,0,.98);break;
+    }
     case 'light':{
       for(let i=0;i<5;i++)tick(-pi/2+i*2*pi/5,1.93,2.62,i<+variant?.49:0);
       center(1.08,false);badge='';break;

@@ -1,5 +1,18 @@
 # hypr Cursor roadmap
 
+## 3.5 · Motion and transitions
+
+- Carry typing into Cut, then Paste, without stopping the beads at each shortcut. Keep the orbit moving when Windows switches between Busy and Working in background.
+- Preserve the visible shapes through rapid changes in selection, zoom, scrolling, dragging and browser commands.
+- Mark Premiere Pro audio fades and transition edges with a rounded diamond. Keep the center of the edit distinct.
+- Adjust follow delay for secondary elements while keeping the click position fixed.
+
+## 3.4 · Smart Interactions · Included in 3.5
+
+- Move a small bead left or right for the two side buttons. Show changes to the keyboard language and Caps Lock alongside the cursor.
+- Carry the selection handles through copy and paste, and move the cut bead directly into paste.
+- Ease the rebound during fast clicks. Give drag badges, volume arcs and input indicators their own momentum while keeping the click point fixed.
+
 ## 3.1 · Fluid Motion
 
 - Carry the visible shape and its momentum through interrupted transitions. Adapt the rebound to speed and repeated switches.

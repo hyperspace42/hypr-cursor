@@ -133,6 +133,9 @@
         <div data-preview="resize"><label class="setting" for="otherDeform">Другие<output class="value" for="otherDeform"></output></label>
         <input id="otherDeform" type="range" min="0" max="150" value="150" aria-label="Деформация других форм"></div>
       </div>
+      <div data-preview="working"><label class="setting" for="followDelay">Задержка движения<output for="followDelay" class="value"></output></label>
+        <input id="followDelay" type="range" min="0" max="150" step="5" value="65">
+      </div>
       <div data-preview="flow"><label class="setting" for="stretch">Инерция капли<output for="stretch" class="value"></output></label>
         <input id="stretch" type="range" min="0" max="100" value="50">
       </div>
@@ -184,6 +187,7 @@
         </div>
         <label class="toggle"><span>Волна при клике<small>Левая и правая кнопки мыши</small></span><input id="ripple" role="switch" type="checkbox" checked></label>
         <label class="toggle"><span>Волна за курсором<small>Следует за мышью после клика</small></span><input id="followRipple" role="switch" type="checkbox" data-setting></label>
+        <label class="toggle"><span>Боковые кнопки<small>Назад и вперёд</small></span><input id="navigationOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Отскок<small>При отпускании после перетаскивания</small></span><input id="releaseOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Вес окна<small>При захвате и отпускании окна</small></span><input id="weightOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Перетаскивание с Ctrl<small>Вторая точка при движении</small></span><input id="ctrlDragOn" type="checkbox" role="switch" checked></label>
@@ -196,6 +200,8 @@
         <label class="toggle"><span>Сохранение<small>Ctrl + S</small></span><input id="saveOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Отмена и повтор<small>Ctrl + Z · Ctrl + Y · Ctrl + Shift + Z</small></span><input id="historyOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Громкость<small>Уровень звука и выключение</small></span><input id="volumeOn" type="checkbox" role="switch" checked></label>
+        <label class="toggle"><span>Язык ввода<small>При смене раскладки</small></span><input id="languageOn" type="checkbox" role="switch" checked></label>
+        <label class="toggle"><span>Caps Lock<small>При включении и выключении</small></span><input id="capsOn" type="checkbox" role="switch" checked></label>
       </div>
       <div id="appEffects" role="group" aria-labelledby="browserGroup" hidden>
         <div id="aeEffectsTitle" role="heading" aria-level="3">After Effects &amp; Premiere Pro</div>
