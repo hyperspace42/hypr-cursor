@@ -11,6 +11,7 @@ namespace Hypr
     internal struct CueMotion
     {
         internal string label,previous;
+        internal SystemMotion system;
         internal int direction,origin;
         internal double roll,side,badge,spread,shownAt,openedAt;
         internal double previousAge,previousAlpha,fromTint,fromSqueeze;
@@ -19,7 +20,7 @@ namespace Hypr
         double badgeRate,spreadRate,navAt,returnAt,navHeat,tagHeat;
         double startRoll,startSide,rollSpeed,sideSpeed,kick;
         const double ReturnAt=203,ExitMs=126;
-        internal bool active { get { return direction!=0 || label!=null; } }
+        internal bool active { get { return direction!=0 || label!=null || system.active; } }
 
         internal double Tint(double age)
         {
@@ -78,13 +79,14 @@ namespace Hypr
         internal bool Step(Input f,Settings s,double now,double dt,bool blocked)
         {
             bool redraw=active;
-            if(!redraw && f.navigation==0 && f.language==null && f.caps==0)return false;
+            if(!redraw && f.navigation==0 && f.language==null && f.caps==0 && f.systemCue==SystemCue.None)return false;
             if(!s.enabled || !s.context || s.reduced)
             {
                 this=new CueMotion();
                 return redraw;
             }
             double bounce=Math.Sqrt(s.spring*.01);
+            if(system.active || f.systemCue!=SystemCue.None)system.Step(f,s,now,dt);
             if(direction!=0 || f.navigation!=0)Navigation(f,s,now,bounce,blocked);
             if(label!=null && (now-shownAt>=960 || !(label.Length==2?s.languageOn:s.capsOn)))
             {

@@ -18,14 +18,16 @@ namespace Hypr
         public bool adaptiveOn,gamePause=true,batterySaver,hideScreenshots=true,hideVideo,checkUpdates=true;
         public string[] excluded=new string[0];
         internal Dictionary<string,Presets.Item> profiles;
+        internal Dictionary<string,string[]> muted;
         public int hotkeyMods=7,hotkeyKey=70;
-        public bool browserZoomOn=true,historyOn=true,cutOn=true,sliderOn=true;
+        public bool browserZoomOn=true,historyOn=true,sliderOn=true;
         public bool saveOn=true,weightOn=true;
-        public bool selectAllOn=true,findOn=true,ctrlDragOn=true,volumeOn=true;
+        public bool findOn=true,ctrlDragOn=true,volumeOn=true;
+        public bool systemZoomOn=true,linkDragOn=true,shortcutsOn=true,mediaOn=true;
         public bool navigationOn=true,languageOn=true,capsOn=true;
         public int typingChoice;
         public int typingThreshold=4, typingStartDelay, typingDelay=500, sleepDelay=10;
-        public bool context=true, diskOn=true, shadowOn, ripple=true, followRipple, enabled=true, hotkeyOn=true, light;
+        public bool context=true, diskOn=true, shadowOn, liveHalo, ripple=true, followRipple, enabled=true, hotkeyOn=true, light;
         public bool aeOn=true, prOn=true;
         public bool releaseOn=true, pickOn=true, penOn=true;
         public bool browserOpenOn=true, browserCloseOn=true, browserSwitchOn=true, browserLoadOn=true, browserVideoOn=true;
@@ -131,6 +133,9 @@ namespace Hypr
             data.Remove("profile");
             data.Remove("textChoice");
             data.Remove("keyEffectsOn");
+            data.Remove("selectAllOn");
+            data.Remove("cutOn");
+            data.Remove("sparks");
             var settings=json.ConvertToType<Settings>(data);
             if (settings.bindings!=null)
             {

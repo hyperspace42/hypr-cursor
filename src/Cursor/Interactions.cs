@@ -119,11 +119,17 @@ namespace Hypr
         internal bool Step(Input f,Settings s,double now,double dt,double scale)
         {
             bool context=s.enabled && s.context;
+            if(f.kind=="dropLink")
+            {
+                f.dropLink=f.left && s.linkDragOn;
+                f.kind=f.dropLink?"prCursorID-5":"dot";
+            }
             if(projectDrag || f.prResource!=null)PremiereDrop(ref f,context && s.prOn,now);
             // Only a native Zoom tool gets the lens. Wheel gestures arrive separately in f.zoom.
             if(Motion.Zoom(f.kind))f.kind=f.kind=="aeZoomIn"?"aeLensIn":f.kind=="aeZoomOut"?"aeLensOut":
                 f.kind=="prZoomIn"?"prLensIn":"prLensOut";
-            if(f.shortcut=="cut" && (!s.cutOn || s.reduced || f.middle || f.taps!=0))f.shortcut=null;
+            if(f.shortcut=="cut" && (s.reduced || f.middle || f.taps!=0 ||
+                s.hotkeyOn && s.hotkeyMods==2 && s.hotkeyKey==88))f.shortcut=null;
             if(f.gesture==EditGesture.Save && (f.kind!="dot" || kind=="typing" || f.cancelTyping || f.wheel!=0 || f.taps!=0))
                 f.gesture=EditGesture.None;
             if(f.gesture>=EditGesture.SelectAll && f.kind!="dot" && f.kind!="text" && f.kind!="link")
@@ -132,7 +138,8 @@ namespace Hypr
             if (!context || !(s.aeOn || s.prOn) || f.cancelTyping || f.taps!=0) motion.undoUntil=0;
             else if (f.undo) motion.undoUntil=now+400;
             bool sleepAllowed=context && s.sleepOn;
-            bool system=f.kind=="busy" || f.kind=="working";
+            if(f.snipping)f.systemCue=SystemCue.Snip;
+            bool system=f.snipping || f.kind=="busy" || f.kind=="working";
             bool moved=f.p.x!=previous.x || f.p.y!=previous.y;
             bool edit=f.chars>0 || f.editing;
             bool webBusy=f.browser && s.browserLoadOn && system;
@@ -145,7 +152,7 @@ namespace Hypr
             bool panInput=f.panCursor || f.middle && f.kind!="grab" && f.kind!="grabbing" && !Motion.Adobe(f.kind);
             panDismissed=f.panCursor && (panDismissed || stopPan);
             bool action=f.taps!=0 || f.wheel!=0 || edit || f.shortcut!=null || f.left || f.middle || f.panCursor ||
-                f.web!=WebAction.None || webBusy || command || f.volume.changed || f.navigation!=0 || f.caps!=0 || f.language!=null;
+                f.web!=WebAction.None || webBusy || command || f.systemCue!=SystemCue.None || f.volume.changed || f.navigation!=0 || f.caps!=0 || f.language!=null;
             if (!sleepAllowed || system || action) motion.wakeAt=-1e9;
             else if (kind=="sleep" && moved && s.wakeOn && !s.reduced)
                 motion.Wake((f.p.x-previous.x)/scale,(f.p.y-previous.y)/scale,now);
@@ -160,7 +167,7 @@ namespace Hypr
                 editEnd=now+180;
             }
             if (f.cancelTyping || f.navigation!=0 || f.taps!=0 || f.left || f.middle) CancelTyping();
-            if (f.navigation!=0 && !edit) editEnd=0;
+            if ((f.navigation!=0 || f.zoom!=null) && !edit) editEnd=0;
             bool webCommand=f.browser && (f.web==WebAction.Open || f.web==WebAction.Close ||
                 f.web==WebAction.Next || f.web==WebAction.Previous || BrowserMotion.IsZoom(f.web)) &&
                 BrowserInput.Enabled(f.web,s);
@@ -265,13 +272,13 @@ namespace Hypr
                     // Speed survives a reversal. Direction belongs to the centreline and gradient.
                     double gap=now-lastWheel;
                     double carry=Math.Min(1,Math.Max(0,(210-gap)/90));
-                    burst=Math.Min(3,burst*Math.Exp(-gap/145)*carry*carry*(3-2*carry)+Math.Abs((double)f.wheel)/120);
+                    burst=f.fastScroll?3:Math.Min(3,burst*Math.Exp(-gap/145)*carry*carry*(3-2*carry)+Math.Abs((double)f.wheel)/120);
                     lastWheel=now;
                     wheelPoint=f.p;
                     sx=f.zoom==null && f.horizontal?Math.Sign(f.wheel):0;
                     sy=f.zoom==null && !f.horizontal?Math.Sign(f.wheel):0;
                     scroll=axis;
-                    scrollEnd=now+(f.zoom==null?350:Motion.ZoomHold);
+                    scrollEnd=now+(f.zoom==null?400:Motion.ZoomHold);
                     tracking=false; effect=null; CancelTyping();
                     if (!s.reduced && f.zoom!=null) motion.ZoomPulse(f.wheel);
                 }
@@ -334,7 +341,10 @@ namespace Hypr
             bool web=motion.web.Step(f,s,now,webBusy,blocked || motion.actions.gesture!=EditGesture.None);
             bool audio=motion.volume.Step(f,s,now,dt,kind,blocked || gesture || web);
             bool cue=motion.cues.Step(f,s,now,dt,system || autoScroll && tracking || f.left || f.middle || f.wheel!=0);
-            return motion.Tick(s,kind,f.p.x/scale,f.p.y/scale,f.left || handPan,f.angle,sx,sy,now,dt,f.timelineDrag,f.numericMode) ||
+            bool enter=f.enterTap && context && !system && !webCommand && !command && !f.left && !f.middle &&
+                f.taps==0 && f.wheel==0 && f.shortcut==null && f.navigation==0 &&
+                (f.kind=="dot" || f.kind=="link" || f.kind=="text");
+            return motion.Tick(s,kind,f.p.x/scale,f.p.y/scale,f.left || handPan,f.angle,sx,sy,now,dt,f.timelineDrag,f.numericMode,enter,f.numberDelta) ||
                 web || gesture || hadAccent || audio || cue;
         }
     }

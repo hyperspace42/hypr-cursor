@@ -23,8 +23,11 @@ namespace Hypr
                 info.cursor = LoadCursor(IntPtr.Zero, (IntPtr)id);
                 Check(info.cursor != IntPtr.Zero, "LoadCursor " + id);
                 Check(pointers.Identify(info, out angle) == kind && Math.Abs(angle - expected) < 1e-8, "cursor " + id);
+                Check(pointers.IsCross(info)==(id==32515),"stock selection cursor "+id);
                 Check(pointers.MenuRole(info.cursor)==(kind=="dot" || kind=="link" || kind=="text" ? id : 0),"shell role "+id);
             };
+            Check(SystemPolicy.SnippingHost("snippingtool.exe") && SystemPolicy.SnippingHost("ScreenClippingHost.exe") &&
+                !SystemPolicy.SnippingHost("Editor.exe"),"limit selection to Windows capture hosts");
             verify(32512, "dot", 0); verify(32513, "text", 0);
             verify(32649, "link", 0); verify(32646, "move", 0);
             verify(32644, "resize", 0); verify(32645, "resize", Math.PI / 2);
@@ -167,8 +170,17 @@ namespace Hypr
         static void CheckEditingInput(InputWindow keyboard)
         {
             var renderer=new Renderer();
+            foreach(int modifier in new[]{16,17,18,91,92})
+            {
+                var chord=new Input{kind="dot"};
+                keyboard.ReadKeys(ref chord,0,key=>key==13 || key==modifier);
+                Check(!chord.enterTap,"modified Enter");
+                keyboard.ReadKeys(ref chord,1,key=>key==13);
+                Check(!chord.enterTap,"modifier release restarts Enter");
+                keyboard.ReadKeys(ref chord,2,key=>false);
+            }
             foreach(int vk in new[]{8,46,13})
-            foreach(string shape in new[]{"dot","typing","text"})
+            foreach(string shape in new[]{"dot","link","typing","text"})
             {
                 var s=new Settings{reduced=true,diskOn=false};
                 var model=new Interactions();
@@ -189,10 +201,106 @@ namespace Hypr
                     if(ms==50 || ms==550 || ms==650)
                     {
                         var frame=Tests.Raster(renderer,model.motion,s);
-                        for(int j=0;j<frame.Length;j++)Check(frame[j]==basis[j],"editing changes cursor pixels");
+                        bool changed=!System.Linq.Enumerable.SequenceEqual(frame,basis);
+                        Check(changed==(vk==13 && ms==50),"Enter once per press, other editing keys stay still on "+shape);
                     }
                 }
             }
+        }
+
+        static void CheckEnterMotion()
+        {
+            foreach(int hz in new[]{60,144,240})
+            foreach(int style in new[]{0,1,2})
+            {
+                var s=new Settings{typingChoice=style,diskOn=false,typingDelay=1200};
+                var model=new Interactions();
+                model.Reset(new XY(),1,0);
+                double dt=1.0/hz,high=0,low=0;
+                for(int i=0;i<2*hz;i++)
+                {
+                    bool tap=i==hz;
+                    var f=new Input{kind="text",chars=i==0?4:0,enterTap=tap,enter=tap,editing=tap};
+                    model.Step(f,s,i*dt*1000,dt,1);
+                    if(i>=hz)
+                    {
+                        double pulse=model.motion.springValues.enter;
+                        high=Math.Max(high,pulse);low=Math.Min(low,pulse);
+                        Check(model.kind=="typing" && model.motion.springValues.press==0,"Enter preserves the typing beat");
+                        if(i==hz+Math.Round(hz*.05))
+                        {
+                            var pixels=Tests.Raster(new Renderer(),model.motion,s,1000);
+                            model.motion.springValues.enter=0;
+                            var baseline=Tests.Raster(new Renderer(),model.motion,s,1000);
+                            model.motion.springValues.enter=pulse;
+                            int left=0,right=0;
+                            for(int x=0;x<80;x++)for(int y=0;y<80;y++)
+                            {
+                                int a=(80*y+x)*4+3;
+                                int delta=pixels[a]-baseline[a];
+                                if(x<40)left+=delta*(x-40);else right+=delta*(x-40);
+                            }
+                            Check(left>0 && right<0,"both outer beads jump inward");
+                        }
+                    }
+                }
+                Check(high>.8 && low<-.1 && model.motion.springValues.enter==0,"Enter rebounds and settles");
+                s.reduced=true;
+                model.Step(new Input{kind="dot",enterTap=true},s,2000,dt,1);
+                Check(model.motion.springValues.enter==0,"reduced motion suppresses Enter");
+            }
+        }
+
+        static void CheckScrubReversal(InputWindow keyboard)
+        {
+            IntPtr root=(IntPtr)41;
+            foreach(int hz in new[]{60,144,240})
+            foreach(int mode in new[]{0,1,-1})
+            foreach(bool pinned in new[]{false,true})
+            {
+                var s=new Settings{diskOn=false};
+                var model=new Interactions();
+                double now=0,dt=1.0/hz;
+                int x=0;
+                model.Reset(new XY(),1,now);
+                Action<string,bool,int> step=(kind,down,dx)=>{
+                    if(!pinned)x+=dx;
+                    keyboard.MouseMotion(0,dx);
+                    var f=new Input{kind=kind,left=down,numericMode=mode,p=new XY(x,0)};
+                    keyboard.TrackNumber(ref f,root,root);
+                    model.Step(f,s,now+=dt*1000,dt,1);
+                };
+                step("aeHandPointSlider",false,0);
+                step("aeHandPointSlider",true,0);
+                for(int i=0;i<hz/2;i++)step("aeResizeHorizontal",true,-2);
+                for(int i=0;i<hz;i++)step("aeResizeHorizontal",true,0);
+                Check(Math.Abs(model.motion.scrub)<.01,"numeric pause");
+                step("dot",true,0);
+                if(pinned)model.Reset(new XY(),1,now);
+                foreach(int direction in new[]{1,-1})
+                {
+                    for(int i=0;i<hz/2;i++)step("aeResizeHorizontal",true,direction);
+                    var pixels=Tests.Raster(new Renderer(),model.motion,s,now);
+                    int balance=0;
+                    for(int i=3;i<pixels.Length;i+=4)balance+=(i/4%80<40?-1:1)*pixels[i];
+                    Check(direction*model.motion.scrub>.55 && balance*direction>0 &&
+                        (mode!=1 || model.motion.toolDrag.stride>.95),"numeric reversal "+mode+" at "+hz+" pinned="+pinned);
+                    Check(model.motion.point.x==x,"raw movement cannot move the hotspot");
+                }
+                step("dot",false,0);
+                for(int i=0;i<hz/2;i++)step("aeResizeHorizontal",true,2);
+                Check(Math.Abs(model.motion.scrub)<.01,"unrelated horizontal resize acquired number motion");
+            }
+            var input=new Input{kind="aeHandPointSlider",left=true};
+            keyboard.TrackNumber(ref input,root,root);
+            keyboard.MouseMotion(1,500);
+            input.kind="aeResizeHorizontal";
+            keyboard.TrackNumber(ref input,root,root);
+            Check(input.numberDelta==0,"ignore absolute tablet samples");
+            input.numberDelta=null;
+            keyboard.TrackNumber(ref input,root,(IntPtr)42);
+            keyboard.TrackNumber(ref input,root,root);
+            Check(!input.numberDelta.HasValue,"focus change cancels numeric drag");
         }
 
         internal static void CheckEditingAndWheel(InputWindow keyboard)
@@ -205,6 +313,8 @@ namespace Hypr
                 Check(track.kind=="slider" && track.angle==Math.PI/2,"vertical Windows trackbar");
             }
             CheckEditingInput(keyboard);
+            CheckEnterMotion();
+            CheckScrubReversal(keyboard);
             keyboard.Clear();
             var combined=new Input {kind="dot",left=true};
             keyboard.ReadKeys(ref combined,4090,k=>k==27);
@@ -214,6 +324,17 @@ namespace Hypr
             keyboard.ReadPointer(ref combined);
             keyboard.Read(ref combined,settings,4100,IntPtr.Zero,IntPtr.Zero);
             Check(combined.horizontal && combined.wheel==120,"batched change of wheel axis");
+            settings.systemZoomOn=false;
+            foreach(bool ctrl in new[]{false,true})
+            {
+                var message=new Input{kind="dot"};
+                keyboard.Wheel(30,false,false,ctrl,false);
+                keyboard.ReadPointer(ref message);
+                keyboard.Read(ref message,settings,4110,IntPtr.Zero,IntPtr.Zero,exe:"FAgram.exe");
+                Check(message.wheel==-30 && message.fastScroll==ctrl && message.zoom==null,
+                    "Telegram keeps fractional wheel input with system zoom disabled");
+            }
+            settings.systemZoomOn=true;
             keyboard.Clear();
             var f=new Input{kind="dot",wheel=-120};
             InputWindow.WheelAxis(ref f,"pr",false,false,false);
@@ -282,6 +403,25 @@ namespace Hypr
             var history=new PointerHistory();
             var panel=(IntPtr)8;
             var p=new XY(200,100);
+            var hand=new Input{kind="aeHand",p=p};
+            foreach(int delay in new[]{0,1,3})
+            {
+                history.Clear();
+                for(int pan=0;pan<3;pan++)
+                {
+                    int time=pan*200;
+                    for(int i=0;i<4+delay;i++)
+                    {
+                        hand.middle=i<4;
+                        history.ResolveTool("aeHand",false,panel,p,time+=8,quiet:false);
+                        history.Accept(hand,false,panel,panel,time);
+                    }
+                    Check(history.ResolveTool("dot",true,panel,p,time+8)=="dot","temporary AE hand survived release");
+                    history.Accept(new Input{kind="dot",p=p},false,panel,panel,time+8);
+                    Check(history.ResolveTool("dot",true,panel,p,time+120)=="dot","AE pan returned while still");
+                }
+            }
+            history.Clear();
             foreach(string k in new[]{"aeCamera","aeTextEdit","aeHand","aeHandPointSlider","aePen","aeTrim",
                 "prRazor","prIn","prOut","prRollingTrim","prExtract","prHandPointSlider","prSlip","prHand"})
             {
@@ -979,9 +1119,15 @@ namespace Hypr
                 Check(model.Step(f,s,650,.01,1),"erase "+command+" on a stationary cursor");
                 Check(a.gesture==EditGesture.None,"finish "+command);
             }
-            s.historyOn=s.cutOn=false;
+            s.historyOn=false;
+            s.hotkeyOn=true;s.hotkeyMods=2;s.hotkeyKey=88;
             f.shortcut="cut";model.Step(f,s,660,.01,1);
-            Check(a.gesture==EditGesture.None && model.kind=="dot","cut disabled");
+            Check(a.gesture==EditGesture.None && model.kind=="dot","cursor hotkey wins over cut");
+            s.hotkeyKey=83;s.reduced=true;model.Step(f,s,661,.001,1);
+            Check(model.kind=="dot","reduced motion suppresses cut");
+            s.reduced=false;model.Step(f,s,662,.001,1);
+            Check(model.kind=="cut","cut stays available independently of optional effects");
+            model.Reset(f.p,1,663);
             f.shortcut=null;
             f.gesture=EditGesture.Undo;model.Step(f,s,670,.01,1);
             Check(a.gesture==EditGesture.None,"history disabled");
@@ -1211,7 +1357,7 @@ namespace Hypr
             input.wheel=-120;expect(8,"aeZoomIn");expect(319,"aeZoomIn");expect(1,"text");
             input.zoom=null; input.wheel=-360; expect(8,"scrollX");
             Check(model.motion.rush>0,"fast scroll is a standard wheel response");
-            expect(349, "scrollX"); expect(1, "text");
+            expect(399, "scrollX"); expect(1, "text");
             foreach (bool horizontal in new[]{false,true})
             {
                 input.horizontal=horizontal;
@@ -1243,7 +1389,9 @@ namespace Hypr
                 input.wheel=-120; expect(100,"typing");
                 Check(model.motion.b.goal.scrollX==0 && model.motion.b.goal.scrollY==0,"no wheel during edits");
                 input.wheel=120; expect(90,horizontal?"scrollX":"scrollY");
-                expect(350,"text");
+                expect(380,axis);
+                input.wheel=-120; expect(8,axis);
+                expect(399,axis); expect(1,"text");
             }
             for(int i=0;i<80;i++)expect(8,"text");
             input.shortcut="cut"; expect(8,"cut"); expect(70,"cut");

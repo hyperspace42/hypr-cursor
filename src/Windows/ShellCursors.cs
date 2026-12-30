@@ -31,12 +31,13 @@ namespace Hypr
         [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool GetIconInfoEx(IntPtr cursor,ref Icon info);
         [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr handle);
 
-        enum Effect { Other, Forbidden, File, Move, Copy, Arrow, Transparent, Empty }
+        enum Effect { Other, Forbidden, File, Move, Copy, Link, Arrow, Transparent, Empty }
         static Effect DragEffect(int id)
         {
             if(id==105)return Effect.Arrow;
             if(id==104 || id==1003 || id==1004)return Effect.Copy;
             if(id==2 || id==5)return Effect.Move;
+            if(id==4 || id==7)return Effect.Link;
             return id==1 ? Effect.Forbidden : id==3 || id==6 ? Effect.Copy : Effect.File;
         }
         readonly int dx=Math.Max(1,GetSystemMetrics(68)), dy=Math.Max(1,GetSystemMetrics(69));
@@ -293,6 +294,14 @@ namespace Hypr
                 kind=down?"aeLayerMove":"dot";
                 return true;
             }
+            if(glyph==Effect.Link)
+            {
+                copyUntil=0;
+                if(!s.context || !s.linkDragOn || s.reduced || missing){dragging=false;return false;}
+                dragging=down;
+                kind=down?"dropLink":"dot";
+                return true;
+            }
             // Archive managers may offer a move when handing off extracted temporary files.
             bool fileArrow=s.context && (archive && glyph==Effect.Move || glyph==Effect.Arrow);
             if (!down)
@@ -371,7 +380,10 @@ namespace Hypr
             now+=130;
             sample(32512,"dot"); sample(104,plus); sample(6,plus); sample(2,"dot");
             sample(5,"dot"); sample(105,"dot"); sample(6,plus); sample(1,"forbidden"); sample(32512,"dot");
-            sample(3,plus); sample(4,null); sample(7,null); sample(3,plus); sample(32513,null);
+            sample(3,plus); sample(4,"dropLink"); sample(7,"dropLink");
+            options.linkDragOn=false;
+            sample(4,null); sample(7,null);
+            options.linkDragOn=true; sample(3,plus); sample(32513,null);
             sample(3,plus); sample(32648,"forbidden");
             options.context=false;
             sample(2,null); sample(6,null);
@@ -479,7 +491,7 @@ namespace Hypr
                         shell.Reset(); shell.source=source; shell.held=true;
                         options.context=enabled; options.prOn=premiere;
                         kind=null;
-                        string expected=!enabled ? null : plus ? "prCursorID-5" : id==1 ? "forbidden" : null;
+                        string expected=!enabled ? null : plus ? "prCursorID-5" : id==1 ? "forbidden" : id==4 || id==7 ? "dropLink" : null;
                         if(shell.Allow(options,info,IntPtr.Zero,IntPtr.Zero,true,ref kind,0,premiere?"pr":null)!=(expected!=null) ||
                             kind!=expected || shell.MissingPointer)
                             throw new InvalidOperationException("Windows drag cursor "+id+" at "+side);

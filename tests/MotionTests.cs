@@ -9,6 +9,14 @@ namespace Hypr
             if(!ok)throw new InvalidOperationException(detail);
         }
 
+        static int AccentPixels(byte[] pixels)
+        {
+            int count=0;
+            for(int j=0;j<pixels.Length;j+=4)
+                if(pixels[j+2]-pixels[j]>76)count++;
+            return count;
+        }
+
         static void SaveAndMove(int hz)
         {
             double dt=1.0/hz;
@@ -30,6 +38,7 @@ namespace Hypr
                 {
                     var pixels=Tests.Raster(renderer,motion,s,ms);
                     Check(pixels[center+3]==255 && pixels[bead+2]>180,"separate save bead and fixed hotspot");
+                    Check(AccentPixels(pixels)>=60,"save bead keeps a visible accent core inside its outline");
                 }
                 if(ms>=260 && ms<=360)
                 {
@@ -162,6 +171,36 @@ namespace Hypr
             for(int i=0;i<rest.Length;i++)Check(rest[i]==final[i],"reduced motion keeps the caret steady");
         }
 
+        static void DragAndDye(int hz)
+        {
+            double dt=1.0/hz,previous=0;
+            var s=new Settings {diskOn=false};
+            foreach(double speed in new[]{50,540,1600})
+            {
+                var drag=new Motion();
+                for(int i=0;i<=hz;i++)drag.Tick(s,"dot",speed*i*dt,0,true,0,0,0,i*dt*1000,dt);
+                drag.dragX=1;
+                drag.Release(s,1000);
+                drag.dragX=0;
+                drag.Tick(s,"dot",speed,0,false,0,0,0,1000+1000*dt,dt);
+                Check(drag.springValues.recoil>previous && drag.point.x==speed,"throw scales with speed");
+                previous=drag.springValues.recoil;
+            }
+            var renderer=new Renderer();
+            var m=new Motion();
+            for(int i=-hz;i<=hz/14;i++)m.Tick(s,"scrollY",0,0,false,0,0,i<=0?1:-1,(hz+i)*dt*1000,dt);
+            var lag=Tests.Raster(renderer,m,s);
+            s.followDelay=0;
+            var direct=Tests.Raster(renderer,m,s);
+            int change=0;
+            for(int i=0;i<lag.Length;i+=4)
+            {
+                Check(lag[i+3]==direct[i+3],"dye moved the wheel silhouette");
+                change+=Math.Abs(lag[i]-direct[i]);
+            }
+            Check(change>100,"dye did not lag the reversal");
+        }
+
         static void WheelLanding(int hz)
         {
             double dt=1.0/hz;
@@ -262,6 +301,7 @@ namespace Hypr
             {
                 Fluid(hz);
                 SaveAndMove(hz);
+                DragAndDye(hz);
                 WheelLanding(hz);
                 TextSelection(hz);
                 BlockedTextDrag(hz);
@@ -308,6 +348,7 @@ namespace Hypr
                     Check(m.springValues.lagX>.6,"Satellite did not follow");
                     run(kind,800,0);
                     Check(m.springValues.lagX==0 && m.trail[2].x==x,"Loading motion did not settle");
+                    Check(AccentPixels(Tests.Raster(new Renderer(),m,s,now))>=40,"visible loading satellite for "+kind);
                 }
                 s.otherDeform=0;
                 run("working",300,900);

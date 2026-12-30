@@ -310,13 +310,20 @@ namespace Hypr
             return Math.Max(0,p.bar)*(1-.26*pinch);
         }
 
+        double WheelLag()
+        {
+            return body.velocity.reverse==0 ? 0 : body.velocity.reverse*.0014*settings.followDelay*Math.Min(1,settings.otherDeform*.01);
+        }
+
         struct WheelColor
         {
             readonly double peak, focus, direction, width;
 
-            public WheelColor(double bias,double rush)
+            public WheelColor(double bias,double rush,double reverseSpeed=0)
             {
                 direction=bias;
+                // Lag only the pigment. The taper stays put and a second reversal mirrors the lag.
+                if(reverseSpeed!=0)bias+=.38*Math.Tanh(reverseSpeed)*(1-bias*bias);
                 peak=.5+.5*bias;
                 focus=1+.36*(1-bias*bias*bias*bias);
                 width=.23+.03*rush;
@@ -488,7 +495,7 @@ namespace Hypr
             if(ink.dots)gather*=1-Smooth(ink.nav/.5);
             if(writing)gather*=1-Smooth(stem/r);
             double direction = 1-2*Clamp(p.reverse);
-            var wheelColor=new WheelColor(direction,rush);
+            var wheelColor=new WheelColor(direction,rush,WheelLag());
             var trail=ink.trail;
             // Bend towards the moving hotspot. The signed cross product also survives a dye reversal.
             double steer=0;
@@ -789,12 +796,12 @@ namespace Hypr
                                 double along=(ax+ay)*Math.Sqrt(.5);
                                 double shaft=Norm((ax-ay)*Math.Sqrt(.5),along-Clamp(along,0,ink.stick))-Math.Min(shaftRadius,ink.stick);
                                 d=r+(ink.stick>0?Math.Min(face,shaft):face);
-                                if(ink.aperture>0 && r+ink.aperture-radial>d)
-                                {
-                                    d=r+ink.aperture-radial;
-                                    line=innerEdge;
-                                }
                                 tint=Lerp(tint,Clamp(.5-face*unit-edge),ink.search);
+                            }
+                            if(ink.aperture>0)
+                            {
+                                double cut=r+ink.aperture-Norm(ax,ay);
+                                if(cut>d){d=cut;line=innerEdge;}
                             }
                             double coverage = (r - d) * unit + .5;
                             if (coverage <= 0) continue;
@@ -832,6 +839,12 @@ namespace Hypr
                 double dx = i * (size + center + p.gap) * t;
                 if(i==1)dx*=FollowPair(t);
                 double dy = body.typing == 0 ? (1-2*beat) * r * .82 * t : 0;
+                if(i!=0 && motion.springValues.enter!=0)
+                {
+                    double jump=Clamp(motion.springValues.enter,-.32,1.12)*t;
+                    dx-=i*Math.Min(.76*p.gap,.66*r)*jump;
+                    dy-=.32*r*jump;
+                }
                 glyphs[i + 1] = new Glyph {
                     x = dx * (1 + xx) + dy * xy, y = dy * (1 + yy) + dx * xy,
                     h = body.typing == 2 ? r * (.085 + 1.28 * beat) * t : 0,
@@ -1012,6 +1025,13 @@ namespace Hypr
                 (tr.d*bx-tr.c*by)*k,(tr.a*by-tr.b*bx)*k,(tr.d*x-tr.c*y)*k,(tr.a*y-tr.b*x)*k);
         }
 
+        static double RingStep(double seconds,double frequency,double decay)
+        {
+            if(seconds<=0)return 0;
+            double phase=frequency*seconds;
+            return 1-Math.Exp(-decay*seconds)*(Math.Cos(phase)+decay/frequency*Math.Sin(phase));
+        }
+
         void ReactionShape(double r,double pressScale,double trailRoom=1)
         {
             string kind = String.IsNullOrEmpty(body.effect) ? body.nextEffect : body.effect;
@@ -1057,7 +1077,7 @@ namespace Hypr
                 ink.lift=Lerp(ink.lift,-(uy*(orbit-.86*inward)+ly),join);
                 ink.boundX=Math.Abs(ink.offsetX)+r;
                 ink.neck=Lerp(ink.neck,r*bead*.97,join);
-                ink.bead=Lerp(ink.bead,r*bead*Lerp(.93,.65,work),join);
+                ink.bead=Lerp(ink.bead,r*bead*Lerp(.93,.83,work),join);
                 ink.dye=Lerp(ink.dye,bead,join);
                 Vec end=motion.trail[2];
                 double dx=end.x-motion.point.x,dy=end.y-motion.point.y;
@@ -1092,25 +1112,31 @@ namespace Hypr
                 Stroke(Bounds(-extent, -extent, extent, extent), 0, stroke*.5, accent, 0, opacity, extent-stroke*.5);
                 Capsule(0, 0, 0, r, normal, edge);
             }
-            else if (kind == "middle" || kind == "pan")
+            else if (kind == "middle")
             {
-                bool pan = kind == "pan";
-                double spin = reduced || pan ? 0 : Math.Exp(-time * 9.5) * Math.Cos(time * 16);
-                double sweep = reduced || pan ? 1 : Smooth(time / .225);
-                double reach = r * (pan ? 1.16 + 1.28 * t : 1.84 + .32 * t);
-                double angle = t * (pan ? .21 : .14 + .72 * sweep), width = (pan ? .44 : .48) * r * t;
-                double retreat = (1-t)*Smooth((time-.09)/.14);
-                double extent = reach + width;
-                Tile tile = Bounds(-extent, -extent, extent, extent);
-                for (int i = 0; i < (pan ? 4 : 2); i++)
+                if(reduced)time=.155;
+                double amount=(1-Smooth((time-.52)/.13))*(body.nextEffect=="middle" && !body.replay?1:t);
+                double open=(RingStep(time,20,17)-RingStep(time-.192,21,13))*amount;
+                double hole=(RingStep(time-.027,20,19)-RingStep(time-.19,20,17))*amount;
+                // Cut the opening into the live shape so a returning shortcut can finish merging.
+                double radius=r*(1+open*(open>0?.94:.3025));
+                double room=radius-Math.Min(settings.edge,.46*radius)-.8;
+                ink.aperture=Math.Max(ink.aperture,Math.Min(1.16*r*hole,room));
+                normal=normal.Mix(accent,Clamp(open));
+                Paint(2*radius);
+            }
+            else if (kind == "pan")
+            {
+                double reach=r*(1.16+1.28*t),angle=.21*t,width=.44*r*t;
+                double extent=reach+width;
+                Tile tile=Bounds(-extent,-extent,extent,extent);
+                for(int i=0;i<4;i++)
                 {
-                    double mid = pan ? i * Pi / 2 : (2 * i - 1) * Pi / 2 - 1.04 * spin - .41 * (1 - sweep) + retreat * .87;
-                    double phase=pan && i%2==1 ? FollowPair(t) : 1;
-                    double w=width*phase;
-                    Stroke(tile, 0, w, accent, Math.Min(edge, w * .38), 1, reach, mid, angle*phase);
+                    double phase=i%2==1?FollowPair(t):1,w=width*phase;
+                    Stroke(tile,0,w,accent,Math.Min(edge,w*.38),1,reach,i*Pi/2,angle*phase);
                 }
                 if(ink.all>0 || ink.search>0 || ink.lift!=0)Paint(2*r);
-                else Capsule(0, 0, 0, r, normal, edge);
+                else Capsule(0,0,0,r,normal,edge);
             }
             else if (kind == "sleep")
             {
@@ -1222,13 +1248,15 @@ namespace Hypr
             double diameter = Lerp(p.diameter, s.size, Smooth(Math.Max(wheel, p.typing) / .86));
             ink = new Ink { axis = p.axis, scrollX = p.scrollX, scrollY = p.scrollY };
             double r = Math.Max(.65, diameter * .5);
-            double press = Clamp(v.press, -.3, 1.22), pop = Clamp(v.pop, -.4, 1);
+            double enter=Clamp(v.enter,-.32,1.12)*(1-Clamp(p.typing));
+            double press=Clamp(v.press+Math.Max(0,enter),-.3,1.22), pop=Clamp(v.pop+Math.Max(0,-enter),-.4,1);
             double active = Clamp(Math.Max(Math.Max(p.cross, p.axis) / r,
                                   Math.Max(Math.Max(p.bar / (r * 2.4), wheel), Math.Max(p.typing, p.reaction))));
             double free = Smooth(p.tail) * (1 - Smooth(.8*active));
             if(p.bar>0)free*=1-Smooth(p.bar/(1.15*r));
             // Shorten the trail as the badge opens, without resetting its velocity on release.
             double nearby=Math.Max(m.actions.duplicate,Math.Max(m.volume.inner,m.cues.side));
+            nearby=Math.Max(nearby,m.cues.system.lead);
             double detail=Math.Max(nearby,m.cues.badge),trailRoom=1;
             if(free>0 && detail>.15)
             {
@@ -1247,7 +1275,18 @@ namespace Hypr
                 bool sleeping = body.effect == "sleep";
                 double breathing = sleeping && !s.reduced ? Math.Sin((now - body.started) * .00235) : 0;
                 double halo = 1 - .12 * press + .14 * pop - (sleeping ? (.17 - .08 * breathing) * Clamp(p.reaction) : 0);
+                var anchor=tr;
+                if(s.liveHalo && !s.reduced && (v.haloX!=0 || v.haloY!=0))
+                {
+                    double lag=Norm(v.haloX,v.haloY);
+                    double drift=lag/Math.Sqrt(1+lag*lag)*free*(1-Clamp(p.ink));
+                    double angle=Math.Atan2(v.haloY,v.haloX);
+                    tr.Rotate(angle);
+                    tr.Translate(.16*s.diskSize*drift,0);
+                    tr.Scale(1+.25*drift,1-.13*drift);
+                }
                 Capsule(0, 0, 0, halo * (1+.24*bloom) * s.diskSize * .5, disk, 0, s.backing * .01*(1-.22*m.relaxed)*(1-m.faded));
+                tr=anchor;
             }
             if(s.shadowOn)
             {
@@ -1265,6 +1304,7 @@ namespace Hypr
                 else if(m.cues.foldText)detach=true;
                 else DrawNavigation(m.cues,v,r);
             }
+            if(m.cues.system.active)DrawSystemCue(m.cues.system,v,s.size*.5);
             if(m.volume.active)
             {
                 var anchor=tr;
@@ -1463,14 +1503,18 @@ namespace Hypr
                 // Ease from an aligned resize pair into freely moving beads.
                 double rigid=body.rigidity, spin=body.velocity.angle*body.velocity.angle;
                 double lift = .18 * (xx + yy);
+                // Widen the spacing under load without rotating a held pair or changing bead size.
+                double tension=.75*Clamp(press)*(v.xx+v.yy)*deformation;
+                if(p.cross>0 && !settings.weightOn)tension*=1-Clamp(p.grip);
+                ink.xx=ink.yy=tension;
                 ink.axis *= 1 + .18 * Math.Max(0,press) + rigid*(.52*Math.Max(0,xx+yy)+.105*deformation*spin/(spin+64));
                 if(m.actions.onTrack || m.actions.slider>0)
                     ink.axis*=1+1.6*m.actions.slider*deformation;
                 else
                 {
-                    ink.xx = (xx+lift+pullX*.64)*(1-rigid);
+                    ink.xx += (xx+lift+pullX*.64)*(1-rigid);
                     ink.xy = (xy+pullY*.64)*(1-rigid);
-                    ink.yy = (yy+lift-pullX*.64)*(1-rigid);
+                    ink.yy += (yy+lift-pullX*.64)*(1-rigid);
                 }
                 if(p.cross>0)
                 {

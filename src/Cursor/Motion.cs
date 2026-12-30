@@ -11,9 +11,9 @@ namespace Hypr
     internal sealed class Springs
     {
         internal Springs Snapshot() { return (Springs)MemberwiseClone(); }
-        public double press, pop, pressure, xx, xy, yy;
+        public double press, pop, enter, pressure, xx, xy, yy;
         public double heft;
-        public double pullX,pullY,brakeX,brakeY,recoil,lagX,lagY,badgeX,badgeY;
+        public double pullX,pullY,brakeX,brakeY,recoil,lagX,lagY,badgeX,badgeY,haloX,haloY;
     }
 
     internal sealed class Pose
@@ -253,6 +253,7 @@ namespace Hypr
             scrub=scrubSpeed=scrubRate=0;
             numberHeld=false;
             speed.lagX=speed.lagY=springValues.lagX=springValues.lagY=0;
+            speed.haloX=speed.haloY=springValues.haloX=springValues.haloY=0;
             speed.badgeX=speed.badgeY=springValues.badgeX=springValues.badgeY=0;
             dragging=held=wheelCatch=false;
             speed.brakeX=speed.brakeY=springValues.brakeX=springValues.brakeY=0;
@@ -308,16 +309,18 @@ namespace Hypr
             double strength=1-.52*ClickRun(now);
             if (s.releaseOn && (dragX!=0 || dragY!=0))
             {
-                double energy=Clamp((springValues.xx+springValues.yy)/.17);
-                double snap=(5+(7+2*energy)*bounce)*strength;
+                // Deformation is attenuated at high speed, so measure the throw from pointer travel.
+                double energy=recentTravel;
+                double snap=(4+(5+6*energy)*bounce)*strength;
                 speed.pullX=-dragX*snap; speed.pullY=-dragY*snap;
-                speed.pop=(4+2*energy)*bounce*strength;
+                speed.pop=(3+4*energy)*bounce*strength;
                 // A flick recovers on its last axis, a slow drop on the axis of the drag.
-                double xx=dragX*(1-energy)+(springValues.xx-springValues.yy)/.17*energy;
-                double xy=dragY*(1-energy)+2*springValues.xy/.17*energy;
+                double blend=energy/Math.Max(.03,springValues.xx+springValues.yy);
+                double xx=dragX*(1-energy)+(springValues.xx-springValues.yy)*blend;
+                double xy=dragY*(1-energy)+2*springValues.xy*blend;
                 double ratio=Math.Min(1,s.dotDeform*.01)/Math.Max(1,Length(xx,xy));
                 recoilX=xx*ratio;recoilY=xy*ratio;
-                speed.recoil=(3+4*bounce)*(1+.25*energy)*strength;
+                speed.recoil=(3+4*bounce)*(.84+.52*energy)*strength;
             }
             else speed.pop=20*bounce*strength;
         }
@@ -905,7 +908,7 @@ namespace Hypr
 
         // Positions are absolute DIPs, now is in milliseconds and dt is in seconds.
         public bool Tick(Settings s, string kind, double x, double y, bool down,
-                         double angle, double sx, double sy, double now, double dt, bool timelineDrag=false,int numericMode=0)
+                         double angle, double sx, double sy, double now, double dt, bool timelineDrag=false,int numericMode=0,bool enterTap=false,int? numberDelta=null)
         {
             if (!placed) Place(x, y);
             if (first)
@@ -966,7 +969,7 @@ namespace Hypr
             bool retiring=actions.Leaving(EditGesture.SelectAll) || actions.Leaving(EditGesture.Find) || actions.Leaving(EditGesture.Save);
             kind = handoff.Update(b, s, kind, sx, sy, now, dt,rolling || actions.gesture>=EditGesture.SelectAll || retiring);
             // Only confirmed timeline drags and numeric presses can arm the shared horizontal pointer.
-            numberHeld=down && NumberTool(kind) && (numberHeld || Slider(kind) || Slider(b.nextEffect));
+            numberHeld=down && NumberTool(kind) && (numberDelta.HasValue || numberHeld || Slider(kind) || Slider(b.nextEffect));
             bool soft = s.reduced || !s.enabled;
             bool inherit=!soft && retiring && b.value.reaction<=0 &&
                 (Adobe(kind) || kind=="grab" || kind=="grabbing") && actions.YieldToTool(now,dt);
@@ -1020,16 +1023,18 @@ namespace Hypr
             bool exiting=toolDrag.origin!=null && kind!=toolDrag.origin && b.value.reaction>0 &&
                 (b.effect==toolDrag.origin || b.count>0);
             bool moving=toolDrag.Step(s,exiting?toolDrag.origin:kind,down && !exiting,timelineDrag,x-pressX,y-pressY,vx,dt,tempo);
-            moving|=toolDrag.Adjust(s,numberHeld && Horizontal(kind),kind=="aeResizeHorizontal"?numericMode:0,vx,dt,tempo);
+            // Use relative movement only for the beads when the editor pins the screen pointer.
+            double scrubVx=vx==0 && numberHeld && numberDelta.HasValue ? numberDelta.Value/dt : vx;
+            moving|=toolDrag.Adjust(s,numberHeld && Horizontal(kind),kind=="aeResizeHorizontal"?numericMode:0,scrubVx,dt,tempo);
             if(!down && !moving)toolDrag.origin=null;
             bool adjust=down && (kind=="aeTrim" || Horizontal(kind) && (numberHeld || timelineDrag));
             if(soft || s.otherDeform==0) scrub=scrubSpeed=scrubRate=0;
             else if(adjust || scrubSpeed!=0 || scrub!=0 || scrubRate!=0)
             {
                 // Integrate individual pixels at low speed. Shorten memory on a deliberate reversal.
-                if(adjust && vx!=0)lastScrub=now;
-                double filter=vx*scrubSpeed<0?.024:now-lastScrub>108?.014:.072;
-                scrubSpeed=adjust ? Clamp(scrubSpeed+(Clamp(vx,-480,480)-scrubSpeed)*(1-Math.Exp(-dt/filter)),-55,55) : 0;
+                if(adjust && scrubVx!=0)lastScrub=now;
+                double filter=scrubVx*scrubSpeed<0?.024:now-lastScrub>108?.014:.072;
+                scrubSpeed=adjust ? Clamp(scrubSpeed+(Clamp(scrubVx,-480,480)-scrubSpeed)*(1-Math.Exp(-dt/filter)),-55,55) : 0;
                 if(Math.Abs(scrubSpeed)<.02)scrubSpeed=0;
                 double direction=Math.Tanh(scrubSpeed/23)*Clamp(s.otherDeform*.01,0,1.2);
                 moving |= new Spring(dt,37/tempo,.92).Step(ref scrub,ref scrubRate,direction,false);
@@ -1062,12 +1067,13 @@ namespace Hypr
                 v.heft=speed.heft=0;
             else if(pickup!=carrying || v.heft!=0 || speed.heft!=0)
             {
-                if(pickup!=carrying)speed.heft=pickup?-15:6;
+                if(pickup!=carrying)speed.heft=pickup?-15:5+2*recentTravel;
                 // Give all four beads outward velocity before they gather back into the title-bar dot.
                 if(carrying && !down && kind=="dot")
                 {
-                    b.velocity.cross=12*b.value.cross;
-                    b.velocity.grip=12*b.value.grip;
+                    double release=10+4*recentTravel;
+                    b.velocity.cross=release*b.value.cross;
+                    b.velocity.grip=release*b.value.grip;
                 }
                 moving |= new Spring(dt,19,1-.6*Math.Sqrt(bounce)).Step(ref v.heft,ref speed.heft,0,false);
             }
@@ -1092,6 +1098,16 @@ namespace Hypr
             }
             else v.lagX=v.lagY=speed.lagX=speed.lagY=0;
             if(!followBadge)v.badgeX=v.badgeY=speed.badgeX=speed.badgeY=0;
+            if(!soft && s.liveHalo && s.diskOn && s.backing>0 && s.followDelay>0 && dot>0 &&
+                (kind=="dot" || v.haloX!=0 || v.haloY!=0))
+            {
+                double limit=dt*460*65/s.followDelay;
+                double pull=kind=="dot"?-dot*amount/Math.Sqrt(distance*distance*amount*amount+limit*limit):0;
+                var drift=new Spring(dt,1550/(tempo*s.followDelay),1-.46*Math.Sqrt(bounce));
+                moving |= drift.Step(ref v.haloX,ref speed.haloX,dx*pull,false);
+                moving |= drift.Step(ref v.haloY,ref speed.haloY,dy*pull,false);
+            }
+            else v.haloX=v.haloY=speed.haloX=speed.haloY=0;
             if(b.beadExit>0 && kind=="dot")v.pop=speed.pop=0;
             if(dragging && b.goal.tail!=0 && b.value.tail>.95)v.press=speed.press=v.pop=speed.pop=0;
             if(soft || down || dot==0 || inertia==0 || s.trailSize==0)
@@ -1105,6 +1121,14 @@ namespace Hypr
             }
             moving |= impact.Step(ref v.press, ref speed.press, down && !(dragging && b.goal.tail!=0) ? 1-.22*ClickRun(now) : 0, false);
             moving |= wheel.Step(ref v.pop, ref speed.pop, 0, false);
+            // A key tap shares the press geometry without simulating a mouse button or starting a ripple.
+            if(soft || !s.context || down || (kind!="dot" && kind!="link" && kind!="text" && kind!="typing"))
+                v.enter=speed.enter=0;
+            else if(enterTap || v.enter!=0 || speed.enter!=0)
+            {
+                if(enterTap)speed.enter=55/tempo;
+                moving |= new Spring(elapsed,31/tempo,1-.76*Math.Sqrt(bounce)).Step(ref v.enter,ref speed.enter,0,false);
+            }
             var pressure=zoom?new Spring(elapsed,30,.8):wheel;
             moving |= pressure.Step(ref v.pressure, ref speed.pressure, 0, false);
             moving |= elastic.Step(ref v.xx, ref speed.xx, dx * dx * k, false);

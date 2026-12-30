@@ -4,7 +4,7 @@ namespace Hypr
 {
     internal struct VolumeChange
     {
-        internal bool changed,muted;
+        internal bool changed,muted,held;
         internal double level;
     }
 
@@ -26,7 +26,9 @@ namespace Hypr
                 this=new VolumeMotion();
                 return redraw;
             }
-            if(now-last>=650)this=new VolumeMotion();
+            // A held key can precede the first repeated Core Audio notification by over a second.
+            if(active && !folding && f.volume.held)last=now;
+            if(now-last>=980)this=new VolumeMotion();
             if(blocked || f.taps!=0 || f.middle || f.wheel!=0 || f.cancelTyping || f.editing || f.chars>0 ||
                 f.shortcut!=null || kind!="dot" && kind!="link" && kind!="text")
                 folding=active;
@@ -61,8 +63,8 @@ namespace Hypr
             response.Step(ref level,ref levelRate,target.level);
             response.Step(ref mute,ref muteRate,target.muted?1:0);
             var spring=new Motion.Spring(dt,31,1-.56*Math.Sqrt(s.spring*.01));
-            spring.Step(ref inner,ref innerRate,now-last<410?1:0);
-            spring.Step(ref outer,ref outerRate,now-born>=44 && now-last<366?1:0);
+            spring.Step(ref inner,ref innerRate,now-last<780?1:0);
+            spring.Step(ref outer,ref outerRate,now-born>=44 && now-last<736?1:0);
             // A notch just before the spring crosses zero must leave a valid radius.
             if(inner<0)inner=innerRate=0;
             if(outer<0)outer=outerRate=0;

@@ -49,6 +49,20 @@
   function hidePair(){
     menu.hidden=true;pair.setAttribute('aria-expanded',false);
   }
+  const compact=$('compact');
+  let restoreTest=false;
+  compact.onclick=()=>{
+    hidePair();
+    const enabled=document.body.classList.toggle('compact');
+    if(enabled){
+      restoreTest=$('bench').hidden;
+      if(restoreTest)setTest(false);
+    }else if(restoreTest){
+      setTest(true);
+    }
+    compact.setAttribute('aria-pressed',enabled);
+    host?.postMessage({type:'compact',enabled});
+  };
   function validate(){
     if(app)for(const [el,other] of [[from,to],[to,from]]){
       const wheel=other.value==='scrollX'||other.value==='scrollY';

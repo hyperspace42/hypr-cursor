@@ -47,7 +47,15 @@
 #playPair{grid-column:1/-1;padding:10px;background:var(--accent);color:var(--on-accent);font-weight:590}
 #shelf{grid-area:gallery;margin:0 var(--gutter) var(--gutter);container:shelf / size}
 #windowsShelf,#appShelf{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
-#reactionRows{display:grid;grid-template-rows:repeat(2,minmax(0,1fr));gap:8px}
+#reactionGroups{padding:3px;gap:2px;border-radius:10px}
+#reactionGroups button{font-size:12px;min-height:26px;padding:0 12px}
+#reactionRows{min-height:0;overflow-y:auto;scrollbar-width:thin}
+#reactionRows>div{height:100%;grid-template-rows:repeat(2,minmax(54px,1fr))}
+@container shelf (min-width:676px){
+  #reactionRows>#mouseReactions{grid-template-columns:repeat(20,minmax(0,1fr))}
+  #mouseReactions>*{grid-column:span 4}
+  #mouseReactions>:nth-child(n+6){grid-column:span 5}
+}
 #appShelf{grid-template-rows:auto minmax(0,1fr) auto}
 #shelf .line{height:clamp(46px,27cqh,65px);gap:10px}
 #families{display:flex;gap:19px;height:100%}
@@ -55,15 +63,14 @@
 #families button:hover,#families [aria-pressed=true]{color:var(--fg)}
 #families .tabMark{top:auto;height:2px;background:var(--accent);border-radius:3px;position:absolute;bottom:17%;left:0;right:0}
 .keys,#stateHint,#autoHint{font-size:12px;gap:6px;color:var(--muted)}
-#poses,.choices,#reactions,#reactionControls{display:grid;gap:8px;grid-template-columns:repeat(5,minmax(0,1fr))}
+#poses,.choices,#reactionRows>div{display:grid;gap:8px;grid-template-columns:repeat(5,minmax(0,1fr))}
 #poses{grid-template-rows:repeat(2,minmax(0,1fr))}
 #typing{grid-template-columns:repeat(3,minmax(0,1fr))}
 #toolCards{grid-template-columns:repeat(7,minmax(0,1fr))}
-#reactions{grid-template-columns:repeat(6,minmax(0,1fr))}
-#shelf :is(#poses,.choices,#reactions,#reactionControls) button{
+#shelf :is(#poses,.choices,#reactionRows) button{
   position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;background:var(--surface);
   color:var(--muted);border-radius:12px;gap:3px;font-size:13px;font-weight:520;line-height:1.25;padding:3px 4px;box-shadow:inset 0 0 0 1px var(--line)}
-#shelf :is(#poses,.choices,#reactions,#reactionControls) button:hover{background:var(--raised);color:var(--fg)}
+#shelf :is(#poses,.choices,#reactionRows) button:hover{background:var(--raised);color:var(--fg)}
 #shelf :is(#poses,.choices) button[aria-pressed=true]{color:var(--fg);background:var(--tint);box-shadow:inset 0 0 0 1.5px var(--accent)}
 #shelf canvas{width:auto;height:min(19cqh,48px);max-width:90%;object-fit:contain}
 .choices small{position:absolute;top:6px;left:10px;font-size:11px;color:var(--muted)}
@@ -72,15 +79,16 @@
 #shelf #typing [aria-pressed=true]:after{content:"";background:var(--accent);width:7px;height:7px;border-radius:50%;position:absolute;top:12px;right:12px}
 #shelf #toolCards canvas{height:min(25cqh,62px)}
 #shelf #toolCards button{gap:6px}
-#cutCard,#reactionControls>div{position:relative;display:grid}
-#shelf :is(#reactions,#reactionControls) button{font-size:12px;gap:0}
-#shelf :is(#reactions,#reactionControls) canvas{height:min(16cqh,39px)}
-#shelf :is(#reactions,#reactionControls) small{font-size:10.8px;font-weight:420;line-height:1.25;margin-top:1px}
+#reactionRows>div>div{position:relative;display:grid;min-width:0}
+#shelf #reactionRows button{font-size:12px;gap:0;min-width:0}
+#shelf #reactionRows canvas{height:clamp(23px,calc(34cqh - 38px),39px)}
+#shelf #reactionRows span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#shelf #reactionRows small{font-size:10.8px;font-weight:420;line-height:1.25;margin-top:1px}
 #shelf .toggle:has(input){cursor:pointer}
-#cutCard .toggle,#reactionControls .toggle{position:absolute;right:0;top:0;padding:7px;min-height:0}
-#cutCard input,#reactionControls input{width:25px;height:15px}
-#cutCard input:after,#reactionControls input:after{width:11px;height:11px;top:2px;left:2px}
-#cutCard input:checked:after,#reactionControls input:checked:after{transform:translateX(10px)}
+#reactionRows .toggle{position:absolute;right:0;top:0;padding:6px;min-height:0}
+#reactionRows input{width:25px;height:15px}
+#reactionRows input:after{width:11px;height:11px;top:2px;left:2px}
+#reactionRows input:checked:after{transform:translateX(10px)}
 #toolTitle{font-size:16px;flex:auto}
 #allCursors,#bindAdobe{font-size:13px;border-radius:9px;padding:8px 10px;background:var(--raised)}
 #allCursors:hover,#bindAdobe:hover{background:var(--tint);color:var(--active)}
@@ -88,23 +96,38 @@
 #appOptions{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:12px}
 #appOptions label{flex-direction:row-reverse;gap:10px}
 #bindAdobe[aria-pressed=true]{color:var(--active)}
-@container shelf (max-height:193px){
-  #shelf .line{height:43px}#shelf :is(#reactions,#reactionControls) small{display:none}
-  #shelf :is(#reactions,#reactionControls) button{gap:3px}
+@container shelf (max-height:181px){
+  #shelf .line{height:43px}#shelf #reactionRows small{display:none}
+  #shelf #reactionRows button{gap:3px}
 }
 @container shelf (max-width:675px){
-  #shelf .line>:is(.keys,#stateHint,#autoHint){display:none}
-  #shelf :is(.choices,#poses,#reactions,#reactionControls) button{font-size:11.5px}
-  #poses,.choices,#reactions,#reactionControls{gap:5px}
+  #shelf .line>:is(.keys,#stateHint){display:none}
+  #shelf :is(.choices,#poses,#reactionRows) button{font-size:11.5px}
+  #poses,.choices,#reactionRows>div{gap:5px}
   #toolCards{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:1fr 1fr}
   #toolCards button:last-child{grid-column:span 2}
   #shelf #toolCards button{gap:1px}
   #shelf #toolCards canvas{height:min(14cqh,32px)}
   #appOptions{padding-top:6px}#appOptions label,#bindAdobe{font-size:12px}
-  #reactionRows{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:none;grid-auto-rows:minmax(62px,1fr);gap:5px;overflow-y:auto;scrollbar-width:thin}
-  #reactionRows #reactions,#reactionRows #reactionControls{display:contents}
-  #reactionControls>div:last-child{grid-column:span 2}
+  #reactionGroups button{padding:0 7px;font-size:11.5px}
+  #reactionRows>div{grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(58px,1fr);height:auto}
+  #reactionRows>:is(#windowsReactions,#keyReactions)>:nth-child(n+9){grid-column:span 2}
+  #mouseReactions>div:last-child{grid-column:1/-1}
   #shelf #reactionRows small{display:none}
+}
+@container shelf (max-width:535px){
+  #families{gap:10px}
+  #shelf #families button{font-size:12px}
+  #reactionGroups{grid-auto-columns:auto}
+  #reactionGroups button{font-size:11px;padding:0 6px}
+  #reactionRows>div{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #reactionRows>:is(#windowsReactions,#keyReactions)>:nth-child(n+9),#mouseReactions>div:last-child{grid-column:auto}
+  #reactionRows>:is(#windowsReactions,#keyReactions)>:last-child{grid-column:1/-1}
+}
+@container shelf (max-width:428px){
+  #windowsShelf:has(#reactionRows:not([hidden])) .line{height:auto;flex-wrap:wrap;gap:4px;padding-block:4px 7px}
+  #windowsShelf:has(#reactionRows:not([hidden])) #families{height:30px}
+  #reactionGroups{width:100%}
 }
 @container monitor (max-width:570px){
   .caption{left:14px;top:12px}#state{font-size:15px}#factor{display:none}

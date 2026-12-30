@@ -123,7 +123,7 @@ function renderExcluded(){
     el('profilesTab').setAttribute('aria-pressed',profiles);
     note.textContent='';
   }
-  el('stylesTab').onclick=el('makeProfile').onclick=()=>page(false);
+  el('stylesTab').onclick=()=>page(false);
   el('profilesTab').onclick=()=>page(true);
   const status=el('systemNote');
   if(!bridge){
@@ -164,41 +164,70 @@ function renderExcluded(){
   }
   const exe=el('profileExe'),selectStyle=el('profileStyle');
   el('pickProfileExe').onclick=()=>send('pickProfileExe');
-  function assign(name,style){
-    bridge.postMessage({type:'assignProfile',data:name,kind:style});
+  function assign(name,style,muted){
+    bridge.postMessage({type:'assignProfile',data:name,kind:style,muted});
   }
   el('assignProfile').onclick=()=>{
     const name=exeName(exe.value);
     if(!name){exe.focus();note.textContent=tr('Введите имя файла, например game.exe');return}
-    if(selectStyle.value)assign(name,selectStyle.value);
+    assign(name,selectStyle.value);
   };
-  function showProfiles(items){
-    el('profileEditor').hidden=!items.length;
-    el('makeProfile').hidden=!!items.length;
+  function effectName(id){
+    const input=el(id),label=input.labels[0];
+    const title=label.querySelector('span')?.firstChild?.textContent||label.textContent.trim()||input.getAttribute('aria-label');
+    return id.startsWith('browser')?tr('Браузеры')+' · '+title:title;
+  }
+  function showProfiles(items,muted,effectIds){
     const rows=el('profileRows'),previous=selectStyle.value;
+    const focus=document.activeElement.closest('.appProfile')?.dataset.exe;
     rows.replaceChildren();
-    selectStyle.replaceChildren(...items.map(p=>new Option(p.name,p.name)));
+    selectStyle.replaceChildren(...items.map(p=>new Option(p.name,p.name)),new Option(tr('Общие настройки'),''));
     if(items.some(p=>p.name===previous))selectStyle.value=previous;
-    const apps=items.flatMap(item=>item.apps.map(name=>({name,item})));
-    if(!apps.length&&items.length)rows.textContent=tr('Профилей пока нет');
-    for(const {name,item} of apps.sort((a,b)=>a.name.localeCompare(b.name))){
+    const apps=new Map(),titles=new Map(effectIds.map(id=>[id,effectName(id)]).sort((a,b)=>a[1].localeCompare(b[1])));
+    for(const [name,disabled] of Object.entries(muted))apps.set(name.toLowerCase(),{name,disabled});
+    for(const item of items)for(const name of item.apps){
+      const key=name.toLowerCase();
+      apps.set(key,{name,item,disabled:apps.get(key)?.disabled||[]});
+    }
+    if(!apps.size)rows.textContent=tr('Профилей пока нет');
+    for(const {name,item,disabled} of [...apps.values()].sort((a,b)=>a.name.localeCompare(b.name))){
       const row=document.createElement('div'),label=document.createElement('span');
-      row.className='appProfile';row.style.setProperty('--swatch',item.style.accent);
+      row.className='appProfile';row.dataset.exe=name;row.style.setProperty('--swatch',item?.style.accent||'var(--accent)');
       label.textContent=name;label.title=name;
       if(excluded.some(v=>v.toLowerCase()===name.toLowerCase())){
         const hint=document.createElement('small');hint.textContent=tr('В исключениях');label.append(hint);
       }
       const style=selectStyle.cloneNode(true);
-      style.removeAttribute('id');style.value=item.name;style.setAttribute('aria-label',name);
-      style.onchange=()=>{assign(name,style.value);style.value=item.name};
+      style.removeAttribute('id');style.value=item?.name||'';style.setAttribute('aria-label',name);
+      style.onchange=()=>{assign(name,style.value);style.value=item?.name||''};
       const remove=document.createElement('button');
-      remove.textContent=tr('Отвязать');remove.className='libLink';remove.onclick=()=>assign(name,'');
+      remove.textContent=tr('Отвязать');remove.className='libLink';remove.onclick=()=>assign(name,null);
       remove.setAttribute('aria-label',remove.textContent+' · '+name);
-      row.append(label,style,remove);rows.append(row);
+      const effects=document.createElement('div'),picker=document.createElement('select');
+      effects.className='profileEffects';
+      picker.setAttribute('aria-label',tr('Отключить эффект…')+' · '+name);
+      picker.add(new Option(tr('Отключить эффект…'),''));
+      picker.options[0].disabled=true;
+      for(const [id,title] of titles)
+        if(!disabled.includes(id))picker.add(new Option(title,id));
+      picker.value='';
+      picker.disabled=picker.length===1;
+      picker.onchange=()=>{assign(name,style.value,[...disabled,picker.value]);picker.value=''};
+      effects.append(picker);
+      for(const id of disabled){
+        const chip=document.createElement('button');
+        chip.textContent=titles.get(id)+' ×';
+        chip.title=tr('Снять ограничение')+' · '+titles.get(id);
+        chip.setAttribute('aria-label',chip.title+' · '+name);
+        chip.onclick=()=>assign(name,style.value,disabled.filter(v=>v!==id));
+        effects.append(chip);
+      }
+      row.append(label,style,remove,effects);rows.append(row);
+      if(focus===name)picker.focus({preventScroll:true});
     }
   }
-  function show(items){
-    showProfiles(items);
+  function show(items,muted,effectIds){
+    showProfiles(items,muted,effectIds);
     const list=el('savedStyles');
     list.replaceChildren();
     if(!items.length)list.textContent=tr('Здесь появятся твои пресеты.');
@@ -236,7 +265,7 @@ function renderExcluded(){
     }
     if(data?.type!=='presets')return;
     if(Array.isArray(data.items)){
-      show(data.items);el('presetName').value='';
+      show(data.items,data.muted,data.effectIds);el('presetName').value='';
       if(data.assigned)exe.value='';
     }
     note.textContent=data.note||'';

@@ -30,6 +30,9 @@
       <span aria-hidden="true"></span>
       <select id="language" aria-label="Language / Язык"><option lang="en" value="en">English</option><option lang="ru" value="ru">Русский</option></select>
     </label>
+    <button id="compact" class="round" aria-label="Компактный режим" title="Компактный режим" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6"/><path d="M9 3H3v6m18 0V3h-6M3 15v6h6m6 0h6v-6"/></svg>
+    </button>
     <button id="theme" class="round" aria-label="Светлая тема" title="Светлая тема">
       <svg id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.3"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42m0-14.14-1.42 1.42M6.35 17.65l-1.42 1.42"/></svg>
       <svg id="moon" viewBox="0 0 24 24"><path d="M20.7 14a9 9 0 0 1-10.9-10.8A9.2 9.2 0 1 0 20.7 14z"/></svg>
@@ -69,6 +72,7 @@
       <section id="diskPanel" data-preview="dot">
     <label class="toggle">Ореол<input id="diskOn" role="switch" type="checkbox" checked></label>
       <div id="haloOptions">
+    <label class="toggle"><span>Живой ореол<small>Слегка отстаёт от точки</small></span><input id="liveHalo" data-setting role="switch" type="checkbox"></label>
     <div><label class="setting" for="diskSize">Диаметр ореола<output for="diskSize" class="value"></output></label>
       <input id="diskSize" type="range" min="8" max="64" value="20">
     </div>
@@ -191,15 +195,18 @@
         <label class="toggle"><span>Отскок<small>При отпускании после перетаскивания</small></span><input id="releaseOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Вес окна<small>При захвате и отпускании окна</small></span><input id="weightOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Перетаскивание с Ctrl<small>Вторая точка при движении</small></span><input id="ctrlDragOn" type="checkbox" role="switch" checked></label>
+        <label class="toggle"><span>Создание ярлыка<small>При перетаскивании в Windows</small></span><input id="linkDragOn" type="checkbox" role="switch" checked></label>
+        <label class="toggle"><span>Масштаб с Ctrl<small>Кроме браузеров, Adobe и Telegram</small></span><input id="systemZoomOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Ползунки<small>Растяжение вдоль шкалы</small></span><input id="sliderOn" type="checkbox" role="switch" checked></label>
         <button id="forbidden" class="toggle" title="Показать анимацию запрета"><span>Недоступное действие<small>Когда Windows показывает запрет</small></span><small>Всегда</small></button>
       </div>
       <div id="keyEffects" role="group" aria-labelledby="keyGroup" hidden>
-        <label class="toggle"><span>Выделить всё<small>Ctrl + A</small></span><input id="selectAllOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Поиск<small>Ctrl + F</small></span><input id="findOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Сохранение<small>Ctrl + S</small></span><input id="saveOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Отмена и повтор<small>Ctrl + Z · Ctrl + Y · Ctrl + Shift + Z</small></span><input id="historyOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Громкость<small>Уровень звука и выключение</small></span><input id="volumeOn" type="checkbox" role="switch" checked></label>
+        <label class="toggle"><span>Команды Windows<small>Снимок и буфер обмена</small></span><input id="shortcutsOn" type="checkbox" role="switch" checked></label>
+        <label class="toggle"><span>Медиаклавиши<small>Пуск, пауза и смена трека</small></span><input id="mediaOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Язык ввода<small>При смене раскладки</small></span><input id="languageOn" type="checkbox" role="switch" checked></label>
         <label class="toggle"><span>Caps Lock<small>При включении и выключении</small></span><input id="capsOn" type="checkbox" role="switch" checked></label>
       </div>
@@ -276,7 +283,10 @@
         <div class="line"><small>30 с назад</small><small>Сейчас</small></div>
       </div>
       <dl>
-        <div><dt>Интервал кадров</dt><dd id="frameMs">—</dd></div>
+        <div><dt>Средний интервал</dt><dd id="frameMs">—</dd></div>
+        <div><dt>Интервал P99</dt><dd id="p99Ms">—</dd></div>
+        <div><dt>Пик за 30 с</dt><dd id="maxMs">—</dd></div>
+        <div><dt>Долгие кадры за 30 с</dt><dd id="slowFrames">—</dd></div>
         <div><dt>Частота монитора</dt><dd id="refreshHz">—</dd></div>
         <div><dt>Процессор</dt><dd id="cpuUsage">—</dd></div>
         <div><dt>Память</dt><dd id="memoryUsage">—</dd></div>
@@ -378,7 +388,11 @@
         <button id="typingStyles" aria-pressed="false">Набор текста</button>
       </div>
       <span class="keys" id="choiceHint" hidden>Выбор стиля <kbd>1</kbd>–<kbd>3</kbd></span>
-      <span id="autoHint" hidden>Нажмите для просмотра</span>
+      <div id="reactionGroups" class="subtabs" hidden role="group" aria-label="Группы реакций">
+        <button aria-controls="mouseReactions" aria-pressed="true">Мышь</button>
+        <button aria-controls="keyReactions" aria-pressed="false">Клавиши</button>
+        <button aria-controls="windowsReactions" aria-pressed="false">Windows</button>
+      </div>
       <span id="stateHint">Выберите для просмотра</span>
     </div>
     <div id="poses" role="group" aria-label="Показать состояние">
@@ -392,37 +406,52 @@
       <button aria-pressed="false" aria-keyshortcuts="2"><small>2</small><canvas width="192" height="144" aria-hidden="true"></canvas>Пульс</button>
       <button aria-pressed="false" aria-keyshortcuts="3"><small>3</small><canvas width="192" height="144" aria-hidden="true"></canvas>Ритм</button>
     </div>
-    <div id="reactionRows" hidden>
-    <div id="reactions" role="group" aria-label="Демонстрация автоматических реакций" hidden>
-      <button data-effect="copy" title="Копирование · Ctrl + C"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Копировать<small>Ctrl + C</small></span></button>
-      <button data-effect="paste" title="Вставка · Ctrl + V"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Вставить<small>Ctrl + V</small></span></button>
-      <div id="cutCard">
+    <div id="reactionRows" hidden role="group" aria-label="Реакции в Windows">
+      <div id="mouseReactions" role="group" aria-label="Мышь">
+        <div><button data-demo="left"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Левый клик<small>ЛКМ</small></span></button></div>
+        <button data-effect="right" title="Правая кнопка мыши"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Правый клик<small>ПКМ</small></span></button>
+        <button data-effect="middle" title="Обычный клик колёсиком"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Клик СКМ<small>Колесо</small></span></button>
+        <div><button data-demo="navigationOn"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Боковые кнопки<small>Назад · Вперёд</small></span></button></div>
+        <div>
+          <button data-reaction="longPress" title="Показать удержание левой кнопки без движения"><canvas width="144" height="108" aria-hidden="true"></canvas><span>Удержание<small>ЛКМ на 0,42 с</small></span></button>
+          <label class="toggle"><input id="longPressOn" type="checkbox" role="switch" aria-label="Удержание левой кнопки" checked></label>
+        </div>
+        <button data-effect="pan" title="Автопрокрутка при движении мыши после нажатия СКМ"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Автоскролл<small>СКМ и сдвиг</small></span></button>
+        <div><button data-demo="systemZoomOn"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Масштаб<small>Ctrl + колесо</small></span></button></div>
+        <div><button data-demo="sliderOn"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Ползунки<small>Перетягивание</small></span></button></div>
+        <div><button data-demo="releaseOn"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Отскок<small>Отпускание</small></span></button></div>
+      </div>
+      <div id="keyReactions" role="group" aria-label="Клавиши" hidden>
+        <div><button id="selectAll" data-demo="selectAll"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Выделить всё<small>Ctrl + A</small></span></button></div>
+        <button data-effect="copy" title="Копирование · Ctrl + C"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Копировать<small>Ctrl + C</small></span></button>
+        <button data-effect="paste" title="Вставка · Ctrl + V"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Вставить<small>Ctrl + V</small></span></button>
         <button data-effect="cut" title="Вырезание · Ctrl + X"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Вырезать<small>Ctrl + X</small></span></button>
-        <label class="toggle"><input id="cutOn" type="checkbox" role="switch" aria-label="Анимация вырезания по Ctrl + X" checked></label>
+        <div><button data-demo="historyOn"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Отмена и повтор<small>Ctrl + Z · Ctrl + Y</small></span></button></div>
+        <div><button data-demo="findOn"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Поиск<small>Ctrl + F</small></span></button></div>
+        <div><button data-demo="saveOn"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Сохранение<small>Ctrl + S</small></span></button></div>
+        <div><button id="enterKey" data-demo="enterKey"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Подтвердить<small>Enter</small></span></button></div>
+        <div><button data-demo="languageOn"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Язык ввода<small>RU · EN</small></span></button></div>
+        <div><button data-demo="capsOn"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Caps Lock<small>Вкл. · Выкл.</small></span></button></div>
       </div>
-      <button data-effect="right" title="Правая кнопка мыши"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Правый клик<small>ПКМ</small></span></button>
-      <button data-effect="middle" title="Обычный клик колёсиком"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Клик СКМ<small>Колесо</small></span></button>
-      <button data-effect="pan" title="Автопрокрутка при движении мыши после нажатия СКМ"><canvas width="192" height="144" aria-hidden="true"></canvas><span>Автоскролл<small>СКМ и сдвиг</small></span></button>
-    </div>
-    <div id="reactionControls" hidden role="group" aria-label="Реакции в Windows" aria-describedby="autoHint">
-      <div>
-        <button data-reaction="longPress" title="Показать удержание левой кнопки без движения"><canvas width="144" height="108" aria-hidden="true"></canvas><span>Удержание<small>ЛКМ на 0,42 с</small></span></button>
-        <label class="toggle"><input id="longPressOn" type="checkbox" role="switch" aria-label="Удержание левой кнопки" checked></label>
-      </div>
-      <div>
-        <button data-reaction="busy" title="Показать ожидание. Нажмите повторно для остановки"><canvas width="144" height="108" aria-hidden="true"></canvas><span>Ожидание<small>Система занята</small></span></button>
-        <label class="toggle"><input id="busyOn" type="checkbox" role="switch" aria-label="Ожидание системы" checked></label>
-      </div>
-      <div>
-        <button data-reaction="working" title="Показать фоновую работу. Нажмите повторно для остановки"><canvas width="144" height="108" aria-hidden="true"></canvas><span>Работа в фоне<small>Идёт загрузка</small></span></button>
-        <label class="toggle"><input id="workingOn" type="checkbox" role="switch" aria-label="Работа в фоне" checked></label>
-      </div>
-      <div>
-        <button data-reaction="fastScroll" title="Показать несколько быстрых шагов колеса подряд"><canvas width="144" height="108" aria-hidden="true"></canvas><span>Прокрутка<small>Частые шаги</small></span></button>
-      </div>
-      <div>
-        <button data-reaction="sleep" title="Ускоренный показ всего цикла от покоя до пробуждения. Задержка настраивается в разделе «Набор и сон»."><canvas width="144" height="108" aria-hidden="true"></canvas><span>Сон<small id="sleepHint"></small></span></button>
-      </div>
+      <div id="windowsReactions" role="group" aria-label="Windows" hidden>
+        <div><button data-demo="shortcutsOn"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Команды Windows<small>Снимок · Win + V</small></span></button></div>
+        <div><button data-demo="mediaOn"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Медиаклавиши<small>Плеер · Треки</small></span></button></div>
+        <div><button data-demo="volumeOn"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Громкость<small>Тише · Громче</small></span></button></div>
+        <div>
+          <button data-reaction="busy" title="Показать ожидание. Нажмите повторно для остановки"><canvas width="144" height="108" aria-hidden="true"></canvas><span>Ожидание<small>Система занята</small></span></button>
+          <label class="toggle"><input id="busyOn" type="checkbox" role="switch" aria-label="Ожидание системы" checked></label>
+        </div>
+        <div>
+          <button data-reaction="working" title="Показать фоновую работу. Нажмите повторно для остановки"><canvas width="144" height="108" aria-hidden="true"></canvas><span>Работа в фоне<small>Идёт загрузка</small></span></button>
+          <label class="toggle"><input id="workingOn" type="checkbox" role="switch" aria-label="Работа в фоне" checked></label>
+        </div>
+        <div><button data-demo="weightOn"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Вес окна<small>Захват окна</small></span></button></div>
+        <div><button data-demo="ctrlDragOn"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Копия<small>Ctrl + перенос</small></span></button></div>
+        <div><button data-demo="linkDragOn"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Ярлык<small>При переносе</small></span></button></div>
+        <div><button data-demo="forbidden"><canvas width="192" height="108" aria-hidden="true"></canvas><span>Запрет<small>Недоступно</small></span></button></div>
+        <div>
+          <button data-reaction="sleep" title="Ускоренный показ всего цикла от покоя до пробуждения. Задержка настраивается в разделе «Набор и сон»."><canvas width="144" height="108" aria-hidden="true"></canvas><span>Сон<small id="sleepHint"></small></span></button>
+        </div>
       </div>
     </div>
     </div>
@@ -468,8 +497,7 @@
     <p>В пресет входят цвета, форма, движение и эффекты. Горячая клавиша и системные настройки остаются на этом компьютере.</p>
   </section>
   <section id="profilesPage" hidden>
-    <p>Стиль меняется под курсором. В остальных окнах действуют общие настройки. Исключения имеют приоритет.</p>
-    <button id="makeProfile" class="libLink">Сначала сохрани или выбери готовый пресет</button>
+    <p>Назначь приложению пресет или оставь общие настройки. Отключённые здесь эффекты останутся выключенными при смене пресета. Исключения имеют приоритет.</p>
     <div id="profileEditor">
       <div class="line"><label for="profileExe">Приложение</label><button id="pickProfileExe" class="libLink">Выбрать EXE</button></div>
       <div class="entry"><input type="text" id="profileExe" autocomplete="off" maxlength="220" placeholder="AfterFX.exe" spellcheck="false">

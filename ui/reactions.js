@@ -1,5 +1,8 @@
 function reactionThumbnails(){
-  for(const button of $('reactionControls').querySelectorAll('[data-reaction]')){
+  for(const button of $('reactionRows').querySelectorAll('[data-demo]')){
+    drawEffectThumbnail(button.querySelector('canvas'),button.dataset.demo);
+  }
+  for(const button of $('reactionRows').querySelectorAll('[data-reaction]')){
     drawReactionThumbnail(button.querySelector('canvas'),button.dataset.reaction);
   }
 }
@@ -209,7 +212,7 @@ function selectionSpan(ms,flex){
 }
 function shortcutShape(c,p,kind,ms,weight=1){
   const ramp=t=>smooth(clamp(t)),flex=Math.sqrt(+spring.value*.01),r=+radius.value*.5;
-  if(kind==='selectAllOn'){
+  if(kind==='selectAll'){
     const all=selectionSpan(ms,flex);
     const rebound=.095*flex*weight*ramp((ms-733)/51)*(1-ramp((ms-784)/96));
     c.scale(1+rebound,1+rebound);
@@ -228,7 +231,7 @@ function typingToShortcut(p,from,ms,carry,xx=0,xy=0,yy=0){
     const t=clamp((ms-a)/(b-a));
     return .67*smooth(t)+.33*t*t*t*(10+t*(6*t-15));
   };
-  const select=from.kind==='selectAllOn',r=+radius.value*.5,flex=Math.sqrt(+spring.value*.01);
+  const select=from.kind==='selectAll',r=+radius.value*.5,flex=Math.sqrt(+spring.value*.01);
   const clock=from.at+74*(1-Math.exp(-ms/74)),lift=.12*(xx+yy);
   const keys=typingLayout(r,from.amount,from.style,clock*.008,p.gap,0,xx+lift,xy,yy+lift);
   for(const [i,dot] of keys.entries()){
@@ -274,7 +277,7 @@ function drawClickEffect(c,back,scale,elapsed,ms){
   const pressed=!soft&&!right&&click!=='middle'&&age>=0&&release<0;
   const hold=click==='longPress'&&pressed&&age>=420&&$('longPressOn').checked;
   const middle=click==='middle'&&(soft||age>=0&&age<effectDuration('middle'));
-  const kind=!morph.checked?'dot':wave?'link':hold?'longPress':middle?'middle':'dot';
+  const kind=!morph.checked?'dot':wave&&!experiment.card?'link':hold?'longPress':middle?'middle':'dot';
   aim(b,kind,elapsed);
   const bounce=(+spring.value*.01)**.55,damping=1-.69*bounce;
   const step=soft?null:springStep(dt,6800/+duration.value,damping);
@@ -283,7 +286,7 @@ function drawClickEffect(c,back,scale,elapsed,ms){
   if(pressed&&!track.down){speed.press=32;speed.pop=0}
   if(!pressed&&track.down)speed.pop=20*bounce;
   track.down=pressed;
-  const feel=$('feel').value,tempo=feel==='soft'?1.32:feel==='precise'?.67:1;
+  const tempo=motionTempo();
   integrate(v,speed,{press:+pressed},'press',soft?null:springStep(dt,34/tempo,Math.max(.54,damping)));
   integrate(v,speed,{pop:0},'pop',wheel);
   if(wave){b.value.ink=b.goal.ink;b.value.diameter=b.goal.diameter}
@@ -295,7 +298,7 @@ function drawClickEffect(c,back,scale,elapsed,ms){
   render(c,b,scale,0,true,false,track,back);
   c.restore();
   if(c!==back)back.restore();
-  if(!soft&&click!=='middle'&&ripple.checked&&(!right||morph.checked)&&age>=0&&age<470){
+  if(!soft&&click!=='middle'&&(experiment.card||ripple.checked)&&(!right||morph.checked)&&age>=0&&age<470){
     c.save();c.translate(followRipple.checked?x:start,0);
     drawRipple(c,{start:0,inward:right,diameter:b.value.diameter,ink:kind==='link'||right?accent:color},[],age);
     c.restore();
@@ -314,23 +317,44 @@ function drawClipboardSequence(c,ms,r,scale,cap){
     stepBody(b,step,step);
   }
   if(!b.effect){
-    if(ms===0)drawShortcut(c,'selectAllOn',b.value,scale,cap,cursorTint(),470);
+    if(ms===0)drawShortcut(c,'selectAll',b.value,scale,cap,cursorTint(),470);
     else drawDrop(c,cap,false,cursorTint());
     return;
   }
   let p=b.value;
   if(b.leavingSelection){
     const {age,weight}=shortcutPulse(ms,{age:470,weight:1,at:0});
-    p=shortcutShape(c,p,'selectAllOn',age,weight);
+    p=shortcutShape(c,p,'selectAll',age,weight);
   }
   reactionShape(c,b,r,false,scale,cursorTint(),p);
 }
+function drawDotDemo(c,back,scale,elapsed){
+  const ease=(a,b)=>smooth(clamp((elapsed-a)/(b-a)));
+  const {pose,track}=experiment,dt=clamp((elapsed-(pose.previewAt??0))/1000,.001,.064);
+  pose.previewAt=elapsed;
+  track.point.x=100*(ease(50,385)-1.75*ease(420,820)+.75*ease(830,1090));
+  track.point.y=-24*(ease(155,475)-ease(505,915));
+  const bounce=+spring.value*.01;
+  const {target,tempo}=advanceTrail(dt,false,bounce,track,pose,true,true,false,'dot',elapsed);
+  const step=elasticStep(dt,tempo,bounce);
+  for(const key of ['xx','xy','yy','brakeX','brakeY'])if(key in target)integrate(track.springValues,track.speed,target,key,step);
+  const x=track.point.x*.1,y=track.point.y*.1;
+  if(c!==back)back.translate(x,y);
+  c.translate(x,y);
+  render(c,pose,scale,0,true,false,track,back);
+}
 function drawExperiment(c,now){
   const {input,start,click}=experiment,kind=click||input.id;
-  const enabled=!reduce.matches&&(click?kind!=='releaseOn'||$('releaseOn').checked:input.checked);
-  const command=kind==='selectAllOn'||kind==='findOn';
-  const elapsed=reduce.matches?0:Math.max(0,now-start),ms=elapsed%(enabled&&command?kind==='selectAllOn'?4640:3460:2250);
-  if(kind==='selectAllOn'){
+  const enabled=!reduce.matches&&(!!experiment.card||(click?kind!=='releaseOn'||$('releaseOn').checked:input.checked));
+  const command=kind==='selectAll'||kind==='findOn';
+  const elapsed=reduce.matches?0:Math.max(0,now-start),ms=elapsed%(enabled&&command?kind==='selectAll'?4640:3460:2250);
+  if(experiment.card&&enabled&&(kind==='mediaOn'||kind==='shortcutsOn')){
+    const phase=Math.floor(elapsed/1125);
+    const label=kind==='mediaOn'?tr(['Воспроизведение / пауза','Следующий трек','Предыдущий трек'][phase%3])+(phase%6===3?' ×3':''):
+      phase%2?'Win + V':'Win + Shift + S · Print Screen';
+    if($('state').textContent!==label)$('state').textContent=label;
+  }
+  if(kind==='selectAll'){
     const label=ms>=2770?'Ctrl+A → Ctrl+C → Ctrl+V':experiment.label;
     if($('state').textContent!==label)$('state').textContent=label;
     if(ms<2770)experiment.sequence=null;
@@ -382,6 +406,22 @@ function drawExperiment(c,now){
     halo();
     if(enabled)drawCuePreview(c,kind,elapsed,r,edge);
     drawDrop(c,cap,false,cursorTint());
+  }else if(kind==='systemZoomOn'){
+    halo();
+    const id=ms<1125?'prZoomIn':'prZoomOut',age=ms%1125;
+    const phase=enabled?clamp(Math.min(age/zoomRise,1+(zoomHold-age)/zoomRise)):0;
+    if(phase)drawAdobe(c,id,r,accent,color,edge,phase,.72,0,id,1,{zoom:phase});
+    else drawDrop(c,cap,false,cursorTint());
+  }else if(kind==='linkDragOn'){
+    halo();
+    const id='prCursorID-5',phase=enabled?clamp(Math.min(ms/revealTime(id),(1800-ms)/clamp(+duration.value*.52,210,480))):0;
+    const link=1-springStep(Math.max(0,ms-475)*.001,31,1-.59*Math.sqrt(+spring.value*.01))[0];
+    if(phase)drawAdobe(c,id,r,accent,color,edge,phase,.72,1,id,1,{link});
+    else drawDrop(c,cap,false,cursorTint());
+  }else if(kind==='mediaOn'||kind==='shortcutsOn'){
+    halo();
+    if(enabled)drawSystemPreview(c,kind,elapsed,r,edge);
+    drawDrop(c,cap,false,cursorTint());
   }else if(kind==='volumeOn'){
     halo();
     if(enabled)drawVolumePreview(c,elapsed,r,edge);
@@ -390,7 +430,7 @@ function drawExperiment(c,now){
     const age=ms-2770,shape={...cap,x:0,y:0};
     halo();
     if(age<0)typingDots(c,r,ease(2250,2540),typingChoice,false,+$('gap').value,0,0,0,0,cursorTint(),now);
-    else if(kind==='selectAllOn'&&age>=470)drawClipboardSequence(c,age-470,r,scale,shape);
+    else if(kind==='selectAll'&&age>=470)drawClipboardSequence(c,age-470,r,scale,shape);
     else{
       let p=body().value;
       if(age<192)p=typingToShortcut(p,{kind,style:typingChoice,at:now-age,amount:1},age,1);
@@ -399,7 +439,7 @@ function drawExperiment(c,now){
   }else if(command||kind==='ctrlDragOn'){
     const age=ms<1330?ms-300:ms-1330,drag=kind==='ctrlDragOn';
     const p=body().value,shape={...cap,x:0,y:0};
-    if(kind==='selectAllOn'||kind==='findOn'){
+    if(kind==='selectAll'||kind==='findOn'){
       const caret=ease(924,1190)*(1-ease(1950,2220)),unit=Math.sqrt(d/6);
       p.bar=6.8*unit*caret;shape.diameter=lerp(d,5*unit,caret);
     }
@@ -413,6 +453,16 @@ function drawExperiment(c,now){
     if(enabled&&(drag?q>0:age>=0&&age<shortcutDuration(kind)))drawShortcut(c,kind,p,scale,shape,cursorTint(),age,q);
     else if(p.bar)paint(c,p,scale,shape,0,cursorTint());
     else drawDrop(c,cap,false,cursorTint());
+  }else if(kind==='enterKey'){
+    const b=experiment.pose??=body(),track=experiment.track??=pointerState();
+    const dt=clamp((elapsed-(b.previewAt??0))*.001,0,.064);
+    b.previewAt=elapsed;
+    const age=(elapsed%1200-530)*.001,tempo=motionTempo();
+    track.springValues.enter=enabled&&age>0?55/tempo*enterStep(age,tempo)[1]:0;
+    aim(b,enabled?['dot','link','text','typing'][Math.floor(elapsed/1200)%4]:'typing',elapsed);
+    const step=enabled?springStep(dt,6800/+duration.value,1-.69*(+spring.value*.01)**.55):null;
+    stepBody(b,step,step);
+    render(c,b,scale,0,true,false,track,back);
   }else if(kind==='saveOn'){
     halo();
     const age=ms<1330?ms-300:ms-1330;
@@ -499,7 +549,46 @@ function drawExperiment(c,now){
   if(c!==back)compositeCursor(back,c,scale);
   back.restore();
 }
-$('reactionControls').addEventListener('click',event=>{
+const reactionGroups=[...$('reactionGroups').children];
+function showReactionGroup(index){
+  showPose('reaction');
+  mark(reactionGroups,index);
+  families.reaction.forEach((group,i)=>group.hidden=i!==index);
+  $('reactionRows').scrollTop=0;
+}
+reactionGroups.forEach((button,index)=>button.onclick=()=>showReactionGroup(index));
+
+// Keep the settings panel as the only source of truth for saves, resets and profiles.
+for(const button of $('reactionRows').querySelectorAll('[data-demo],[data-reaction="sleep"]')){
+  const id=button.dataset.demo||'sleepOn',input=$(id);
+  if(input?.type==='checkbox'){
+    const label=document.createElement('label'),mirror=document.createElement('input');
+    label.className='toggle';
+    mirror.type='checkbox';
+    mirror.setAttribute('role','switch');
+    const name=button.querySelector('span');
+    name.id=id+'CardLabel';
+    mirror.setAttribute('aria-labelledby',name.id);
+    mirror.checked=input.checked;
+    mirror.onchange=()=>{if(input.checked!==mirror.checked)input.click()};
+    input.addEventListener('change',()=>mirror.checked=input.checked);
+    document.addEventListener('hypr-settings',()=>mirror.checked=input.checked);
+    label.append(mirror);button.after(label);
+  }
+  if(!button.dataset.demo)continue;
+  button.onclick=()=>{
+    if(experiment?.card===button){stopExperiment();return}
+    if(id==='left')previewClickEffect(id);
+    else{
+      play(false);
+      experiment={input,start:previewClock(),get label(){return button.querySelector('span').firstChild.textContent}};
+      $('monitor').dataset.experiment=id;
+    }
+    experiment.card=button;
+    evaluate();
+  };
+}
+$('reactionRows').addEventListener('click',event=>{
   const button=event.target.closest('[data-reaction]');
   if(button?.dataset.reaction==='sleep'){
     if($('timingPanel').hidden)document.querySelector('[aria-controls="timingPanel"]').click();
@@ -508,3 +597,51 @@ $('reactionControls').addEventListener('click',event=>{
   }
   if(button)previewReaction(button.dataset.reaction);
 });
+function drawEffectThumbnail(canvas,kind){
+  const c=canvas.getContext('2d'),d=+radius.value,r=d/2,edge=+$('edge').value;
+  const cap={diameter:d,length:0,bend:0,x:0,y:0},tone=cursorTint();
+  // Frame settled poses in dot radii without touching the live preview clock.
+  const badge=kind==='languageOn'||kind==='capsOn',wide=kind==='languageOn';
+  const unit=clamp(Math.sqrt(r*.25),.94,1.34)/r;
+  const [height,x=0,y=0]=badge?[2.6+20*unit+(wide?1.56:0),-(wide?13.25:8.15)*unit,8.1*unit+(wide?.65:0)]:({
+    navigationOn:[4.1,.88,-.25],mediaOn:[4.8,-1.34,.83],volumeOn:[5,-1.1],
+    shortcutsOn:[7.2],selectAll:[4.8],findOn:[5.9,-.45,-.45],saveOn:[4.9,-.56,.84],
+    enterKey:[Math.max(4.8,1.3*(3+$('gap').valueAsNumber/r))],
+    historyOn:[6,-.84],weightOn:[7.2],ctrlDragOn:[4.5,-.83,-.5],linkDragOn:[6.5,-1.49,-1.49],
+    systemZoomOn:[4.3],sliderOn:[4],forbidden:[5.5],left:[6.4]
+  })[kind]||[3.8];
+  const scale=canvas.height/(height*r);
+  c.save();c.resetTransform();c.clearRect(0,0,canvas.width,canvas.height);
+  c.translate(canvas.width/2,canvas.height/2);c.scale(scale,scale);c.translate(x*r,y*r);
+  c.lineCap=c.lineJoin='round';
+  if(kind==='forbidden')drawNoDrop(c,r,edge,1);
+  else if(kind==='selectAll'||kind==='findOn'||kind==='ctrlDragOn'){
+    drawShortcut(c,kind,body().value,scale,cap,tone,260,1);
+  }else if(kind==='enterKey'){
+    typingDots(c,r,1,typingChoice,true,+$('gap').value,0,0,0,0,tone,0,.9);
+  }else if(kind==='saveOn'){
+    paint(c,saveShape(c,body().value,111),scale,cap,0,tone);
+  }else if(kind==='systemZoomOn'||kind==='linkDragOn'){
+    const link=kind==='linkDragOn',id=link?'prCursorID-5':'prZoomIn';
+    drawAdobe(c,id,r,accent,color,edge,1,.72,+link,id,1,link?{link:1}:{zoom:1});
+  }else if(kind==='weightOn'){
+    paint(c,{...body().value,grip:1,cross:1.85*r,tail:0},scale,cap,0,tone);
+  }else if(kind==='sliderOn'){
+    for(const side of [-1,1]){
+      c.save();c.translate(side*1.72*r,0);drawDrop(c,cap,false,cursorTint(1));c.restore();
+    }
+  }else{
+    if(badge||kind==='navigationOn')drawCuePreview(c,kind,badge?490:237,r,edge);
+    if(kind==='mediaOn'||kind==='shortcutsOn')drawSystemPreview(c,kind,530,r,edge);
+    if(kind==='volumeOn')drawVolumePreview(c,760,r,edge);
+    if(kind==='left')drawRipple(c,{start:0,diameter:d,ink:accent},[],96);
+    if(kind==='releaseOn')recoilTransform(c,.55,0,1);
+    if(kind==='historyOn'){
+      c.beginPath();c.arc(0,0,r*2.32,-1.06,1.3);
+      if(edge){c.lineWidth=.72*r;c.strokeStyle=borderColor;c.stroke()}
+      c.lineWidth=.72*r-2*Math.min(edge,.155*r);c.strokeStyle=accent;c.stroke();
+    }
+    drawDrop(c,cap,false,tone);
+  }
+  c.restore();
+}

@@ -76,7 +76,8 @@ namespace Hypr
             typingTarget=gesture;
         }
         internal double duplicate,badgeSource,badgeAt;
-        double duplicateRate;
+        internal double link;
+        double duplicateRate,linkRate;
         double banSpeed;
         internal bool badgeDrag;
         internal double slider;
@@ -172,7 +173,7 @@ namespace Hypr
             resume=handles=lens=save=trail=new Pulse();
             pairHandles=false;
             previousBan=ban=banSpeed=0;
-            duplicate=duplicateRate=badgeSource=0;
+            duplicate=duplicateRate=badgeSource=link=linkRate=0;
             badgeDrag=false;
             slider=trackVelocity=sliderVelocity=0;
             onTrack=false;
@@ -182,7 +183,7 @@ namespace Hypr
         {
             bool reserved=s.hotkeyOn && s.hotkeyMods==2;
             if(key==EditGesture.Save)return s.saveOn && !(reserved && s.hotkeyKey==83);
-            if(key==EditGesture.SelectAll)return s.selectAllOn && !(reserved && s.hotkeyKey==65);
+            if(key==EditGesture.SelectAll)return !(reserved && s.hotkeyKey==65);
             if(key==EditGesture.Find)return s.findOn && !(reserved && s.hotkeyKey==70);
             return (key==EditGesture.Undo || key==EditGesture.Redo) && s.historyOn;
         }
@@ -194,7 +195,13 @@ namespace Hypr
             if(s.reduced){Reset();ban=forbidden?1:0;return false;}
             previousBan=ban;
             double oldSlider=slider;
-            double oldCopy=duplicate;
+            double oldCopy=duplicate,oldLink=link;
+            if(f.kind=="prCursorID-5")
+            {
+                double target=f.dropLink?1:0;
+                if(!badgeDrag){link=target;linkRate=0;}
+                else new Motion.Spring(dt,31,1-.59*Math.Sqrt(s.spring*.01)).Step(ref link,ref linkRate,target);
+            }
             bool surface=f.kind=="dot" || f.kind=="link";
             // A busy signal may interrupt the plus before its two arms have separated.
             if(!s.ctrlDragOn || f.escape || now-badgeAt>400)badgeSource=0;
@@ -303,7 +310,7 @@ namespace Hypr
                 else if(!History)trail=new Pulse {age=now-oldStart,at=now,weight=1};
             }
             if(now-typingAt>=192 || typingTarget!=gesture && !Leaving(typingTarget))typingTarget=EditGesture.None;
-            return gesture!=EditGesture.None || retiring || old!=gesture || previousBan!=ban || oldSlider!=slider || duplicate!=oldCopy;
+            return gesture!=EditGesture.None || retiring || old!=gesture || previousBan!=ban || oldSlider!=slider || duplicate!=oldCopy || link!=oldLink;
         }
 
     }
@@ -456,6 +463,17 @@ namespace Hypr
                     path[0].Set(x-span*c,y-span*s,x+span*c,y+span*s);
                     path[1].Set(x+stem*s,y-stem*c,x-stem*s,y+stem*c);
                     arms=stem>0?2:1;
+                    double arrow=motion.actions.link*(1-Smooth(k/.36));
+                    if(arrow>0 && stem>0)
+                    {
+                        var arm=new StrokePose{x=x-span,a=x+span,y=y,b=y};
+                        var post=new StrokePose{x=x,a=x,y=y-stem,b=y+stem};
+                        var tail=ShortcutArrow(ref arm,ref post,arrow);
+                        path[0].Set(arm.x,arm.y,arm.a,arm.b);
+                        path[1].Set(post.x,post.y,post.a,post.b);
+                        path[2].Set(tail.x,tail.y,tail.a,tail.b);
+                        arms=3;
+                    }
                     double radius=Lerp(width,r*Lerp(Lerp(line.w,.43,lift),.48*.56,k),join);
                     double detached=Smooth(travel/.27)*join;
                     badge=radius+Math.Min(settings.edge,.44*radius)*Smooth((k-.2)/.4)*detached;
@@ -603,8 +621,9 @@ namespace Hypr
                 double reach=Norm(ink.offsetX,ink.lift)+r;
                 ink.boundX=Math.Max(ink.boundX,reach);
                 ink.boundY=Math.Max(ink.boundY,reach);
-                ink.bead=.69*r*arrive;
-                ink.neck=.88*r*arrive*(1-absorb);
+                // Keep a full colour core until contact, even at the smallest pointer size.
+                ink.bead=r*arrive*(1-.31*absorb);
+                ink.neck=.56*r*arrive*(1-absorb);
                 ink.dye=arrive*(1-pigment);
                 normal=normal.Mix(accent,.72*glow*pulse.weight);
                 double bounce=.215*absorb*(1-Smooth((ms-260)/300))*Math.Min(1,settings.dotDeform*.01)*pulse.weight;

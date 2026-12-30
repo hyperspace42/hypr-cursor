@@ -1,5 +1,13 @@
 # hypr Cursor roadmap
 
+## 3.6 · Windows gestures and smoother motion
+
+- Preview the middle-click ring, Ctrl + wheel, shortcut drags, Win+Shift+S, Win+V and media keys under [Windows interactions](guide.md#windows-interactions). Volume feedback stays open through the keyboard repeat delay.
+- Press Enter on the dot, a link, the text caret or the typing indicator. Enable Live halo for a softer response to movement.
+- Reuse the current image between redraws, keep overlapping click waves in order and track slow frames under [Diagnostics](guide.md#diagnostics).
+- Carry momentum into scroll reversals, held controls, and drag releases. Match pen tangents to drag length and give fine numeric adjustments more resistance.
+- Use the compact settings window or [turn off individual effects per app](guide.md#app-profiles) while keeping global settings.
+
 ## 3.5 · Motion and transitions
 
 - Carry typing into Cut, then Paste, without stopping the beads at each shortcut. Keep the orbit moving when Windows switches between Busy and Working in background.

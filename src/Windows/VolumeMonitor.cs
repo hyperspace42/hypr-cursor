@@ -134,7 +134,9 @@ namespace Hypr
             if(listening)
             {
                 object next=Interlocked.Exchange(ref pending,null);
-                return next==null?new VolumeChange():(VolumeChange)next;
+                var change=next==null?new VolumeChange():(VolumeChange)next;
+                change.held=InputWindow.Down(174) || InputWindow.Down(175);
+                return change;
             }
             return MediaKeys(InputWindow.Down,now);
         }
@@ -144,9 +146,9 @@ namespace Hypr
             int key=down(173)?173:down(174)?174:down(175)?175:0;
             bool first=key!=previousKey;
             previousKey=key;
-            if(key==0 || !first && (key==173 || now<repeatAt))return new VolumeChange();
+            if(key==0 || !first && (key==173 || now<repeatAt))return new VolumeChange {held=key>=174};
             repeatAt=now+(first?290:110);
-            return new VolumeChange {changed=true,muted=key==173,level=key==175?.85:.22};
+            return new VolumeChange {changed=true,held=key>=174,muted=key==173,level=key==175?.85:.22};
         }
 
         public void Dispose()

@@ -14,7 +14,7 @@ namespace Hypr
             using(var monitor=new VolumeMonitor())
             {
                 Func<int,bool> up=key=>key==175,mute=key=>key==173;
-                Check(monitor.MediaKeys(up,0).changed && !monitor.MediaKeys(up,50).changed &&
+                Check(monitor.MediaKeys(up,0).changed && !monitor.MediaKeys(up,50).changed && monitor.MediaKeys(up,80).held &&
                     monitor.MediaKeys(up,300).changed,"held media key");
                 Check(monitor.MediaKeys(mute,320).muted && !monitor.MediaKeys(mute,990).changed,"mute is edge-triggered");
                 Check(!monitor.MediaKeys(key=>false,1000).changed,"idle fallback");
@@ -85,6 +85,17 @@ namespace Hypr
                     }
                     Check(!m.volume.active,"handoff settles in about 125 ms");
                 }
+                var sustained=new VolumeMotion();
+                for(int i=0;i<4*hz;i++)
+                {
+                    double ms=i*dt*1000;
+                    var notch=new VolumeChange{changed=i==0 || i==hz*2/3 || i==hz*4/3 || i==hz*5/2,
+                        held=ms>=1300 && ms<2800,level=ms<2500?.52:.7};
+                    sustained.Step(new Input{volume=notch},s,ms,dt,"dot",false);
+                    if(ms>300 && ms<3500)Check(sustained.inner>.98 && sustained.outer>.98,
+                        "slow taps, a long auto-repeat delay and release keep both crests up");
+                }
+                Check(!sustained.active,"steady hold ends after key-up");
                 var v=new VolumeMotion();
                 f=new Input{kind="dot",volume=new VolumeChange{changed=true,level=.9}};
                 for(int i=0;i<hz/4;i++)v.Step(f,s,i*dt*1000,dt,f.kind,false);
@@ -101,7 +112,7 @@ namespace Hypr
             var sample=new Input {kind="dot",volume=new VolumeChange{changed=true,level=.8}};
             wave.Step(sample,s,0,.005,sample.kind,false);
             sample.volume.muted=true;
-            wave.Step(sample,s,680,.005,sample.kind,false);
+            wave.Step(sample,s,1010,.005,sample.kind,false);
             Check(wave.outer==0 && wave.mute==1,"a new notch after release restarts the stagger");
         }
     }

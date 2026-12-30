@@ -52,7 +52,7 @@ namespace Hypr
             try { settings=prefs.Load(); }
             catch (Exception ex) { settings=new Settings(); error=settings.T("Could not load settings. ","Не удалось загрузить настройки. ")+ex.Message; }
             settings.reduced=Reduced();
-            try { settings.profiles=new Presets(prefs,settings).profiles; }
+            try { SetProfiles(new Presets(prefs,settings)); }
             catch(Exception ex) { if(error==null)error=settings.T("Could not load app profiles. ","Не удалось загрузить профили. ")+ex.Message; }
             using (var stream=new MemoryStream(Program.Resource("icon"))) icon=new Icon(stream,32,32);
             open=new ToolStripMenuItem("",null,(a,b)=>Open());
@@ -146,6 +146,7 @@ namespace Hypr
         {
             var next=settings.Copy();
             next.profiles=store.profiles;
+            next.muted=store.muted;
             settings=next;
             if(engine!=null)engine.settings=next;
         }
@@ -155,6 +156,7 @@ namespace Hypr
             bool auto=settings.checkUpdates;
             value.reduced=Reduced();
             value.profiles=settings.profiles;
+            value.muted=settings.muted;
             settings=value.Validate();
             if (settings.language!=language) { TranslateMenu(); SendUpdate(); }
             if (auto!=settings.checkUpdates) ScheduleUpdates();

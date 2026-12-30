@@ -1,3 +1,65 @@
+function drawSystemPreview(c,kind,ms,r,edge){
+  const cycle=1125;
+  const age=ms%cycle,part=Math.floor(ms/cycle);
+  const fan=kind==='shortcutsOn'&&part%2,flex=Math.sqrt(+spring.value*.01);
+  const gatherAt=315,stagger=38,drag=fan?Math.max(.38,1-.82*flex):1-.62*flex;
+  function open(delay,end=525){
+    if(age<=delay)return 0;
+    const enter=springStep((Math.min(age,end)-delay)*.001,29,drag);
+    if(age<=end)return 1-enter[0];
+    const leave=springStep((age-end)*.001,23,fan?.78-.32*flex:.76);
+    return leave[4]>=3.77?0:Math.max(0,leave[0]*(1-enter[0])-leave[1]*enter[2]);
+  }
+  const player=kind==='mediaOn'&&part%3===0,repeat=player&&part%6===3;
+  const end=fan?gatherAt:repeat?925:player?760:525;
+  const a=open(0,fan?end+stagger:end),b=open(32,end),tail=fan?open(32,end+2*stagger):0;
+  if(a<=0&&b<=0&&tail<=0)return;
+  c.save();
+  c.scale(r,r);
+  function paint(w,rim){
+    if(w<=0)return;
+    const border=Math.min(edge/r,rim);
+    if(border){c.strokeStyle=borderColor;c.lineWidth=2*w;c.stroke()}
+    c.strokeStyle=accent;c.lineWidth=2*(w-border);c.stroke();
+  }
+  function bar(x,y,h,w,rim){
+    c.beginPath();c.moveTo(x,y-h);c.lineTo(x,y+h);paint(w,rim);
+  }
+  if(kind==='shortcutsOn'){
+    if(fan){
+      for(const i of [-1,0,1]){
+        const k=i<0?b:i===0?a:tail;
+        const bend=age>=gatherAt?k*Math.max(0,1-k)*flex:0;
+        const angle=i*.72*(age>=gatherAt?1:b)-1.42*bend;
+        const reach=k*(2.26+7.5*k*k*bend);
+        bar(reach*Math.sin(angle),-reach*Math.cos(angle),0,.62*k,.21*k);
+      }
+    }else for(let i=0;i<4;i++){
+      const k=i%2?b:a;
+      bar(0,2.27*k,.29*k,.35*k,.15*k);
+      c.rotate(Math.PI*.5);
+    }
+  }else if(player&&age>260){
+    const damping=Math.max(.41,1-.84*flex),time=Math.min(age,end);
+    let [t,speed]=advanceCue(0,0,1,(repeat?Math.min(time,370):time)-260,27,damping);
+    if(repeat&&time>370)[t,speed]=advanceCue(t,speed,0,Math.min(time,545)-370,27,damping);
+    if(repeat&&time>545)[t]=advanceCue(t,speed,1,time-545,27,damping);
+    const bend=Math.sin(Math.PI*t),y=-1.52*a,h=(.76-.145*bend)*a;
+    const left=(1.83+.09*bend)*a,hinge=left+1.16*Math.max(0,1-t)*a;
+    const tip=Math.max(hinge,(2.99+.31*t-.21*bend)*a);
+    c.beginPath();
+    for(const x of [left,hinge]){c.moveTo(x,y-h);c.lineTo(x,y+h)}
+    for(let i=-2;i<=2;i++){c.moveTo(hinge,y+i*h*.5);c.lineTo(tip,y)}
+    paint(.39*a,.16*a);
+  }else{
+    const pause=player,sign=part%3===2?-1:1;
+    const w=(pause?.39:.65)*b,y=-1.52*a;
+    bar(sign*(pause?1.83:2.86)*a,y,.76*a,.39*a,.16*a);
+    bar(sign*(pause?2.99:1.55)*b,y*b-(1-b)*b,pause?.76*b:0,w,.4*w);
+  }
+  c.restore();
+}
+
 const navigationReturn=203,navigationExit=126;
 function advanceCue(x,speed,target,ms,rate,damping){
   if(ms>0&&Math.abs(x-target)<.0008&&Math.abs(speed)<.012)return [target,0];

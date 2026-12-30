@@ -1,30 +1,32 @@
 # hypr Cursor
 
-An animated cursor for Windows 10 and 11. One dot stretches into a drop as you scroll, splits into three beads as you type and picks up the color under the After Effects eyedropper. The click stays exactly where you point.
+A small animated pointer for Windows 10 and 11. The dot stretches as you scroll, splits into three beads as you type and samples the color under the After Effects eyedropper. The click stays at the center.
 
-[**Download 3.5 for Windows x64**](https://github.com/hyperspace42/hypr-cursor/releases/download/v3.5.0/hypr-Cursor-3.5.0-Windows-x64.zip) · [Release notes](https://github.com/hyperspace42/hypr-cursor/releases/tag/v3.5.0) · [User guide](docs/guide.md) · [Build and test](#build-and-test)
+[**Download 3.6 for Windows x64**](https://github.com/hyperspace42/hypr-cursor/releases/download/v3.6.0/hypr-Cursor-3.6.0-Windows-x64.zip) · [Release notes](https://github.com/hyperspace42/hypr-cursor/releases/tag/v3.6.0) · [User guide](docs/guide.md) · [Build and test](#build-and-test)
 
 ## Windows and browsers
 
-[![From scrolling and text selection to typing, cut and paste, loading, side buttons and input indicators](docs/cursor-in-motion.gif)](docs/cursor-in-motion.mp4)
+[![A moving halo, middle-click ring, scrolling, text selection, Enter, Windows shortcuts, media keys and loading](docs/cursor-in-motion.gif)](docs/cursor-in-motion.mp4)
 
-[**Watch the full sequence**](docs/cursor-in-motion.mp4) · 22 scenes · 60 seconds · 60 fps
+[**Watch all 27 scenes**](docs/cursor-in-motion.mp4) · 1 min 28 s · 60 fps
 
-## What's new in 3.5
+## What's new in 3.6
 
-- **Keep typing through a cut.** Press **Ctrl+X** as you type. Two beads roll together while the third swings up. Press **Ctrl+V** mid-swing and the pair flows into the caret. **Ctrl+A → Ctrl+C → Ctrl+V** also works as one continuous motion.
-- **See when Windows is ready.** As **Busy** changes to **Working in background**, the main dot settles on the pointer and the smaller dot keeps orbiting. Switching back preserves its momentum.
-- **Navigate with the side buttons.** Back and Forward carry the typing beads through the turn. Typing resumes only after fresh input. Language and Caps Lock changes appear in a small bubble beside the cursor.
-- **Tune the follow delay.** Under **Motion**, set how far behind the pointer the extra dots, badges and volume arcs move. The click position stays fixed.
-- **Edit audio fades in Premiere Pro.** A rounded diamond marks either end of a fade. It pulls into a circle while you drag. In both Adobe editors, wheel zoom now flows into the Zoom tool’s magnifier.
+- **Press Enter.** The dot, link and caret compress and spring back. While typing, the two outer beads hop toward the center and return. Preview all four under **Windows → Reactions → Keys → Confirm**.
+- **Try the new mouse gestures.** Middle-click opens the dot into a ring. Turn on **Live halo** in **Shape & halo** to let the halo stretch and follow your movement. In Telegram Desktop, FAgram and AyuGram, **Ctrl + wheel** shows fast scrolling.
+- **See Windows shortcuts and media controls.** **Win+Shift+S** shows a crosshair during area selection. **Win+V** opens a row of dots. Hold a volume key and the arcs stay open while Windows waits to repeat it.
+- **Choose effects per app.** Keep a preset and turn off individual reactions in **Presets → App profiles**. Switch to **Compact mode** when you want the preview and controls side by side in a smaller window.
+- **Check for stutter.** The cursor can move between redraws, and overlapping click waves keep their stacking order. **System → Diagnostics** shows frame intervals, the longest pause and a count of slow frames over 30 seconds.
 
 ## After Effects and Premiere Pro
 
-[![Adjusting values, sampling a color and moving a layer in After Effects, then trimming clips, dragging audio fades and zooming in Premiere Pro](docs/adobe-in-motion.gif)](docs/adobe-in-motion.mp4)
+[![Adjusting values, sampling a color and moving a layer in After Effects, then using the razor, rolling trim, audio fades and timeline zoom in Premiere Pro](docs/adobe-in-motion.gif)](docs/adobe-in-motion.mp4)
 
-[**Watch the Adobe tools**](docs/adobe-in-motion.mp4) · 9 scenes · 25 seconds · 60 fps
+[**Watch all 13 Adobe scenes**](docs/adobe-in-motion.mp4) · 47 s · 60 fps
 
-After Effects starts at 0:00. Premiere Pro starts at 0:12.
+**After Effects** starts at 0:00. At 0:12, watch the leading bead respond to fine adjustment with Ctrl and a faster drag with Shift. Reverse direction after reaching a limit and the other bead takes over.
+
+**Premiere Pro** starts at 0:24. Follow the edit point from one side of a cut to the other, drag an audio fade and switch from timeline zoom to the Zoom tool.
 
 ## What you can do
 
@@ -46,18 +48,16 @@ The portable executable is unsigned. It requires .NET Framework 4.8. Install [Mi
 
 ## Make it yours
 
-![Hold preview with a coral arc around the cursor, the Windows reactions gallery and five mouse gesture controls](docs/interface.png)
+![The Enter reaction during typing, the keyboard reactions gallery and per-group effects in hypr Cursor 3.6](docs/interface.png)
 
 Start with an 8 px dot and a coral accent. Adjust the outline in **Color** and compare it on dark, white and checkerboard backgrounds. Open **Motion** to tune timing, bounce and inertia while the preview plays. **Reset** affects only the current tab.
 
-Try **Two states → Text → Unavailable action** and press **Play**. Slow the preview to ¼× to see how the diagonal stroke recedes as the caret returns. The highlights above replay gestures through the Windows renderer.
+Try **Two states → Text → Unavailable action** and press **Play**. Slow the preview to ¼× to see how the diagonal stroke recedes as the caret returns. Both videos above use the Windows renderer.
 
 <details>
 <summary>Set up an app profile</summary>
 
-Save a style in **Presets → My presets**. Open **App profiles**, choose an EXE, select the saved preset and click **Assign**. Exclusions take priority. App assignments stay on your computer when you export a preset.
-
-![App profiles with separate presets for After Effects, Premiere Pro and Photoshop](docs/profiles.png)
+Save a style in **Presets → My presets**. Open **App profiles**, choose an EXE, select the saved preset and click **Assign**. Under **Disable an effect…**, choose any reactions you want to hide in that app. Exclusions take priority. Assignments and disabled effects stay on your computer when you export a preset.
 
 </details>
 

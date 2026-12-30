@@ -72,7 +72,9 @@ namespace Hypr
                         CheckReversal(renderer,model,options);
                         model.b=body;
                     }
-                    if(i==hz && (rotate?drag.turn<2.9:pen?drag.tangentX<.95:drag.travel>-.9))
+                    if(pen && i==hz/4 && (-drag.tangentX<.35 || -drag.tangentX>.55))
+                        throw new InvalidOperationException("Pen reached full extension on a short pull "+kind);
+                    if(i==hz && (rotate?drag.turn<2.9:pen?drag.tangentX<1.15 || drag.tangentX>1.23:drag.travel>-.9))
                         throw new InvalidOperationException("Adobe drag reversal "+kind);
                     if(i==3*hz/2 && Math.Abs(drag.travel)>.001)
                         throw new InvalidOperationException("Timeline motion continued at rest "+kind);
@@ -115,7 +117,7 @@ namespace Hypr
                     var left=renderer.strokes[1];
                     var right=renderer.strokes[2];
                     if(pixels[4*(40*80+40)+3]!=255 || m.point.x!=Math.Round(x) ||
-                        (stage==0 && (m.toolDrag.stride>-.72 || right.a>2.54 || right.w<=left.w)) ||
+                        (stage==0 && (m.toolDrag.stride>-.72 || right.a>2.54 || right.w<=left.w || Math.Abs(right.x-right.a)>.001)) ||
                         (stage==1 && (left.x-left.a<1 || right.w>=left.w)) ||
                         (stage==2 && (Math.Abs(m.toolDrag.stride)>.001 || Math.Abs(left.w-right.w)>.001)))
                         throw new InvalidOperationException("Numeric adjustment "+app+" "+stage+" at "+hz);

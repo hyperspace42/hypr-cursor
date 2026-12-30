@@ -131,6 +131,11 @@ select{appearance:none;max-width:100%;font-size:13px;background:var(--raised) ur
 .appProfile{display:grid;grid-template-columns:auto minmax(0,1fr) 36% auto;gap:10px;align-items:center;color:var(--fg);border-top:1px solid var(--line);padding:11px 0}
 .appProfile span{overflow-wrap:anywhere}
 .appProfile small{display:block;color:var(--active)}
+.profileEffects{grid-column:2/-1;min-width:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.profileEffects button{background:var(--raised);font-size:12px;padding:6px 9px;white-space:normal;text-align:left}
+.profileEffects button:hover{color:var(--active)}
+#profileRows .profileEffects select{width:auto;max-width:100%;font-size:12px;height:30px;color:var(--muted)}
+#library .appProfile select{cursor:pointer!important}
 #profileRows select,#profileStyle{width:100%;min-width:0;text-overflow:ellipsis}
 @media(max-width:500px){
   #profileEditor .entry{grid-template-columns:1fr auto}

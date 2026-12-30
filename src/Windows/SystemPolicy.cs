@@ -16,6 +16,7 @@ namespace Hypr
         IntPtr root,focus;
         double nextGame,nextPower;
         string exe;
+        internal string Executable { get { return exe; } }
         Settings last;
         internal Settings Active {get;private set;}
         bool excluded,game,onBattery;
@@ -35,9 +36,16 @@ namespace Hypr
             foreach(string item in list)if(string.Equals(item,name,StringComparison.OrdinalIgnoreCase))return true;
             return false;
         }
+        internal static bool SnippingHost(string name)
+        {
+            return string.Equals(name,"SnippingTool.exe",StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name,"ScreenClippingHost.exe",StringComparison.OrdinalIgnoreCase);
+        }
+        internal bool Snipping { get { return SnippingHost(exe) && Layer.Fullscreen(root); } }
+
         static bool Game(IntPtr window,string name)
         {
-            if(name.Length<=4 || !Layer.Fullscreen(window) || BrowserInput.Supported(name.Substring(0,name.Length-4)) ||
+            if(name.Length<=4 || SnippingHost(name) || !Layer.Fullscreen(window) || BrowserInput.Supported(name.Substring(0,name.Length-4)) ||
                 name.Equals("explorer.exe",StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("AfterFX.exe",StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("Adobe Premiere Pro.exe",StringComparison.OrdinalIgnoreCase))return false;

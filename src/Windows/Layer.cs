@@ -35,6 +35,8 @@ namespace Hypr
         [DllImport("user32.dll")] static extern IntPtr CreateIconIndirect(ref Icon icon);
         [DllImport("user32.dll",SetLastError=true)] static extern bool UpdateLayeredWindow(IntPtr hwnd,
             IntPtr target, ref XY dest, ref XY size, IntPtr dc, ref XY origin, int key, ref int blend, int flags);
+        [DllImport("user32.dll",EntryPoint="UpdateLayeredWindow",SetLastError=true)]
+        static extern bool MoveLayer(IntPtr hwnd,IntPtr target,ref XY dest,IntPtr size,IntPtr dc,IntPtr origin,int key,IntPtr blend,int flags);
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int show);
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
         [DllImport("user32.dll",SetLastError=true)] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x,int y,int w,int h,int flags);
@@ -147,12 +149,23 @@ namespace Hypr
             // Some Chromium windows include an invisible frame or round fractional DPI by one pixel.
             return r.l<=screen.Left+1 && r.t<=screen.Top+1 && r.r>=screen.Right-1 && r.b>=screen.Bottom-1;
         }
+        XY location;
+        internal void MoveTo(XY point)
+        {
+            if(!visible || NeedsRedraw || point.x==location.x && point.y==location.y)return;
+            XY dest=new XY(point.x-width/2,point.y-width/2);
+            // Keep the existing surface and its position in the window stack.
+            if(!MoveLayer(Handle,IntPtr.Zero,ref dest,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,0,IntPtr.Zero,0))
+                Present(point);
+            else location=point;
+        }
         internal void Present(XY point,IntPtr below=default(IntPtr))
         {
             XY dest=new XY(point.x-width/2,point.y-width/2), size=new XY(width,width), origin=new XY();
             int blend=0x01ff0000;
             if (!UpdateLayeredWindow(Handle,IntPtr.Zero,ref dest,ref size,dc,ref origin,0,ref blend,2))
                 throw new Win32Exception();
+            location=point;
             if (!visible || (below!=IntPtr.Zero && GetWindow(Handle,3)!=below))
             {
                 IntPtr after=below==IntPtr.Zero?(IntPtr)(-1):below;

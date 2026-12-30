@@ -99,4 +99,35 @@
   .inspector>.line{width:100%;max-width:466px;margin:auto}
   #catalog{max-width:98vw}
 }
+#compact[aria-pressed=false] path:last-child,#compact[aria-pressed=true] path:first-child{display:none}
+#compact[aria-pressed=true]{color:var(--active);background:var(--tint)}
+body.compact{
+  --head:52px;--gutter:12px;--pad:18px;
+  display:grid;width:min(100%,520px);margin:auto;overflow:hidden
+}
+.compact header{display:flex;height:auto}
+.compact .controls{gap:3px}
+.compact :is(.switch,#shelf,#pair,#motionHint,#toolHint,#morph span,#openLibrary span){display:none}
+.compact #openLibrary{width:32px;padding:0}
+.compact main{grid-template-columns:minmax(0,1fr);grid-template-areas:'stage' 'settings';grid-template-rows:clamp(128px,23svh,204px) minmax(0,1fr)}
+.compact #bench{margin:8px}
+.compact #monitor{border-radius:12px}
+.compact .caption{inset:5px auto auto 12px}
+.compact #state{font-size:13px}
+.compact #grounds{top:8px}
+.compact #previewBar{inset:auto 10px 9px}
+.compact #previewBar .demoButton{position:static;translate:none;font-size:12px}
+.compact #previewBar>*{height:30px}
+.compact aside{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);border:0}
+.compact .tabs{
+  grid-area:auto;display:grid;grid-template-columns:repeat(6,1fr);padding:6px;gap:2px;
+  border:0;border-block:1px solid var(--line)
+}
+.compact .tabs button{height:48px;gap:4px;font-size:10.5px;border-radius:8px}
+.compact .tabs svg{width:18px;height:18px}
+.compact .inspector{grid-area:auto}
+.compact .inspector>.line{padding-block:12px 9px;max-width:none}
+.compact #panels{overflow-y:auto}
+.compact :is(.panel,#editsDock){max-width:none}
+.compact :is(.panel,#typingTiming,#haloOptions){gap:12px}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}

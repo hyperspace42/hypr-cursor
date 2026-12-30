@@ -175,7 +175,7 @@ namespace Hypr
         internal void Read(ref Input f,Settings s,IntPtr window,IntPtr focus,double now,Func<int,bool> down,int zoomWheel)
         {
             if(s.reduced || !s.context || window==IntPtr.Zero ||
-                !(s.browserOpenOn || s.browserCloseOn || s.browserSwitchOn || s.browserLoadOn || s.browserVideoOn || s.browserZoomOn))
+                !(s.browserOpenOn || s.browserCloseOn || s.browserSwitchOn || s.browserLoadOn || s.browserVideoOn || s.browserZoomOn || s.systemZoomOn && zoomWheel!=0))
             { Clear(); return; }
             if(window!=root)Attach(window);
             if(!active)return;

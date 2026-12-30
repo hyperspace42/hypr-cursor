@@ -10,7 +10,7 @@ using System.Security.Principal;
 [assembly: AssemblyTitle("hypr Cursor")]
 [assembly: AssemblyDescription("Animated cursor for Windows")]
 [assembly: AssemblyProduct("hypr Cursor")]
-[assembly: AssemblyVersion("3.5.0.0")]
+[assembly: AssemblyVersion("3.6.0.8")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace Hypr

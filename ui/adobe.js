@@ -63,8 +63,9 @@ function conflicting(a,b){
 }
 function adjustBead(v,dots,pressure,scrub,stride){
   const side=Math.sign(v[2]),lead=clamp(side*scrub),weight=smooth(clamp((dots-.72)/.28))*pressure;
-  const gap=.30*stride*weight,pull=smooth(clamp(stride))*lead*weight;
-  v[4]*=1+.26*lead*weight;
+  const give=smooth(clamp(-stride))*lead*weight;
+  const gap=.30*stride*weight-.09*give,pull=smooth(clamp(stride))*lead*weight;
+  v[4]*=1+.26*lead*weight+.08*give;
   v[0]+=side*(gap+.10*pull);
   v[2]+=side*(gap+1.25*pull);
 }
@@ -437,6 +438,9 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
           v[4]=lerp(v[4],.69,closed)-.22*splitRail*open*(1-open);
         }
       }
+      if(shape.family==='hand'&&!badge&&action?.spread){
+        line.values[0]*=1+action.spread;line.values[2]*=1+action.spread;
+      }
       if(action?.stretch){
         const {x,y,lagX=0,lagY=0,rail=0}=action.stretch,v=line.values;
         if(shape===adobeMarks['prCursorID-5']){
@@ -505,7 +509,7 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
   if(zoom&&lines.has('lens/1'))lines.get('lens/1').ink=tip.ink;
   if(parts.length>1)bridgeStrokes(parts,t,pressure,action?.wheel||0,tip,lines,action?.scrub||0,action,travel,kind);
   if((tx||ty)&&visible){
-    const weight=visible*Math.hypot(tx,ty),x=3.45*visible*tx,y=3.45*visible*ty;
+    const weight=visible*clamp(1.45*Math.hypot(tx,ty)),x=3.45*visible*tx,y=3.45*visible*ty;
     lines.set('tangent',{values:[0,0,x,y,.34*weight],ink:1});
     lines.set('handle',{values:[x,y,x,y,.71*weight],ink:1});
   }
@@ -572,6 +576,16 @@ function drawAdobe(c,kind,r,accent,color,edge,t,time,press,previous=kind,mix=1,a
     const contrast=opposing?(luma(normalRGB)<128000?255:0):118;
     const shade=Math.round(lerp(borderRGB[0],contrast,sample*(1-smooth(clamp((gap-26000)/46000)))));
     sampleRim='rgb('+shade+','+shade+','+shade+')';
+  }
+  if(action?.link){
+    const arm=lines.get('badge/2/line/0')?.values,post=lines.get('badge/2/line/1')?.values;
+    if(arm&&post){
+      const x=(arm[0]+arm[2])*.5,y=(post[1]+post[3])*.5;
+      const dx=(arm[2]-arm[0])*.5*action.link,dy=(post[3]-post[1])*.5*action.link;
+      arm[0]+=.27*dx;arm[2]-=.20*dx;arm[1]=arm[3]=y-.80*dy;
+      post[1]+=.20*dy;post[3]-=.27*dy;post[0]=post[2]=x+.80*dx;
+      lines.set('shaft',{values:[x-.93*dx,y+.93*dy,post[0],arm[1],arm[4]],ink:1,turn:0});
+    }
   }
   if(action?.pen)penBead(c,r,action.pen,edge);
   lines.set('core',tip);

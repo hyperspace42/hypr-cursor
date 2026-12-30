@@ -1,14 +1,14 @@
 function drawVolumePreview(c,ms,r,edge){
-  const cycle=ms%2600,up=cycle<880,down=cycle<1700;
-  const age=cycle-(up?0:down?880:1700),last=up?225:down?140:0;
-  if(age>=last+650)return;
+  const cycle=ms%4050,up=cycle<1520,down=cycle<2890;
+  const age=cycle-(up?0:down?1520:2890),last=up?450:down?330:0;
+  if(age>=last+980)return;
   const mute=!down,drag=1-.56*Math.sqrt(+spring.value*.01);
   const settle=(t,damping,rate=31)=>t<=0?0:1-springStep(t/1000,rate,damping)[0];
-  const level=up?.25+.23*settle(age-115,.8,32)+.3*settle(age-225,.8,32):
-    down?.43-.24*settle(age-140,.8,32):.19;
+  const level=up?.25+.23*settle(age-140,.8,32)+.3*settle(age-450,.8,32):
+    down?.43-.24*settle(age-330,.8,32):.19;
   const landing=1000*Math.acos(-drag)/(31*Math.sqrt(1-drag*drag));
   const wave=(delay,end)=>age>=end+landing?0:settle(age-delay,drag)-settle(age-end,drag);
-  const inner=wave(0,last+410),outer=wave(44,last+366);
+  const inner=wave(0,last+780),outer=wave(44,last+736);
   const from=r*1.87*inner,to=from+r*1.04*Math.sqrt(Math.max(0,outer));
   c.save();
   c.lineCap='round';

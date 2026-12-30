@@ -24,13 +24,17 @@ if(host){
     status.classList.toggle('live',!paused&&s?.visible);
     pause.textContent=tr(paused?'Продолжить':'Пауза');
     $('fps').textContent=number(s?.fps,0);
-    $('frameMs').textContent=number(s?.frameMs,2,' '+tr('мс'));
+    const motion=samples.filter(p=>Number.isFinite(p.maxMs)),recent=motion.at(-1),ms=' '+tr('мс');
+    $('frameMs').textContent=number(recent?.frameMs,2,ms);
+    $('p99Ms').textContent=number(recent?.p99Ms,2,ms);
+    $('maxMs').textContent=number(Math.max(...motion.map(p=>p.maxMs)),2,ms);
+    $('slowFrames').textContent=number(recent&&motion.reduce((count,p)=>count+p.slowFrames,0),0);
     $('refreshHz').textContent=number(s?.refresh||null,1,' '+tr('Гц'));
     $('cpuUsage').textContent=number(s?.cpu,2,'%');
     $('memoryUsage').textContent=number(s?.memory,1,' '+tr('МиБ'));
     $('metricsHint').textContent=tr(s&&!s.visible?
       'Включите курсор и подвигайте мышью за пределами окна настроек.':
-      'FPS показывает, как часто приложение обновляет курсор. В покое частота снижается, а в движении может превышать герцовку монитора.');
+      'В движении 99% интервалов между кадрами не превышают P99. Долгим считаем интервал больше полутора периодов обновления экрана.');
   }
   function sync(){
     const enabled=!$('systemPage').hidden&&!$('diagnostics').hidden&&!document.hidden&&!paused;
@@ -61,7 +65,7 @@ if(host){
     latest=data.sample;
     const time=performance.now();
     while(samples.length&&time-samples[0].time>30000)samples.shift();
-    samples.push({time,fps:latest.fps});
+    samples.push({time,...latest});
     plot();
     display();
   });

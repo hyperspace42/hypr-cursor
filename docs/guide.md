@@ -1,4 +1,4 @@
-# hypr Cursor 3.5 user guide
+# hypr Cursor 3.6 user guide
 
 [Project on GitHub](https://github.com/hyperspace42/hypr-cursor) · [Download for Windows](https://github.com/hyperspace42/hypr-cursor/releases/latest)
 
@@ -21,6 +21,7 @@ The full settings window uses [Microsoft Edge WebView2 Runtime](https://develope
 The **Windows**, **After Effects**, and **Premiere Pro** tabs control the preview. On the desktop, hypr Cursor detects the active program automatically.
 
 - In **Windows → States**, select a card to preview a shape. Try **Hand** and hold the left mouse button over the large preview to see the grip.
+- Click **Compact mode** in the top bar to keep a live preview and the six settings tabs in a narrow window. Use the same button to restore the gallery and the previous window size. The next session opens in the full window.
 - Click **Transitions** to play a sequence. To loop a particular transition, open **Two states**, choose the start and end shapes, then click **Play**.
 - Slow the preview to **½×** or **¼×** to inspect a transition. Switch the default dark background to white or a checkerboard to check the outline.
 - After an edit, click **Compare** to see the previous settings. Press **Ctrl+Z** to undo the change.
@@ -31,6 +32,8 @@ The **Windows**, **After Effects**, and **Premiere Pro** tabs control the previe
 **Shape & halo** starts with an 8 px dot, a 15 px trail and 3 px between dots. Over a link, the dot takes on the accent color and grows to 110% of its normal size. Set **Size on links** to **100%** to keep its diameter unchanged. The halo starts at 20 px and 25% opacity.
 
 Turn on **Cursor shadow** in **Shape & halo** to cast a soft shadow beneath the cursor. The halo stays clear. The shadow is off by default.
+
+Turn on **Live halo** in **Shape & halo** to let the halo stretch and follow the moving dot. It settles back around the pointer when you stop. This effect is off by default.
 
 **Color** lets you choose the cursor color, accent, and outline. The initial accent is coral red (`#FF7166`) and the outline is 1.3 px wide. **Halo color** becomes available when the halo is on.
 
@@ -90,26 +93,30 @@ Drag a window by its title bar to see the four dots compress. On release they sp
 
 ### Sleep
 
-Preview an accelerated cycle in **Windows → Reactions → Sleep**. In **Typing & sleep**, turn **Sleep** on or off, set **Sleep after** to 1–60 seconds, and toggle **Adaptive idle** and **Wake response** independently.
+Preview an accelerated cycle in **Windows → Reactions → Windows → Sleep**. In **Typing & sleep**, turn **Sleep** on or off, set **Sleep after** to 1–60 seconds, and toggle **Adaptive idle** and **Wake response** independently.
 
 By default, the halo starts dimming after 3.2 seconds. The dot keeps its shape and size until it becomes a gently swaying arc at 10 seconds. The halo disappears by 17 seconds. By 25 seconds, only a small, breathing dot remains. The first movement wakes the cursor.
 
 ## Windows interactions
 
-Open **Windows → Reactions** and click a card to preview it. Cards with switches let you turn that reaction on or off.
+In **Reactions**, choose **Mouse**, **Keys** or **Windows**. Click a card to preview the action even when its switch is off. Side buttons, media keys and Windows shortcuts each share one switch across the actions shown on their card. Changes also appear in the settings panel.
 
-- **Copy, cut, and paste.** In a text field, **Ctrl+C** splits the caret into two dots horizontally. **Ctrl+X** splits them diagonally. During typing, the left bead scoops under the middle one as the accent swings upward. Press **Ctrl+V** before the pair settles to carry that swing into the paste. With **Ctrl+V**, the accent bead slides down the caret and flows back into the gradient. Pasting immediately after copying keeps both dots in motion. The **Cut** switch controls the Ctrl+X reaction. hypr Cursor never reads clipboard contents.
+- **Copy, cut, and paste.** In a text field, **Ctrl+C** splits the caret into two dots horizontally. **Ctrl+X** splits them diagonally. During typing, the left bead scoops under the middle one as the accent swings upward. Press **Ctrl+V** before the pair settles to carry that swing into the paste. With **Ctrl+V**, the accent bead slides down the caret and flows back into the gradient. Pasting immediately after copying keeps both dots in motion. Select all and Cut are built-in reactions, like Copy and Paste. hypr Cursor never reads clipboard contents.
 - **Long press.** Hold the left button still over a dot or link for 420 ms to draw an arc. On release, the ring expands and fades over 440 ms.
 - **Repeated clicks.** Nearby ripples push the earlier waves outward and reduce their brightness where they overlap. A single click keeps its usual timing. Try alternating the left and right buttons.
 - **Resizing.** When you leave a text field for a resize handle, the ends of the caret separate into two dots. At a window corner the pair swings around its center. When Windows switches to the move pointer, the two dots split into four. Try these transitions in **Two states**.
 - **Busy** and **Working in background** follow the Windows busy indicators. When you can interact again, the main dot curves back to the click position and the smaller dot continues its orbit. Reversing the change keeps both dots in motion. The accent dot lags behind the moving pointer, catches up in orbit and flows back into the main dot when loading ends. Adjust the main smear with the dot's stretch and trail controls. Set stretch for other shapes to zero to remove the extra lag. The large preview shows the orbit independently of mouse movement.
-- **Dragging.** A plus beside the dot means Windows is offering to copy the item. When you move from a blocked area to a valid copy target, the slash swings out of the circle and becomes the plus. Try **Unavailable action → Drag to copy** in **Two states**. The plus survives brief gaps between copy signals. Recognized move arrows from NanaZip, 7-Zip and WinRAR use the plain dot. Other move and shortcut indicators keep their system pointers. If File Explorer or OneCommander hides the pointer during a drag, a plain dot remains visible.
+- **Dragging.** A plus beside the dot means Windows is offering to copy the item. When you move from a blocked area to a valid copy target, the slash swings out of the circle and becomes the plus. Try **Unavailable action → Drag to copy** in **Two states**. The plus survives brief gaps between copy signals. Recognized move arrows from NanaZip, 7-Zip and WinRAR use the plain dot. When Windows offers to create a shortcut, the two arms of the plus fold into an arrow. Holding Alt alone does not trigger it. Switch off **Create shortcut** to keep the native shortcut pointer. If File Explorer or OneCommander hides the pointer during a drag, a plain dot remains visible.
 
 Open **Effects → Mouse** and select **LMB**, **RMB**, **MMB**, **Hold**, or **Release** to loop a gesture in the large preview. Select it again to restart. Try **¼×** to inspect the timing. Previewing a gesture leaves your settings unchanged.
 
 - **Side buttons** roll a small dot to the left for Back and to the right for Forward. On a caret, the dot rolls out of the stem. During typing, Back carries the right bead left under the center while the left bead travels over it. Forward mirrors this path. Press the other button to reverse the roll. The cursor settles on the new target. Only characters typed after navigation count toward the next typing animation. Mouse software that remaps these buttons to keyboard shortcuts may bypass the effect.
 - **Rapid clicks** soften the press and rebound. Pause briefly or hold the button to restore the full response.
 - **Motion → Follow delay** controls how quickly secondary elements catch up to the pointer, including the second dot, copy badge, layer reorder bars, volume arcs, language and Caps Lock indicators. The range is 0–150 ms and the default is 65 ms. The language and Caps Lock bubbles take 20% longer to follow than other elements. Setting either **Follow delay** or **Stretch → Others** to zero keeps them aligned with the pointer. The click position always follows the mouse immediately.
+
+- **Ctrl + wheel** shows the compact zoom indicator in File Explorer and other apps. In Telegram Desktop, FAgram and AyuGram it shows fast vertical scrolling, even if the general zoom effect is off. Browsers and Adobe editors keep their own zoom rules.
+- **Scrolling** carries the accent across the drop after a reversal. The outline responds immediately. **Follow delay** sets the color lag.
+- **Dragging** spreads the companion dots slightly under tension. A quick release produces more rebound than a careful stop.
 
 The same group controls click ripples, bounce after dragging, Ctrl-drag and reactions to native Windows sliders. Enable **Follow cursor** to move both left- and right-click ripples with the pointer. By default they stay where you clicked. The Adobe pen marker stays on the anchor point.
 
@@ -118,24 +125,27 @@ Hover over a row or focus it with **Tab** to preview it. **Unavailable action** 
 Open **Effects → Keys** for keyboard shortcuts, including undo and redo (**Ctrl+Z**, **Ctrl+Y**, **Ctrl+Shift+Z**), and volume feedback. These switches control the animation only. Your application still handles the shortcut, drag or volume change.
 
 - **Select all (Ctrl+A)** splits the caret into two connected handles. While typing, the two outer dots become the handles and the middle dot stretches between them. Press **Ctrl+C** to roll the handles into two separate dots.
-- **Linked shortcuts** carry the moving dot into the next gesture. Press **Ctrl+A → Ctrl+V** to turn the ends of the selection into two dots that roll into place together. Hover over **Select all** or **Cut** to preview **Ctrl+A → Ctrl+C → Ctrl+V** or **Ctrl+X → Ctrl+V** without changing your clipboard.
+- **Confirm (Enter)** gives the dot, link and text caret a short press and rebound. During typing, the outer beads jump inward and return without interrupting the wave. Press Enter once or hold it for a single response. Modified shortcuts, Backspace and Delete stay quiet. Preview all four shapes in **Windows → Reactions → Keys → Confirm**.
+- **Linked shortcuts** carry the moving dot into the next gesture. Press **Ctrl+A → Ctrl+V** to turn the ends of the selection into two dots that roll into place together. Click **Select all** or **Cut** in **Reactions → Keys** to preview **Ctrl+A → Ctrl+C → Ctrl+V** or **Ctrl+X → Ctrl+V** without changing your clipboard.
 - **Keyboard language** shows the two-letter language code reported for the focused window, such as **DE** for German, **UK** for Ukrainian or **JA** for Japanese. The letters arrive one at a time above the pointer. Switching between US and British English keeps **EN**, so no bubble appears. The indicator also stays hidden if Windows cannot resolve a two-letter code.
 - **Caps Lock** shows an uppercase A in the accent color when enabled and a lowercase a in the main color when disabled. Both indicators leave the typing animation running.
 - **Find (Ctrl+F)** opens a small magnifier around the click point. While typing, the dots join the rim of the lens. Its handle retracts first, then the lens closes back into the dot or caret. Both keyboard effects work on the dot, links and text fields. Holding a key plays the effect once.
 - **Ctrl + drag** adds a second bead once the dot or link has moved at least 4 logical pixels with the left button held. Press or release Ctrl during the drag to see the bead separate or return. A copy badge or blocked target reported by Windows takes priority.
-- **Volume** shows changes on the default Windows media output. The arcs open with the level and close to a dash on mute. If the device is unavailable, the volume keys provide approximate feedback. No audio is recorded.
+- **Windows shortcuts** opens a crosshair on **Win+Shift+S** or **Print Screen**. It stays centered while the Windows snipping overlay shows its selection crosshair. **Win+V** opens three dots that return one at a time.
+- **Media keys** responds to Play/Pause, Next and Previous. Two pause bars fold into a play triangle. Rapid presses reverse the motion in place. This confirms the key press without reading playback state or track information.
+- **Volume** shows changes on the default Windows media output. Hold a volume key to keep the arcs open through the auto-repeat delay. Steps up to 730 ms apart keep both arcs extended. The arcs open with the level and close to a dash on mute. If the device is unavailable, the volume keys provide approximate feedback. No audio is recorded.
 
 Click **Grab** to replay the press and release. When Windows reports a title bar drag, four dots follow the window, including in Premiere Pro and After Effects. Moving a clip inside the editor keeps the ordinary dot. In Chromium apps such as ChatGPT and Codex, column and row dividers use the matching horizontal or vertical resize cursor.
 
 ### Scrolling and middle-click
 
-Quick wheel steps lengthen the drop automatically. Reverse direction and the accent flows to the opposite end. The drop stays for 350 ms if the mouse is still. As it folds back into the dot, it widens across the scroll axis and springs back. Adjust **Bounce** to control the rebound.
+Quick wheel steps lengthen the drop automatically. Click either scrolling card in **States** to see a single scroll accelerate and settle back. Reverse direction and the accent flows to the opposite end. The drop stays for 400 ms after the last wheel step if the mouse is still. As it folds back into the dot, it widens across the scroll axis and springs back. Adjust **Bounce** to control the rebound.
 
 Move 6 logical pixels across the scroll axis or 12 along it to start returning to the shape under the pointer. When you move sideways, the colored tip bends into the direction of travel as the trail takes over. Try **Vertical scroll → In motion** in **Two states**.
 
 Typing, deleting, or submitting text interrupts the scroll animation. With the mouse still, the app ignores residual wheel input for another 180 ms.
 
-A middle-click briefly flashes two arcs. Autoscroll shows four stationary arcs at the origin and a directional drop as you move away. To try it in **Test**, middle-click either scrolling area, move away, then return to the starting point. Press **Esc** or middle-click again to exit. If you hold the middle button and immediately drag, releasing it ends autoscroll. Other apps control their own autoscroll behavior.
+A middle-click opens the dot into a small accent ring and closes it around the same point. Autoscroll shows four stationary arcs at the origin and a directional drop as you move away. To try it in **Test**, middle-click either scrolling area, move away, then return to the starting point. Press **Esc** or middle-click again to exit. If you hold the middle button and immediately drag, releasing it ends autoscroll. Other apps control their own autoscroll behavior.
 
 ## Browsers
 
@@ -162,10 +172,10 @@ The click position stays fixed when you switch tools. Moving from Pen to Eyedrop
 
 - Selection, direct selection, and ordinary movement use a plain dot. Rotation handles share a design across corners. Trim start, trim end, copy, and unavailable actions have distinct indicators.
 - Creating and editing text use the same icon for each orientation. You can still bind the tools separately.
-- **Adjust value** responds to the speed of a numeric drag. The beads draw closer for small adjustments and spread out during a fast sweep. After Effects also responds to **Ctrl** for fine adjustment and **Shift** for a larger step. Premiere Pro follows movement speed. Preview both under **All cursors → Adjust value**. This changes the animation only.
+- **Adjust value** responds to the speed of a numeric drag. The leading bead compresses against the center as you make small adjustments. The beads spread out during a fast sweep. After Effects also responds to **Ctrl** for fine adjustment and **Shift** for a larger step. When you hit a limit, keep the mouse button down and reverse direction. The beads follow the new direction even if the editor briefly holds the pointer in place. Premiere Pro follows movement speed. Preview both under **All cursors → Adjust value**. This changes the animation only.
 - **Zoom tool +** and **Zoom tool −** show a persistent magnifier while the editor reports that tool. Its center stays on the click target. To preview the transition, select the magnifier and scroll over the preview. It folds into the compact zoom indicator and reopens 320 ms after the last wheel step. In **Two states**, pair the magnifier or wheel zoom with horizontal or vertical scrolling to see the gradient flow between them.
-- **Rotation** follows the direction of your drag. The pen tangent follows a pulled handle. On recognized timeline handles, Slip and Slide, the leading side responds to direction and speed. These gestures show mouse movement. They do not measure an angle or read the playhead time. **Motion → Stretch → Others** at zero turns off this extra motion.
-- Shared tools use the same shapes and timing in both applications. When you switch from **Hand** to **Wheel zoom +**, the side arcs fold into the dot. When you move from a numeric adjustment to a text tool, the two outside beads form the ends of the caret.
+- **Rotation** follows the direction of your drag. The pen tangent follows a pulled handle and grows with the length of the drag. On recognized timeline handles, Slip and Slide, the leading side responds to direction and speed. These gestures show mouse movement. They do not measure an angle or read the playhead time. **Motion → Stretch → Others** at zero turns off this extra motion.
+- Shared tools use the same shapes and timing in both applications. When you switch from **Hand** to **Wheel zoom +**, the side arcs fold into the dot. In After Effects, release the middle button after panning the timeline to return to the tool under the pointer, even if the mouse stays still. When you move from a numeric adjustment to a text tool, the two outside beads form the ends of the caret.
 - Ordinary input fields use the same gradient caret as Windows. The type tools share a shape with their matching text-frame tools. Horizontal and vertical versions are rotated by 90 degrees. Typing uses the same delays as in Windows.
 - Scrolling after typing, reversing the wheel, or moving immediately after zooming starts the next transition from the visible shape.
 
@@ -227,8 +237,9 @@ Open **System → Settings** to adjust how the cursor behaves across apps. Expan
 
 Open **System → Diagnostics** and move the pointer outside the settings window. The chart shows the last 30 seconds. **Pause** freezes the readings and stops sampling. **Resume** starts a fresh chart. Leaving the tab or minimizing the window stops sampling too.
 
-- **Cursor frame rate** counts updates to the desktop cursor, including its ripples. Multiple layers updated together count once. A stationary cursor can reach zero FPS. During motion the app can update faster than the monitor refreshes.
-- **Frame interval** is the average time between updates in the latest sample. A dash means there were fewer than two updates. **Display refresh rate** is the rate Windows reports for the display under the pointer.
+- **Cursor frame rate** counts frames submitted by the app, including ripples. Multiple layers drawn together count once. Sampling the pointer or moving a previously drawn frame adds no frames. A stationary cursor can reach zero FPS.
+- **Average interval** and **P99 interval** use the latest active sample in the chart. At least 99% of its intervals were at or below P99. Idle time, hidden cursors, battery rate limits and gaps across monitor refresh changes are excluded. A dash means there are no eligible intervals.
+- **Peak over 30 s** retains the longest interval in the chart. **Slow frames over 30 s** counts intervals longer than 1.5 refresh periods on the current display at the time of each frame. At 240 Hz that threshold is 6.25 ms. These measurements describe the app's output cadence. They do not measure display latency.
 - **CPU usage** and **Memory** cover the main hypr Cursor process, excluding the separate WebView2 and recovery processes. CPU is a share of total processing capacity. Memory is the working set in MiB.
 
 ### Updates
@@ -243,13 +254,13 @@ In protected folders, Windows may ask you to confirm the copy. If Windows blocks
 
 New installations enable **Hide in screenshots** and leave **Hide in screen recordings** off. Both controls cover the pointer and click ripples, including those over Settings. Upgrades preserve existing choices.
 
-Windows applies [one capture setting per window](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity). When the switches differ, hypr Cursor uses the recording setting by default and switches to the screenshot setting for 750 ms after **Win + Shift + S** or **Print Screen**. This affects recordings during that interval too. Instant captures can beat the switch. Other screenshot shortcuts use the recording setting. Turn both switches on for continuous exclusion.
+Windows applies [one capture setting per window](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity). When the switches differ, hypr Cursor uses the recording setting by default and switches to the screenshot setting for 750 ms after **Win + Shift + S** or **Print Screen**. The override continues while the custom crosshair is visible during area selection. Recordings use the same setting during this interval. Instant captures can beat the switch. Other screenshot shortcuts use the recording setting. Turn both switches on for continuous exclusion.
 
 Exclusion requires Windows 10 version 2004 or later and a compatible capture app. Your pointer stays visible on your display. If a recorder adds the system pointer separately, turn that option off in the recorder.
 
 ### Displays and Windows menus
 
-hypr Cursor follows the monitor under the pointer. While moving, it requests two updates per frame at 60–250 Hz and one per frame above 250 Hz. On slower displays, it requests a whole number of updates per frame to reach at least 120 per second. These are internal updates. The app leaves the monitor’s refresh rate unchanged.
+hypr Cursor follows the monitor under the pointer. On a 240 Hz display, it checks the mouse position up to 480 times per second while moving. It reuses the current image between frames and redraws the cursor and click waves at the display rate. On displays above 250 Hz, it checks the position once per frame. Below 60 Hz, it uses enough checks per frame to reach at least 120 per second. After a stall it skips missed frames and checks for a newer position before continuing.
 
 Once motion and transitions stop, checks drop to 60 per second on a 240 Hz display or 85 on a 170 Hz display. Moving, clicking, or scrolling wakes the app immediately. The sleep animation continues at rest. Actual timing depends on Windows timers and system load.
 
@@ -265,13 +276,13 @@ Open **Presets** to save a style or import and export JSON files. A preset inclu
 
 ### App profiles
 
-1. Open **Presets → My presets** and save your current style or add a starter style.
-2. Select **App profiles** and click **Choose EXE** or type an executable name, such as `AfterFX.exe`.
-3. Select a preset and click **Assign**.
+1. Open **Presets → App profiles**. Click **Choose EXE** or type an executable name, such as `AfterFX.exe`.
+2. Select **Global settings** or a saved preset and click **Assign**.
+3. Use **Disable an effect…** below the app to turn off individual effects. For example, you can hide the volume indicator only in Premiere Pro. Click the **×** next to an effect to use the current preset or global setting again.
 
 The app under the pointer determines the style. Unassigned windows use your global settings. Apps with the same executable name share a profile, regardless of folder or version. Exclusions and game pause take priority.
 
-Change a profile directly in the list or choose **Unbind**. Deleting a preset also removes its assignments. These links stay local and never travel with exported presets. The full preset library requires WebView2.
+Changing or deleting a preset keeps the effects you disabled for each app. Apps that used a deleted preset return to global settings. **Unbind** clears both the preset assignment and the disabled effects for that app. Both stay local and are omitted from exported presets. The full preset library requires WebView2.
 
 ### Settings and startup
 
@@ -281,6 +292,7 @@ Upgrades keep your existing settings. **Reset** restores only the active setting
 | --- | --- |
 | Settings | `%LOCALAPPDATA%\hypr Cursor\settings.json` |
 | Presets | `%LOCALAPPDATA%\hypr Cursor\presets.json` |
+| Effects disabled per app | `%LOCALAPPDATA%\hypr Cursor\app-effects.json` |
 
 **System → Settings → Start with Windows** registers the executable in your Windows Run key with the `--startup` argument. A second process with `--guard` restores pointer visibility after a crash.
 

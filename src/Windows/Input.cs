@@ -30,6 +30,8 @@ namespace Hypr
             return GetCursorPos(out info.point);
         }
         [DllImport("user32.dll",EntryPoint="LoadCursorW")] internal static extern IntPtr LoadCursor(IntPtr module,IntPtr resource);
+        readonly IntPtr cross=LoadCursor(IntPtr.Zero,(IntPtr)32515);
+        internal bool IsCross(Info info) { return info.flags==1 && cross!=IntPtr.Zero && info.cursor==cross; }
         readonly Dictionary<IntPtr,int> ids=new Dictionary<IntPtr,int>();
         internal Pointers()
         {
@@ -95,11 +97,14 @@ namespace Hypr
         internal WebAction web;
         internal EditGesture gesture;
         internal VolumeChange volume;
-        internal bool ctrl;
+        internal SystemCue systemCue;
+        internal bool dropLink;
+        internal bool ctrl,fastScroll;
         internal int numericMode;
-        internal bool browser, prSelect, screenshot, timelineDrag;
+        internal int? numberDelta;
+        internal bool browser, prSelect, screenshot, snipping, timelineDrag;
         internal int taps, wheel;
-        internal bool left, middle, horizontal, escape, activity, editing, enter, panCursor, cancelTyping, undo;
+        internal bool left, middle, horizontal, escape, activity, editing, enter, enterTap, panCursor, cancelTyping, undo;
         internal int chars;
         internal double angle;
     }
@@ -118,7 +123,7 @@ namespace Hypr
         XY aePoint;
         double aeSeen, cameraUntil, playbackUntil, numberBorderUntil;
         IntPtr numberPanel;
-        bool numberPressed,cepValue,toolDown,canRest;
+        bool numberPressed,cepValue,toolDown,canRest,panHand;
         internal bool HasTool { get { return aeTool!=null || numberPanel!=IntPtr.Zero; } }
 
         internal static bool Pen(string kind) { return kind=="aePen" || kind=="aePenAdd" || kind=="prPen" || kind=="prPenAdd"; }
@@ -241,7 +246,7 @@ namespace Hypr
         internal void Clear()
         {
             visible=aeTool=null; graceEnd=0;
-            canRest=cepValue=toolDown=false;
+            canRest=cepValue=toolDown=panHand=false;
             cameraUntil=playbackUntil=0;
             numberPressed=false;
             numberPanel=IntPtr.Zero;
@@ -293,6 +298,10 @@ namespace Hypr
             hiddenByTyping=hidden && (hiddenByTyping || now-lastKey<=160 || (typing && foreground==focus && !button));
             if (hidden && !hiddenByTyping && now>=graceEnd) return false;
             previous=input.kind=="text" || input.kind=="dot" || Motion.AdobeText(input.kind) ? input.kind : null;
+            // AE may keep the temporary hand for a few frames after middle-button release.
+            panHand=input.kind=="aeHand" && (input.middle || panHand && root==window && foreground==focus &&
+                point.x==input.p.x && point.y==input.p.y);
+            if(panHand && aeTool=="aeHand")aeTool=null;
             root=window; foreground=focus; point=input.p;
             return true;
         }
@@ -530,7 +539,7 @@ namespace Hypr
         // AE shares a horizontal pointer between markers and other controls. Inspect the panel once per drag.
         internal void CheckTimelineDrag(ref Input input,IntPtr panel,IntPtr root)
         {
-            if(!input.timelineDrag || input.kind!="aeResizeHorizontal")
+            if(!input.timelineDrag || input.kind!="aeResizeHorizontal" || input.left && root==numberRoot && numberHandle!=null)
             {
                 dragPanel=IntPtr.Zero;
                 input.timelineDrag=false;
@@ -547,6 +556,20 @@ namespace Hypr
         static bool ViewerZoom(string kind)
         {
             return kind=="aeZoomIn" || kind=="aeZoomOut" || kind=="aeLensIn" || kind=="aeLensOut";
+        }
+        static readonly string[] TelegramClients={"Telegram.exe","FAgram.exe","AyuGram.exe"};
+        internal static void CtrlWheel(ref Input input,Settings s,int delta,string exe)
+        {
+            if(delta==0 || !s.enabled || !s.context || input.browser || input.left || input.middle ||
+                input.panCursor || input.horizontal || input.zoom!=null)return;
+            // Keep the original wheel delta. Only the animation gets the fast-scroll boost.
+            input.fastScroll=SystemPolicy.Matches(TelegramClients,exe);
+            if(!input.fastScroll)
+            {
+                if(!s.systemZoomOn || s.reduced)return;
+                input.zoom=delta<0?"prZoomIn":"prZoomOut";
+            }
+            input.wheel=delta;
         }
         internal static void WheelAxis(ref Input input,string app,bool ctrl,bool alt,bool composition,bool timeline=false)
         {
@@ -612,11 +635,39 @@ namespace Hypr
             // Moving/resizing the host or tracking a menu is not an OLE operation.
             return thread!=0 && GetGUIThreadInfo(thread,ref gui) && (gui.flags&0x1e)==0;
         }
-        int taps, wheel, lastInput;
+        int taps, wheel, lastInput, relativeX;
+        IntPtr numberRoot;
+        string numberHandle;
+
+        internal void MouseMotion(int flags,int dx)
+        {
+            if(numberHandle!=null && (flags&1)==0)relativeX+=dx; // Ignore absolute tablet coordinates.
+        }
+
+        internal void TrackNumber(ref Input f,IntPtr root,IntPtr focus)
+        {
+            int dx=relativeX;
+            relativeX=0;
+            if(!f.left || numberRoot!=root)numberHandle=null;
+            if(root==IntPtr.Zero || root!=focus || f.escape || f.middle || f.cancelTyping)
+            {
+                numberHandle=null;
+                return;
+            }
+            // A clamped value can briefly expose the arrow or hide the pointer during the same drag.
+            if(Motion.Slider(f.kind))
+            {
+                numberRoot=root;
+                numberHandle=f.kind[0]=='a'?"aeResizeHorizontal":"prResizeHorizontal";
+            }
+            else if(numberHandle!=null && f.kind==numberHandle)f.numberDelta=dx;
+            else if(f.kind!=null && f.kind!="dot" && f.kind!="working" && f.kind!="forbidden" && f.kind!="busy")
+                numberHandle=null;
+        }
         XY lastPoint;
         double checkKeysUntil;
         bool horizontal, copy, paste, undo, redo, cut, save, left, right, middle;
-        bool selectAll,find;
+        bool selectAll,find,enterHeld;
         bool watchKeys, watchShots, shotPulse, shotHeld;
         Signals signals;
         internal void ReadSignals(ref Input input,Settings settings,double now,IntPtr focus,bool paused,bool localPointer)
@@ -627,7 +678,8 @@ namespace Hypr
         internal struct Signals
         {
             double next,languageUntil;
-            int caps,localCaps,locale,navigation;
+            int caps,localCaps,locale,navigation,heldKeys;
+            SystemCue cue;
             bool held,pending;
             Task<int> check;
             string language;
@@ -635,7 +687,8 @@ namespace Hypr
             internal void Pause()
             {
                 // Win+Space can temporarily put a shell window above the overlay.
-                navigation=0;
+                navigation=heldKeys=0;
+                cue=SystemCue.None;
                 pending=false;
                 check=null;
             }
@@ -644,6 +697,27 @@ namespace Hypr
                 // Raw mouse flags report changes, so movement while held never retriggers the effect.
                 if ((flags&0x40)!=0) navigation=-1;
                 if ((flags&0x100)!=0) navigation=1;
+            }
+            internal void SystemKey(int key,bool down,Func<int,bool> pressed)
+            {
+                SystemCue action;
+                switch(key)
+                {
+                    case 44:
+                    case 83: action=SystemCue.Snip; break;
+                    case 86: action=SystemCue.Clipboard; break;
+                    case 0xb3: action=SystemCue.PlayPause; break;
+                    case 0xb1: action=SystemCue.Previous; break;
+                    case 0xb0: action=SystemCue.Next; break;
+                    default: return;
+                }
+                int bit=1<<(key==44?0:(int)action);
+                if(!down){heldKeys&=~bit;return;}
+                if((heldKeys&bit)!=0)return;
+                heldKeys|=bit;
+                if((key==83 || key==86) && (!(pressed(91)||pressed(92)) || pressed(16)!=(key==83) ||
+                    pressed(17) || pressed(18)))return;
+                cue=action;
             }
             internal void CapsKey(bool down)
             {
@@ -681,6 +755,19 @@ namespace Hypr
                     return;
                 }
                 if (settings.navigationOn) input.navigation=navigation;
+                // Some keyboards expose media controls as virtual keys only.
+                if(settings.mediaOn && (input.activity || heldKeys!=0))
+                {
+                    SystemKey(0xb3,Down(0xb3),Down);
+                    SystemKey(0xb0,Down(0xb0),Down);
+                    SystemKey(0xb1,Down(0xb1),Down);
+                }
+                if(cue!=SystemCue.None && SystemMotion.Enabled(cue,settings))
+                {
+                    input.systemCue=cue;
+                    if(cue==SystemCue.Snip || cue==SystemCue.Clipboard)input.cancelTyping=true;
+                }
+                cue=SystemCue.None;
                 navigation=0;
                 if (settings.capsOn && (input.activity || held)) CapsKey(Down(0x14));
                 if (!settings.languageOn) { locale=0; language=null; languageUntil=0; }
@@ -728,10 +815,10 @@ namespace Hypr
         internal bool ScreenshotPressed(Settings s)
         {
             bool watch=EyeSampler.Supported && s.enabled && s.hideScreenshots!=s.hideVideo;
-            bool keys=watch || s.enabled && s.context && s.capsOn && !s.reduced;
+            bool keys=watch || s.enabled && s.context && (s.capsOn || s.mediaOn || s.shortcutsOn) && !s.reduced;
             if (keys!=watchKeys)
             {
-                // Wake on brief Caps Lock and Print Screen presses even when the pointer is idle.
+                // Wake on brief presses even when the pointer is idle.
                 var keyboard=new Device {page=1,usage=6,flags=keys?0x100:1,target=keys?Handle:IntPtr.Zero};
                 RegisterRawInputDevices(ref keyboard,1,Marshal.SizeOf(keyboard));
                 watchKeys=keys;
@@ -766,11 +853,13 @@ namespace Hypr
                     int key=*(ushort*)(data+30);
                     bool down=(*(ushort*)(data+26)&1)==0;
                     if (key==0x14) signals.CapsKey(down);
+                    else if(key==44 || key==83 || key==86 || key>=0xb0 && key<=0xb3)signals.SystemKey(key,down,Down);
                     if (watchShots && down && (key==44 || key==83 && (Down(91) || Down(92)) && Down(16))) shotPulse=true;
                 }
                 else if (received>=48 && *(int*)data==0)
                 {
                     int flags=*(ushort*)(data+28);
+                    MouseMotion(*(ushort*)(data+24),*(int*)(data+36));
                     if ((flags&1)!=0) taps|=swapped?2:1;
                     if ((flags&4)!=0) taps|=swapped?1:2;
                     if ((flags&16)!=0) taps|=4;
@@ -783,11 +872,11 @@ namespace Hypr
         }
         internal void Clear(bool retainBrowser=false)
         {
-            taps=wheel=0; pressed=0;
+            taps=wheel=relativeX=0; pressed=0;
             signals.Pause();
             if(!retainBrowser)browser.Clear();
             // A press that began over a custom pointer is not a new click on return.
-            left=right=middle=copy=paste=undo=redo=cut=save=selectAll=find=true;
+            left=right=middle=copy=paste=undo=redo=cut=save=selectAll=find=enterHeld=true;
         }
         internal void ReadPointer(ref Input input)
         {
@@ -801,7 +890,7 @@ namespace Hypr
             var last=new LastInput {size=8};
             if (GetLastInputInfo(ref last)) { input.activity=lastInput!=last.time; lastInput=last.time; }
         }
-        internal void Read(ref Input input, Settings settings, double now, IntPtr targetWindow, IntPtr root,bool typing=false,IntPtr focus=default(IntPtr))
+        internal void Read(ref Input input, Settings settings, double now, IntPtr targetWindow, IntPtr root,bool typing=false,IntPtr focus=default(IntPtr),string exe=null)
         {
             bool mid=input.middle,l=input.left;
             if (!mid || !settings.context || !settings.aeOn || handRoot!=root)handRoot=IntPtr.Zero;
@@ -816,7 +905,7 @@ namespace Hypr
                     handRoot=root;
                 if(handRoot==root && input.kind!="forbidden")input.kind="aeHand";
             }
-            int zoomWheel=wheelCtrl && !wheelAlt && !input.horizontal ? input.wheel : 0;
+            int ctrlWheel=wheelCtrl && !wheelAlt && !input.horizontal ? input.wheel : 0;
             if (input.wheel!=0)
             {
                 string app=AdobeApp(root);
@@ -827,7 +916,9 @@ namespace Hypr
             }
             ReadKeys(ref input,now,Down,typing,focus);
             if(input.escape)handRoot=IntPtr.Zero;
-            browser.Read(ref input,settings,root,focus,now,Down,zoomWheel);
+            browser.Read(ref input,settings,root,focus,now,Down,ctrlWheel);
+            if(ctrlWheel!=0 && !Down(91) && !Down(92) && AdobeApp(root)==null)
+                CtrlWheel(ref input,settings,ctrlWheel,exe);
             if (input.undo) input.undo=Engine.AdobeEnabled(settings,AdobeApp(focus));
         }
         internal void ReadKeys(ref Input input,double now,Func<int,bool> down,bool typing=false,IntPtr focus=default(IntPtr))
@@ -857,9 +948,12 @@ namespace Hypr
             selectAll=a; find=f;
             input.cancelTyping|=down(9) || esc;
             bool suppress=ctrl || system || input.cancelTyping;
+            bool enter=down(13);
+            input.enterTap=enter && !enterHeld && !suppress && !shift;
+            enterHeld=enter;
             if (!system)
             {
-                input.enter=down(13);
+                input.enter=enter;
                 input.editing=!suppress && (down(8) || down(46) || input.enter);
                 if (c&&!copy&&!shift) input.shortcut="copy";
                 if (v&&!paste) input.shortcut="paste";

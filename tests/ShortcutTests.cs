@@ -78,7 +78,7 @@ namespace Hypr
                 prior=frame;
             }
             Check(model.motion.actions.duplicate>.95 && model.motion.b.value.reaction==0,"Ctrl did not regain the drag");
-            foreach(var off in new[]{new Settings{reduced=true},new Settings{selectAllOn=false},new Settings{context=false}})
+            foreach(var off in new[]{new Settings{reduced=true},new Settings{enabled=false},new Settings{context=false}})
             {
                 model.Step(new Input {kind="text",gesture=EditGesture.SelectAll},off,800,.01,1);
                 Check(model.motion.actions.gesture==EditGesture.None,"disabled");

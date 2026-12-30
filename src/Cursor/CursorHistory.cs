@@ -48,11 +48,13 @@ namespace Hypr
                 pose.trail[i].y=m.trail[i].y-m.point.y;
             }
             var style=s.Copy();
-            style.profiles=null; style.bindings=null; style.excluded=null;
+            style.profiles=null; style.muted=null; style.bindings=null; style.excluded=null;
             string label=m.web.action!=WebAction.None ? "web · "+m.web.action :
                 m.actions.gesture!=EditGesture.None ? m.actions.gesture.ToString() :
                 m.cues.label!=null?(m.cues.label.Length==2?"keyboardLanguage":"capsLock"):
                 m.cues.direction!=0?(m.cues.direction<0?"back":"forward"):
+                m.cues.system.active?"system"+m.cues.system.kind:
+                m.actions.link>.5 && kind=="prCursorID-5"?"systemLink":
                 m.volume.presenting?"volume":m.actions.duplicate>.05?"ctrlDrag":kind;
             var frame=new Frame { time=now,label=label,pose=pose,style=style };
             if(previousTime>0 && now-previousTime<100)

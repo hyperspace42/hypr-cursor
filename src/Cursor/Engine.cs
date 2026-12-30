@@ -88,12 +88,12 @@ namespace Hypr
         readonly EyeSampler sampler=new EyeSampler();
         bool hideFromCapture;
         double screenshotUntil;
-        internal void Capture(Settings s,double now,bool screenshot)
+        internal void Capture(Settings s,double now,bool screenshot,bool selecting=false)
         {
-            // Windows provides one capture flag per window. Give the snipping shortcut a brief override.
+            // Cover startup with the shortcut, then follow the actual selection for as long as it lasts.
             if (!s.enabled || s.hideScreenshots==s.hideVideo) screenshotUntil=0;
             else if (screenshot) screenshotUntil=now+750;
-            bool hide=EyeSampler.Supported && s.enabled && (now<screenshotUntil?s.hideScreenshots:s.hideVideo);
+            bool hide=EyeSampler.Supported && s.enabled && (selecting || now<screenshotUntil?s.hideScreenshots:s.hideVideo);
             if (hide!=hideFromCapture) sampler.Reset();
             hideFromCapture=hide;
             pointer.Capture(hide);
@@ -110,8 +110,33 @@ namespace Hypr
         int pointerSize=144;
         double lastScale, lastFrame;
         IntPtr lastPanel;
-        bool moving;
+        bool moving,pending;
+        double nextPaint,paintHz;
         BrowserVideo video;
+
+        bool PaintDue(double now,double hz,bool force)
+        {
+            if(hz<=0) { paintHz=0; return true; }
+            double period=1000/hz;
+            // Keep the cadence through timer jitter. Drop missed slots after a stall.
+            if(force || hz!=paintHz || now>nextPaint+period*.5)
+            {
+                paintHz=hz;
+                nextPaint=now+period;
+                return true;
+            }
+            if(now+period*.22<nextPaint)return false;
+            nextPaint+=period;
+            return true;
+        }
+
+        internal void Relocate(XY p,bool follow)
+        {
+            pointer.MoveTo(p);
+            if(follow)
+                foreach(Ring w in rings)
+                    if(w!=null && w.color!=null && w.penBorder==null)w.layer.MoveTo(p);
+        }
         Settings last;
         XY previous;
 
@@ -120,7 +145,7 @@ namespace Hypr
             get
             {
                 if(!pointer.visible)return false;
-                if(video.active || moving && !state.motion.ambientOnly)return true;
+                if(pending || video.active || moving && !state.motion.ambientOnly)return true;
                 foreach(Ring w in rings)if(w!=null && w.layer.visible)return true;
                 return false;
             }
@@ -150,16 +175,19 @@ namespace Hypr
         {
             if(!video.hidden)video=new BrowserVideo();
             sampler.Reset();
+            pending=false;
             pointer.Hide();
             HideRings();
         }
-        internal bool ShrinkVideo(XY point,double now)
+        internal bool ShrinkVideo(XY point,double now,double refresh,out bool painted)
         {
+            painted=false;
             if(!pointer.visible || point.x!=previous.x || point.y!=previous.y)return false;
             if(!video.hiding)HideRings();
             double size=video.Hide(now);
             if(video.hidden)return false;
-            Draw(last,lastFrame,lastScale,point,size);
+            painted=PaintDue(now,refresh,pointer.NeedsRedraw);
+            if(painted)Draw(last,lastFrame,lastScale,point,size);
             return true;
         }
         bool SampleColor(Input f,Settings s,double now)
@@ -185,9 +213,9 @@ namespace Hypr
             }
             return before!=m.picked || age<440 && !(age==195 && f.left);
         }
-        internal bool Frame(Input f,Settings s,double now,double dt,double scale,IntPtr panel=default(IntPtr))
+        internal bool Frame(Input f,Settings s,double now,double dt,double scale,IntPtr panel=default(IntPtr),double refresh=0)
         {
-            Capture(s,now,f.screenshot);
+            Capture(s,now,f.screenshot,f.snipping);
             if (f.kind==null || !s.enabled) { Hide(); return false; }
             if (s!=last)
             {
@@ -225,9 +253,17 @@ namespace Hypr
                 contrast.Update(f.p,s,now,scale):null;
             changed|=renderer.adaptiveBorder!=border;
             renderer.adaptiveBorder=border;
-            bool presented=wasVideo || fresh || rescale || pointer.NeedsRedraw || moving || changed || s!=last ||
-                before!=state.kind || f.p.x!=previous.x || f.p.y!=previous.y || f.taps!=0;
-            if(presented)Draw(s,now,scale,f.p,video.Reveal(now,s));
+            bool force=fresh || rescale || pointer.NeedsRedraw || s!=last;
+            pending|=force || wasVideo || moving || changed || before!=state.kind ||
+                f.p.x!=previous.x || f.p.y!=previous.y || f.taps!=0;
+            bool paint=(pending || Animating) && PaintDue(now,refresh,force);
+            bool presented=paint && pending;
+            if(presented)
+            {
+                Draw(s,now,scale,f.p,video.Reveal(now,s));
+                pending=false;
+            }
+            else pointer.MoveTo(f.p);
             bool pen=s.context && s.penOn && PointerHistory.Pen(state.kind) && (state.kind[0]=='p'?s.prOn:s.aeOn);
             if (!s.reduced)
             {
@@ -238,17 +274,26 @@ namespace Hypr
             if(s.followRipple)
                 foreach(Ring w in rings)
                     if(w!=null && w.penBorder==null) { w.point=f.p; w.scale=scale; }
-            foreach (Ring w in rings)
+            // Chain waves in their existing front-to-back order instead of competing for the first slot.
+            IntPtr above=pointer.Handle;
+            for(int i=rings.Length-1;i>=0;i--)
             {
+                Ring w=rings[i];
                 if (w==null || w.color==null) continue;
                 Layer l=w.layer;
                 l.Capture(hideFromCapture);
+                if(!paint)
+                {
+                    if(s.followRipple && w.penBorder==null)l.MoveTo(w.point);
+                    continue;
+                }
                 l.Begin(w.scale,76);
                 if (!s.reduced && (w.penBorder!=null ?
                     s.context && (s.aeOn || s.prOn) && s.penOn && Wave.Pen(l.bits,l.width,l.stride,w.scale,now-w.start,w.diameter,w.color,w.penBorder,s.edge) :
                     s.ripple && Wave.Draw(l.bits,l.width,l.stride,w,rings,now)))
                 {
-                    l.Present(w.point,pointer.Handle);
+                    l.Present(w.point,above);
+                    above=l.Handle;
                     presented=true;
                 }
                 else { l.Hide(); w.color=null; }
@@ -369,7 +414,7 @@ namespace Hypr
                     IntPtr blocked=IntPtr.Zero;
                     double last=0, retry=0, fastUntil=0, lastAngle=0, checkGuard=1000;
                     XY previous=new XY();
-                    bool timing=false;
+                    bool timing=false,quietLast=true;
                     try
                     {
                         while (!stopping)
@@ -393,7 +438,8 @@ namespace Hypr
                             int menuRole=0;
                             bool video=false,paused=true,localPointer=false;
                             IntPtr target=IntPtr.Zero, root=IntPtr.Zero, focus=IntPtr.Zero;
-                            Pointers.Info info;
+                            Pointers.Info info=new Pointers.Info();
+                            bool positionChanged=false;
                             if (s.enabled && Pointers.Read(out info))
                             {
                                 f.p=info.point;
@@ -424,6 +470,15 @@ namespace Hypr
                                 else if (panel==ShellCursors.Panel.Shell || panel==ShellCursors.Panel.Other)
                                 {
                                     shell.Reset();
+                                }
+                                else if (s.context && s.shortcutsOn && !s.reduced && shapes.IsCross(info) && policy.Snipping &&
+                                    (root!=blocked || now>=retry))
+                                {
+                                    // The snipping overlay owns the drag, so don't trigger a click or hold.
+                                    f.kind="dot";
+                                    f.snipping=f.cancelTyping=true;
+                                    f.left=false;
+                                    mouse.Clear(); shell.Reset(); history.Clear();
                                 }
                                 else if (shell.Allow(s,info,target,root,f.left,ref kind,now,
                                     f.left && kind==null && s.context && (s.aeOn || s.prOn) ? mouse.AdobeApp(root) : null) &&
@@ -457,7 +512,7 @@ namespace Hypr
                                     f.kind=history.Candidate(kind,info,root,focus,now,typing);
                                     if (f.kind!=null)
                                     {
-                                        mouse.Read(ref f,s,now,target,root,typing,focus);
+                                        mouse.Read(ref f,s,now,target,root,typing,focus,policy.Executable);
                                         // WebView redirects the wheel on this rail after the native hook sees it.
                                         if(f.wheel!=0 && OnScrollRail(window,root,f.p,scrollRail)) f.horizontal=true;
                                         if (!history.Accept(f,kind==null,root,focus,now,typing)) f.kind=null;
@@ -468,11 +523,13 @@ namespace Hypr
                                     scene.pointer.visible && panel==ShellCursors.Panel.Desktop && (info.flags&~1)==0 &&
                                     mouse.browser.Video(root,focus,f.p))
                                     video=info.flags==0 || info.cursor==IntPtr.Zero || kind==null && !adobe.Visible(info.cursor);
-                                if (f.p.x!=previous.x || f.p.y!=previous.y || f.activity) fastUntil=now+180;
+                                positionChanged=f.p.x!=previous.x || f.p.y!=previous.y;
+                                if(positionChanged || f.activity)fastUntil=now+180;
                                 previous=f.p;
                             }
                             else shell.Reset();
                             mouse.ReadSignals(ref f,s,now,focus,paused,localPointer);
+                            mouse.TrackNumber(ref f,!paused && !localPointer && s.context ? root : IntPtr.Zero,focus);
                             if(localPointer && f.language!=null)onStudioLanguage(root,f.language);
                             bool needTiming=s.enabled && !clock.HighResolution;
                             if (needTiming!=timing)
@@ -486,23 +543,35 @@ namespace Hypr
                                 scene.pointer.DisplayChanged=false;
                             }
                             f.volume=volume.Read(s.enabled && s.context && s.volumeOn && !s.reduced,now);
-                            bool presented;
+                            double hz=display.refresh>0?Math.Round(display.refresh):120;
+                            bool presented=false;
                             if (f.kind==null)
                             {
                                 scene.Capture(s,now,f.screenshot);
                                 visibility.Menu(menuRole,s,display.scale);
                                 visibility.Cover(false);
-                                presented=video && scene.ShrinkVideo(f.p,now);
-                                if(!presented || !scene.pointer.EnsureAbove(root,f.p,now))
+                                if(!video || !scene.ShrinkVideo(f.p,now,hz,out presented) || !scene.pointer.EnsureAbove(root,f.p,now))
                                 { scene.Hide(); mouse.Clear(mouse.browser.CanResume(root,now)); history.Clear(); }
                             }
                             else
                             {
-                                if (s.context && !shell.MissingPointer)
+                                if (s.context && !shell.MissingPointer && !f.snipping)
                                     mouse.Refine(ref f,target,f.kind=="move" && AdobeEnabled(s,mouse.AdobeApp(root)));
                                 scene.history=historyBuffer;
-                                presented=scene.Frame(f,s,now,dt,display.scale,f.browser?root:target);
+                                if(positionChanged && dt*hz>1.5 && !quietLast && !scene.pointer.NeedsRedraw)
+                                    scene.Relocate(f.p,s.followRipple);
+                                presented=scene.Frame(f,s,now,dt,display.scale,f.browser?root:target,hz);
                                 scene.history=null;
+                                // A slow frame can leave the bitmap behind the mouse. Refresh only its screen position.
+                                if(positionChanged && f.taps==0 && !f.left && !f.middle && f.wheel==0 && !f.snipping &&
+                                    watch.Elapsed.TotalMilliseconds-now>500/hz)
+                                {
+                                    Pointers.Info latest;
+                                    if(Pointers.Read(out latest) && latest.flags==info.flags && latest.cursor==info.cursor &&
+                                        (latest.point.x!=f.p.x || latest.point.y!=f.p.y) && WindowFromPoint(latest.point)==target &&
+                                        Display.At(latest.point)==display.monitor)
+                                        scene.Relocate(latest.point,s.followRipple);
+                                }
                                 // SysDragImage is transparent to WindowFromPoint but can still cover the pointer.
                                 if (scene.pointer.EnsureAbove(root,f.p,now))
                                 {
@@ -523,11 +592,14 @@ namespace Hypr
                                     }
                                 }
                             }
-                            bool quiet=s.enabled && now>=fastUntil && !scene.Animating && !f.left && !f.middle;
-                            var meter=diagnostics;
-                            if(meter!=null)meter.Tick(presented,scene.pointer.visible,quiet,display.refresh);
+                            bool animating=scene.Animating;
+                            bool quiet=s.enabled && now>=fastUntil && !animating && !f.left && !f.middle;
+                            quietLast=quiet;
                             int rate=quiet?display.quiet:now<fastUntil?display.active:display.steady;
                             bool saving=s.enabled && policy.Saving(s,now);
+                            var meter=diagnostics;
+                            if(meter!=null)meter.Tick(presented,scene.pointer.visible,quiet,display.refresh,
+                                !saving && (positionChanged || animating));
                             clock.Wait(!s.enabled?20:SystemPolicy.Rate(rate,saving,quiet),quiet,s.enabled && !quiet && !saving);
                         }
                     }

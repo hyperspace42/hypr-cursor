@@ -58,20 +58,23 @@ namespace Hypr
                 travel=strength*Math.Tanh(speed);
                 return moving;
             }
-            var follow=new Motion.Spring(dt,(down?61:31)/tempo,.96);
             double distance=Math.Sqrt(x*x+y*y);
-            double amount=down?strength*Math.Min(1,Math.Max(0,(distance-3)/(2*s.size))):0;
+            double pull=down?Math.Max(0,distance-3)/s.size:0;
             if(rotate)
             {
+                var follow=new Motion.Spring(dt,(down?61:31)/tempo,.96);
+                double amount=strength*Math.Min(1,pull*.5);
                 // Follow the drag bearing, taking the short path across the negative X axis.
                 double target=amount>0?Math.Atan2(y,x):0;
                 turn=target+Math.IEEERemainder(turn-target,2*Math.PI);
                 return follow.Step(ref turn,ref angularRate,target,false) |
                     follow.Step(ref reach,ref extensionRate,amount);
             }
-            double length=amount/Math.Max(1,distance);
-            return follow.Step(ref tangentX,ref rateX,-x*length,false) |
-                follow.Step(ref tangentY,ref rateY,-y*length,false);
+            // Reserve reach for long pulls, keeping the handle responsive past two dot widths.
+            double length=strength*1.22*Math.Tanh(pull/4.85)/Math.Max(1,distance);
+            var tangent=new Motion.Spring(dt,(down?54:31)/tempo,1-(down?.34:.12)*Math.Sqrt(s.spring*.01));
+            return tangent.Step(ref tangentX,ref rateX,-x*length,false) |
+                tangent.Step(ref tangentY,ref rateY,-y*length,false);
         }
     }
 }

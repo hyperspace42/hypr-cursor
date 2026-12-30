@@ -24,8 +24,30 @@ namespace Hypr
             return radius/(ink*w.scale);
         }
 
+        static void LiveHalo()
+        {
+            foreach(int hz in new[]{60,144,240})
+            {
+                var m=new Motion();
+                var s=new Settings {liveHalo=true};
+                m.Reset(0,0);
+                for(int i=1;i<=hz*2;i++)
+                {
+                    double x=600.0/hz*Math.Min(i,Math.Max(0,hz-i));
+                    m.Tick(s,"dot",x,0,false,0,0,0,i*1000.0/hz,1.0/hz);
+                    double lag=m.springValues.haloX;
+                    if(m.point.x!=x || i==hz/2 && lag>-.5 || i==hz && lag<.5 || i==2*hz && lag!=0)
+                        throw new InvalidOperationException("Live halo lost the hotspot, reversal or rest at "+hz);
+                }
+                s.dotDeform=0;
+                m.Tick(s,"dot",80,0,false,0,0,0,2020,1.0/hz);
+                if(m.springValues.haloX!=0)throw new InvalidOperationException("Halo ignored zero deformation");
+            }
+        }
+
         internal static void Run()
         {
+            LiveHalo();
             foreach(double scale in new[]{1,1.5,3})
             foreach(bool inward in new[]{false,true})
             foreach(bool reverse in new[]{false,true})

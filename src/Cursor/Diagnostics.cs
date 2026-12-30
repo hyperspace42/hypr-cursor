@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 
 namespace Hypr
@@ -9,18 +10,30 @@ namespace Hypr
         internal sealed class Sample
         {
             public double fps,cpu,memory,refresh;
-            public double? frameMs;
+            public double? frameMs,p99Ms,maxMs;
+            public int slowFrames;
             public bool visible,idle=true;
-            double first,last;
+            readonly List<double> gaps=new List<double>(1024);
+            internal double last=double.NaN;
+            double total;
             int frames;
 
-            internal void Tick(double now,bool presented,bool shown,bool quiet,double hz)
+            internal void Tick(double now,bool presented,bool shown,bool quiet,double hz,bool active=true)
             {
                 visible=shown;
                 idle=!shown || quiet;
+                if(idle || !active || hz<=0 || refresh!=hz)last=double.NaN;
                 refresh=shown?hz:0;
                 if(!shown || !presented)return;
-                if(frames++==0)first=now;
+                frames++;
+                if(idle || !active || hz<=0)return;
+                if(now>last)
+                {
+                    double gap=now-last;
+                    gaps.Add(gap);
+                    total+=gap;
+                    if(gap>1500/hz)slowFrames++;
+                }
                 last=now;
             }
 
@@ -28,7 +41,13 @@ namespace Hypr
             {
                 if(duration<=0)return;
                 fps=1000*frames/duration;
-                if(frames>1)frameMs=(last-first)/(frames-1);
+                if(gaps.Count>0)
+                {
+                    gaps.Sort();
+                    frameMs=total/gaps.Count;
+                    p99Ms=gaps[(int)Math.Ceiling(.99*gaps.Count)-1];
+                    maxMs=gaps[gaps.Count-1];
+                }
                 cpu=Math.Min(100,100*Math.Max(0,cpuMs)/(duration*cores));
             }
         }
@@ -43,9 +62,9 @@ namespace Hypr
         readonly Stopwatch clock=Stopwatch.StartNew();
         Sample current=new Sample();
 
-        internal void Tick(bool presented,bool shown,bool quiet,double hz)
+        internal void Tick(bool presented,bool shown,bool quiet,double hz,bool active=true)
         {
-            lock(gate)current.Tick(clock.Elapsed.TotalMilliseconds,presented,shown,quiet,hz);
+            lock(gate)current.Tick(clock.Elapsed.TotalMilliseconds,presented,shown,quiet,hz,active);
         }
 
         // The UI polls process counters outside the lock so it never stalls the render thread.
@@ -60,6 +79,7 @@ namespace Hypr
                 now=clock.Elapsed.TotalMilliseconds;
                 result=current;
                 next.visible=result.visible; next.idle=result.idle; next.refresh=result.refresh;
+                next.last=result.last;
                 current=next;
             }
             result.Finish(now-since,cpu-lastCpu,Environment.ProcessorCount);

@@ -23,6 +23,9 @@ namespace Hypr
         readonly Timer sampling=new Timer { Interval=1000 };
         internal CursorDiagnostics diagnostics;
         bool watching;
+        bool compact,restoreMaximized;
+        Size fullSize;
+        double fullDpi;
         Label basicReadout;
         internal byte[] testDownload;
         static bool configured;
@@ -31,6 +34,7 @@ namespace Hypr
         {
             public string type {get;set;}
             public string kind {get;set;}
+            public string[] muted {get;set;}
             public string data {get;set;}
             public Dictionary<string,object> settings {get;set;}
             public bool? enabled {get;set;}
@@ -61,7 +65,7 @@ namespace Hypr
             Point position=Cursor.Position;
             var bounds=Screen.FromPoint(position).WorkingArea;
             double dpi=Display.Scale(Display.At(new XY(position.X,position.Y)),1);
-            MinimumSize=Minimum(bounds,dpi);
+            WindowLimits(bounds,dpi);
             Size=new Size(Math.Min(bounds.Width,(int)(1320*dpi)),Math.Min(bounds.Height,(int)(875*dpi)));
             if(replay!=null)
             {
@@ -96,12 +100,38 @@ namespace Hypr
             var sample=diagnostics.Read();
             if(basicReadout==null)
                 Send(app.prefs.json.Serialize(new {type="diagnostics",sample=sample}));
-            else basicReadout.Text=String.Format("{0:0} FPS  ·  {1} ms  ·  CPU {2:0.0}%  ·  {3:0.0} MiB",
-                sample.fps,sample.frameMs.HasValue?sample.frameMs.Value.ToString("0.00"):"—",sample.cpu,sample.memory);
+            else basicReadout.Text=String.Format("{0:0} FPS  ·  {1} ms  ·  CPU {2:0.0}%  ·  {3:0.0} MiB\nP99 {4} ms  ·  Max {5} ms  ·  {6} {7}",
+                sample.fps,sample.frameMs.HasValue?sample.frameMs.Value.ToString("0.00"):"—",sample.cpu,sample.memory,
+                sample.p99Ms.HasValue?sample.p99Ms.Value.ToString("0.00"):"—",sample.maxMs.HasValue?sample.maxMs.Value.ToString("0.00"):"—",
+                app.settings.T("Slow frames","Долгие кадры"),sample.frameMs.HasValue?sample.slowFrames.ToString():"—");
         }
-        static Size Minimum(Rectangle work,double dpi)
+        void WindowLimits(Rectangle work,double dpi)
         {
-            return new Size(Math.Min(work.Width,(int)(780*dpi)),Math.Min(work.Height,(int)(570*dpi)));
+            MaximumSize=Size.Empty;
+            MinimumSize=new Size(Math.Min(work.Width,(int)((compact?410:780)*dpi)),Math.Min(work.Height,(int)(570*dpi)));
+            if(compact) MaximumSize=new Size(Math.Min(work.Width,(int)(524*dpi)),work.Height);
+        }
+        void SetCompact(bool enabled)
+        {
+            if(compact==enabled || WindowState==FormWindowState.Minimized)return;
+            var area=Screen.FromControl(this).WorkingArea;
+            double dpi=Display.Scale(Display.At(new XY(area.Left,area.Top)),1);
+            if(enabled)
+            {
+                restoreMaximized=WindowState==FormWindowState.Maximized;
+                if(restoreMaximized)WindowState=FormWindowState.Normal;
+                fullSize=Size;
+                fullDpi=dpi;
+            }
+            // Keep the settings side in place, even after moving the panel to another display.
+            int width=enabled?(int)(452*dpi):(int)Math.Round(fullSize.Width*dpi/fullDpi);
+            int height=enabled?Height:(int)Math.Round(fullSize.Height*dpi/fullDpi);
+            var target=new Rectangle(Bounds.Right-width,Top,width,height);
+            compact=enabled;
+            MaximizeBox=!enabled;
+            WindowLimits(area,dpi);
+            Bounds=app.test?target:Fit(area,target,MinimumSize);
+            if(!enabled && restoreMaximized)WindowState=FormWindowState.Maximized;
         }
         internal static Rectangle Fit(Rectangle area,Rectangle desired,Size minimum)
         {
@@ -122,7 +152,7 @@ namespace Hypr
             }
             var area=Screen.FromRectangle(target).WorkingArea;
             double dpi=Display.Scale(Display.At(new XY(area.Left,area.Top)),1);
-            MinimumSize=Minimum(area,dpi);
+            WindowLimits(area,dpi);
             if (WindowState==FormWindowState.Normal) Bounds=Fit(area,target,MinimumSize);
         }
         protected override bool ShowWithoutActivation { get { return app!=null && app.test; } }
@@ -170,6 +200,7 @@ namespace Hypr
         internal void Basic(Exception error)
         {
             if (IsDisposed || refreshBasic!=null) return;
+            if (compact)SetCompact(false);
             if(replayPage!=null)
             {
                 loading.Stop();
@@ -204,6 +235,8 @@ namespace Hypr
             var delayLabel=new Label {AutoSize=true};
             var delay=new NumericUpDown {Maximum=150,Increment=5,Name="followDelay"};
             panel.Controls.AddRange(new Control[]{title,language,hint,link,live,context,hotkey,startup,sizeLabel,size,delayLabel,delay});
+            var halo=new CheckBox {AutoSize=true,Name="diskOn"};
+            var liveHalo=new CheckBox {AutoSize=true,Name="liveHalo"};
             var release=new CheckBox {AutoSize=true,Name="releaseOn"};
             var pick=new CheckBox {AutoSize=true,Name="pickOn"};
             var pen=new CheckBox {AutoSize=true,Name="penOn"};
@@ -211,12 +244,15 @@ namespace Hypr
             var weight=new CheckBox {AutoSize=true,Name="weightOn"};
             var ctrlDrag=new CheckBox {AutoSize=true,Name="ctrlDragOn"};
             var volume=new CheckBox {AutoSize=true,Name="volumeOn"};
+            var linkDrag=new CheckBox {AutoSize=true,Name="linkDragOn"};
+            var systemZoom=new CheckBox {AutoSize=true,Name="systemZoomOn"};
+            var windowsKeys=new CheckBox {AutoSize=true,Name="shortcutsOn"};
+            var media=new CheckBox {AutoSize=true,Name="mediaOn"};
             var navigation=new CheckBox {AutoSize=true,Name="navigationOn"};
             var layout=new CheckBox {AutoSize=true,Name="languageOn"};
             var caps=new CheckBox {AutoSize=true,Name="capsOn"};
-            var selectAll=new CheckBox {AutoSize=true,Name="selectAllOn"};
             var find=new CheckBox {AutoSize=true,Name="findOn"};
-            var effects=new[] {release,weight,ctrlDrag,navigation,volume,layout,caps,selectAll,find,save,pick,pen};
+            var effects=new[] {halo,liveHalo,release,weight,ctrlDrag,linkDrag,systemZoom,navigation,volume,windowsKeys,media,layout,caps,find,save,pick,pen};
             var effectsTitle=new Label {AutoSize=true,Font=new Font(panel.Font,FontStyle.Bold),Margin=new Padding(3,14,3,4)};
             panel.Controls.Add(effectsTitle);
             panel.Controls.AddRange(effects);
@@ -246,6 +282,8 @@ namespace Hypr
                 size.AccessibleName=sizeLabel.Text=s.T("Dot diameter, px","Диаметр точки, пикс.");
                 delay.AccessibleName=delayLabel.Text=s.T("Follow delay, ms","Задержка движения, мс");
                 effectsTitle.Text=s.T("Effects","Эффекты");
+                halo.Text=s.T("Halo","Ореол"); halo.Checked=s.diskOn;
+                liveHalo.Text=s.T("Live halo","Живой ореол"); liveHalo.Checked=s.liveHalo; liveHalo.Enabled=s.diskOn;
                 release.Text=s.T("Bounce after dragging","Отскок после перетаскивания");
                 pick.Text=s.T("Adobe · Eyedropper","Adobe · Пипетка");
                 pen.Text=s.T("Adobe · Pen","Adobe · Перо");
@@ -253,10 +291,13 @@ namespace Hypr
                 weight.Text=s.T("Window weight","Вес окна"); weight.Checked=s.weightOn;
                 ctrlDrag.Text=s.T("Ctrl + drag","Перетаскивание с Ctrl"); ctrlDrag.Checked=s.ctrlDragOn;
                 volume.Text=s.T("Volume","Громкость"); volume.Checked=s.volumeOn;
+                linkDrag.Text=s.T("Create shortcut","Создание ярлыка"); linkDrag.Checked=s.linkDragOn;
+                systemZoom.Text=s.T("Ctrl + wheel","Масштаб с Ctrl"); systemZoom.Checked=s.systemZoomOn;
+                windowsKeys.Text=s.T("Windows shortcuts","Команды Windows"); windowsKeys.Checked=s.shortcutsOn;
+                media.Text=s.T("Media keys","Медиаклавиши"); media.Checked=s.mediaOn;
                 navigation.Text=s.T("Side buttons","Боковые кнопки"); navigation.Checked=s.navigationOn;
                 layout.Text=s.T("Keyboard language","Язык ввода"); layout.Checked=s.languageOn;
                 caps.Text=s.T("Caps Lock indicator","Индикатор Caps Lock"); caps.Checked=s.capsOn;
-                selectAll.Text=s.T("Select all","Выделить всё")+" · Ctrl+A"; selectAll.Checked=s.selectAllOn;
                 find.Text=s.T("Find","Поиск")+" · Ctrl+F"; find.Checked=s.findOn;
                 updates.Text=s.T("Check for updates automatically","Проверять обновления автоматически");
                 updates.Checked=s.checkUpdates;
@@ -281,13 +322,15 @@ namespace Hypr
                 s.language=language.SelectedIndex==1?"ru":"en";
                 s.enabled=live.Checked; s.context=context.Checked; s.hotkeyOn=hotkey.Checked; s.size=(double)size.Value;
                 s.followDelay=(int)delay.Value;
+                s.diskOn=halo.Checked; s.liveHalo=liveHalo.Checked;
                 s.releaseOn=release.Checked; s.pickOn=pick.Checked;
                 s.penOn=pen.Checked;
                 s.checkUpdates=updates.Checked;
                 s.saveOn=save.Checked; s.weightOn=weight.Checked;
                 s.ctrlDragOn=ctrlDrag.Checked; s.volumeOn=volume.Checked;
+                s.linkDragOn=linkDrag.Checked; s.systemZoomOn=systemZoom.Checked; s.shortcutsOn=windowsKeys.Checked; s.mediaOn=media.Checked;
                 s.navigationOn=navigation.Checked; s.languageOn=layout.Checked; s.capsOn=caps.Checked;
-                s.selectAllOn=selectAll.Checked; s.findOn=find.Checked;
+                s.findOn=find.Checked;
                 app.Apply(s); app.Send();
             };
             live.Click+=change; context.Click+=change; hotkey.Click+=change; size.ValueChanged+=change;
@@ -329,6 +372,7 @@ namespace Hypr
                 {
                     case "ready": loading.Stop(); ready=true; app.Send(); break;
                     case "diagnostics": if(ready)Watch(message.enabled==true); break;
+                    case "compact": if(ready && message.enabled.HasValue)SetCompact(message.enabled.Value); break;
                     case "scrollRail":
                         scrollRail=message.bounds;
                         app.SetWindow(Handle);
@@ -387,11 +431,11 @@ namespace Hypr
                 if(m.type=="presetRemove"){store.Remove(m.data);app.SetProfiles(store);note=s.T("Preset deleted","Пресет удалён");}
                 if(m.type=="assignProfile")
                 {
-                    store.Assign(m.data,m.kind);
+                    store.Assign(m.data,m.kind,m.muted);
                     app.SetProfiles(store);
-                    note=string.IsNullOrEmpty(m.kind)?s.T("Using global settings","Действуют общие настройки"):
+                    note=m.kind==null?s.T("Using global settings","Действуют общие настройки"):
                         SystemPolicy.Matches(s.excluded,m.data)?s.T("Profile saved. The app is excluded.","Профиль сохранён. Приложение в исключениях."):
-                        s.T("Profile assigned","Профиль назначен");
+                        s.T("Profile saved","Профиль сохранён");
                 }
                 if(m.type=="presetImport" && !app.test)
                 {
@@ -412,7 +456,8 @@ namespace Hypr
                         note=s.T("File saved","Файл сохранён");
                     }
                 }
-                Send(json.Serialize(new {type="presets",items=store.items,note=note,capture=EyeSampler.Supported,assigned=m.type=="assignProfile"}));
+                Send(json.Serialize(new {type="presets",items=store.items,muted=store.muted,effectIds=Presets.EffectIds,
+                    note=note,capture=EyeSampler.Supported,assigned=m.type=="assignProfile"}));
             }
             catch(Exception e) { Send(app.prefs.json.Serialize(new {type="presets",note=s.T("Could not complete the action. ","Не удалось выполнить действие. ")+e.Message})); }
         }

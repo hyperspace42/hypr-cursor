@@ -536,12 +536,26 @@ namespace Hypr
             return join;
         }
 
+        // Bend the two arms of the copy badge into one arrowhead without moving its center.
+        static StrokePose ShortcutArrow(ref StrokePose arm,ref StrokePose post,double amount)
+        {
+            double x=(arm.x+arm.a)*.5,y=(post.y+post.b)*.5;
+            double dx=(arm.a-arm.x)*.5*amount,dy=(post.b-post.y)*.5*amount;
+            arm.x+=.27*dx;arm.a-=.20*dx;arm.y=arm.b=y-.80*dy;
+            post.y+=.20*dy;post.b-=.27*dy;post.x=post.a=x+.80*dx;
+            var tail=arm;
+            tail.x=x-.93*dx;tail.y=y+.93*dy;
+            tail.a=post.x;tail.b=arm.y;
+            return tail;
+        }
+
         void AdjustBead(ref StrokePose bead,double dots,double pressure,double stride)
         {
             double side=Math.Sign(bead.a),lead=Clamp(side*motion.scrub);
             double weight=Smooth((dots-.72)/.28)*pressure;
-            bead.w*=1+.26*lead*weight;
-            double gap=.30*stride*weight,pull=Smooth(stride)*lead*weight;
+            double give=Smooth(-stride)*lead*weight;
+            bead.w*=1+.26*lead*weight+.08*give;
+            double gap=.30*stride*weight-.09*give,pull=Smooth(stride)*lead*weight;
             bead.x+=side*(gap+.10*pull);
             bead.a+=side*(gap+1.25*pull);
         }
@@ -806,6 +820,12 @@ namespace Hypr
                             stroke.w=Lerp(stroke.w,.69,closed)-.22*splitRail*open*(1-open);
                         }
                     }
+                    if(shape.family=="hand" && !badge)
+                    {
+                        var v=motion.springValues;
+                        double spacing=1+.8*contact*(v.xx+v.yy)*settings.otherDeform*.01;
+                        stroke.x*=spacing;stroke.a*=spacing;
+                    }
                     if(dragMark)StretchDrag(ref stroke,tool=="prCursorID-5",1,tool=="aeLayerMove");
                     else if(crossing)
                     {
@@ -883,6 +903,11 @@ namespace Hypr
                         stroke.y=stroke.b=Lerp(-bead.y,stroke.y,split);
                         stroke.w*=split;
                     }
+                    if(tool=="prCursorID-5" && k==shape.split+1 && count>1 && strokes[count-1].badge && motion.actions.link>0)
+                    {
+                        var tail=ShortcutArrow(ref strokes[count-1],ref stroke,motion.actions.link);
+                        strokes[count++]=tail;
+                    }
                     if(stroke.w>0 || typing>0 || shape.family=="orbit" && k==0)strokes[count++]=stroke;
                 }
             }
@@ -902,7 +927,7 @@ namespace Hypr
             if(last>0)count=BridgeStrokes(last,count,t,pressure,.7*Clamp(motion.springValues.pressure),travel);
             if((tx!=0 || ty!=0) && visible>0)
             {
-                double weight=visible*Norm(tx,ty),x=3.45*visible*tx,y=3.45*visible*ty;
+                double weight=visible*Clamp(1.45*Norm(tx,ty)),x=3.45*visible*tx,y=3.45*visible*ty;
                 strokes[count++]=new StrokePose{a=x,b=y,w=.34*weight,tint=1};
                 strokes[count++]=new StrokePose{x=x,y=y,a=x,b=y,w=.71*weight,tint=1};
             }
@@ -1033,7 +1058,7 @@ namespace Hypr
                     brush.square=w*square;
                     if(carried>0)
                     {
-                        brush.wheel=new WheelColor(1-2*Clamp(p.reverse),motion.rush);
+                        brush.wheel=new WheelColor(1-2*Clamp(p.reverse),motion.rush,WheelLag());
                         brush.flow=carried*w;
                         brush.sample=accent;
                         brush.ramp=carried;
