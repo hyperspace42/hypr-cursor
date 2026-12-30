@@ -2,7 +2,7 @@
 
 A small animated pointer for Windows 10 and 11. The dot stretches as you scroll, splits into three beads as you type and samples the color under the After Effects eyedropper. The click stays at the center.
 
-[**Download 3.6 for Windows x64**](https://github.com/hyperspace42/hypr-cursor/releases/download/v3.6.0/hypr-Cursor-3.6.0-Windows-x64.zip) · [Release notes](https://github.com/hyperspace42/hypr-cursor/releases/tag/v3.6.0) · [User guide](docs/guide.md) · [Build and test](#build-and-test)
+[**Download 3.6.1 for Windows x64**](https://github.com/hyperspace42/hypr-cursor/releases/download/v3.6.1/hypr-Cursor-3.6.1-Windows-x64.zip) · [Release notes](https://github.com/hyperspace42/hypr-cursor/releases/tag/v3.6.1) · [User guide](docs/guide.md) · [Build and test](#build-and-test)
 
 ## Windows and browsers
 

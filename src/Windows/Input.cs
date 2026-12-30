@@ -299,8 +299,7 @@ namespace Hypr
             if (hidden && !hiddenByTyping && now>=graceEnd) return false;
             previous=input.kind=="text" || input.kind=="dot" || Motion.AdobeText(input.kind) ? input.kind : null;
             // AE may keep the temporary hand for a few frames after middle-button release.
-            panHand=input.kind=="aeHand" && (input.middle || panHand && root==window && foreground==focus &&
-                point.x==input.p.x && point.y==input.p.y);
+            panHand=input.kind=="aeHand" && (input.middle || panHand && root==window && foreground==focus);
             if(panHand && aeTool=="aeHand")aeTool=null;
             root=window; foreground=focus; point=input.p;
             return true;

@@ -413,6 +413,7 @@ namespace Hypr
                     for(int i=0;i<4+delay;i++)
                     {
                         hand.middle=i<4;
+                        if(i==4 && pan!=0)hand.p=p=new XY(p.x+1,p.y);
                         history.ResolveTool("aeHand",false,panel,p,time+=8,quiet:false);
                         history.Accept(hand,false,panel,panel,time);
                     }
