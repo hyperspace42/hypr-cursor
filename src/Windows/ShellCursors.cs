@@ -273,6 +273,14 @@ namespace Hypr
             bool drag=down || dragging || layerDrag;
             Effect glyph=drag && kind==null ? Identify(info.cursor) : Effect.Other;
             if(glyph==Effect.Arrow && !archive && source==0)glyph=Effect.Other;
+            bool missing=info.flags==0 || glyph==Effect.Empty || glyph==Effect.Transparent;
+            // OLE may retain the last cursor handle while hiding it, even for a drag from an unknown source.
+            if (dragging && missing)
+            {
+                MissingPointer=true;
+                kind=down && s.context && now<copyUntil ? "prCursorID-5" : "dot";
+                return true;
+            }
             if ((info.cursor!=IntPtr.Zero && info.cursor==forbidden) || glyph==Effect.Forbidden)
             {
                 emptySince=-1; copyUntil=0; dragging=layerDrag=false;
@@ -281,7 +289,6 @@ namespace Hypr
                 return true;
             }
             if (!drag) return true;
-            bool missing=info.flags==0 || glyph==Effect.Empty || glyph==Effect.Transparent;
             if (!missing) emptySince=-1;
             // AE uses the dashed OLE move arrow, then can hide it for the rest of a stationary hold.
             layerDrag=s.context && s.aeOn && root!=IntPtr.Zero && root==pressRoot &&
@@ -327,7 +334,7 @@ namespace Hypr
                 return true;
             }
             if (glyph==Effect.Copy || glyph==Effect.Move) glyph=Effect.File;
-            if (source==0) return glyph!=Effect.File && glyph!=Effect.Transparent;
+            if (source==0) { dragging=false; return glyph!=Effect.File && glyph!=Effect.Transparent; }
             moved|=Math.Abs(info.point.x-origin.x)>=dx || Math.Abs(info.point.y-origin.y)>=dy;
             if (!moved && !missing) return kind!=null;
             // An opaque, unfamiliar application cursor must keep its own semantics.
@@ -495,9 +502,22 @@ namespace Hypr
                         if(shell.Allow(options,info,IntPtr.Zero,IntPtr.Zero,true,ref kind,0,premiere?"pr":null)!=(expected!=null) ||
                             kind!=expected || shell.MissingPointer)
                             throw new InvalidOperationException("Windows drag cursor "+id+" at "+side);
+                        if(enabled && (plus || id==4 || id==7))
+                        {
+                            foreach(var retained in new[]{info.cursor,IntPtr.Zero})
+                            {
+                                kind=null;
+                                var gap=new Pointers.Info{point=info.point,cursor=retained,flags=0};
+                                if(!shell.Allow(options,gap,IntPtr.Zero,IntPtr.Zero,true,ref kind,500) || kind!="dot" || !shell.MissingPointer)
+                                    throw new InvalidOperationException("Hidden drag "+id+" from source "+source);
+                            }
+                            kind=null;
+                            if(!shell.Allow(options,info,IntPtr.Zero,IntPtr.Zero,true,ref kind,510) || kind!=expected || shell.MissingPointer)
+                                throw new InvalidOperationException("Drag did not recover "+id);
+                        }
                         if(plus && enabled)
                         {
-                            foreach(double ms in new[]{10,42,90})
+                            foreach(double ms in new[]{520,552,600})
                             {
                                 kind=null;
                                 if(!shell.Allow(options,info,IntPtr.Zero,IntPtr.Zero,false,ref kind,ms) || kind!="dot" || shell.MissingPointer)

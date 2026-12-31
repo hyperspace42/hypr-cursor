@@ -43,7 +43,13 @@ namespace Hypr
         [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd,int relation);
         [StructLayout(LayoutKind.Sequential)] struct Rect { public int l,t,r,b; }
         [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd,out Rect rect);
+        [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr hwnd,IntPtr key,out byte alpha,out int flags);
+        [DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr hwnd,out Rect box);
+        [DllImport("user32.dll")] static extern int GetWindowRgn(IntPtr hwnd,IntPtr region);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int left,int top,int right,int bottom);
+        [DllImport("gdi32.dll")] static extern bool PtInRegion(IntPtr region,int x,int y);
         [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd,int attribute,out int value,int size);
+        [DllImport("dwmapi.dll",EntryPoint="DwmGetWindowAttribute")] static extern int FrameBounds(IntPtr hwnd,int attribute,out Rect bounds,int size);
         [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd,StringBuilder name,int limit);
         [DllImport("kernel32.dll",EntryPoint="RtlZeroMemory")] static extern void Clear(IntPtr dest, UIntPtr bytes);
 
@@ -182,50 +188,78 @@ namespace Hypr
         internal static bool Covers(IntPtr h,XY p)
         {
             Rect r;
-            return IsWindowVisible(h) && GetWindowRect(h,out r) && p.x>=r.l && p.x<r.r && p.y>=r.t && p.y<r.b && !Cloaked(h);
+            if (!IsWindowVisible(h) || !GetWindowRect(h,out r) || p.x<r.l || p.x>=r.r || p.y<r.t || p.y>=r.b || Cloaked(h))
+                return false;
+            // Click-through alone says nothing about opacity. Unknown per-pixel surfaces still count.
+            byte alpha; int flags;
+            if (GetLayeredWindowAttributes(h,IntPtr.Zero,out alpha,out flags) && (flags&2)!=0 && alpha==0) return false;
+            Rect bounds;
+            // GetWindowRect includes invisible resize margins. Keep the original origin for the window region.
+            if (FrameBounds(h,9,out bounds,16)==0 && bounds.r>bounds.l && bounds.b>bounds.t &&
+                (p.x<bounds.l || p.x>=bounds.r || p.y<bounds.t || p.y>=bounds.b)) return false;
+            int shape=GetWindowRgnBox(h,out bounds), x=p.x-r.l, y=p.y-r.t;
+            if (shape==0) return true; // No explicit clip or unavailable.
+            if (x<bounds.l || x>=bounds.r || y<bounds.t || y>=bounds.b) return false;
+            if (shape!=3) return true; // Only a complex region needs a temporary GDI object.
+            IntPtr region=CreateRectRgn(0,0,0,0);
+            if (region==IntPtr.Zero) return true;
+            try { return GetWindowRgn(h,region)==0 || PtInRegion(region,x,y); }
+            finally { DeleteObject(region); }
         }
+        // Hidden windows count in GW_HWNDPREV. Stay bounded if the stack changes during traversal.
+        const int StackLimit=4096;
         internal bool AboveMenu(IntPtr h)
         {
-            for (int i=0;i<256 && h!=IntPtr.Zero;i++)
+            for (int i=0;i<StackLimit && h!=IntPtr.Zero;i++)
             {
                 h=GetWindow(h,3);
                 if (h==Handle) return true;
             }
             return false;
         }
+        internal IntPtr Blocker { get; private set; }
         bool Behind(IntPtr target,XY point)
         {
+            Blocker=IntPtr.Zero;
             IntPtr h=Handle;
-            for (int i=0;i<256;i++)
+            for (int i=0;i<StackLimit;i++)
             {
                 h=GetWindow(h,3); // GW_HWNDPREV
                 if (h==IntPtr.Zero) return false;
-                if (h==target || Covers(h,point)) return true;
+                if (h==target || Covers(h,point)) { Blocker=h; return true; }
             }
             return true;
         }
-        internal bool EnsureAbove(IntPtr root,XY point,double now)
+        internal bool CheckOrder(IntPtr root,XY point)
         {
-            if (!IsWindowVisible(Handle))
-            {
-                lastRoot=IntPtr.Zero;
-                if (!SetWindowPos(Handle,(IntPtr)(-1),0,0,0,0,0x53) || !IsWindowVisible(Handle)) return false;
-                visible=true;
-            }
-            IsShell(root);
             if (Behind(root,point))
             {
                 lastRoot=IntPtr.Zero;
+                // A successful raise can still leave us behind. Retry without SWP_SHOWWINDOW.
                 if (!SetWindowPos(Handle,(IntPtr)(-1),0,0,0,0,0x13) || Behind(root,point)) return false;
             }
+            IsShell(root);
+            return !menu || root!=classRoot || AboveMenu(root);
+        }
+        internal bool EnsureAbove(IntPtr root,double now)
+        {
+            if (!visible) return false;
+            // A late position sample can move the layer after the frame was drawn.
+            XY point=location;
+            if (!IsWindowVisible(Handle))
+            {
+                lastRoot=IntPtr.Zero;
+                if (!CheckOrder(root,point) || !SetWindowPos(Handle,(IntPtr)(-1),0,0,0,0,0x53) || !IsWindowVisible(Handle)) return false;
+                visible=true;
+            }
+            if (!CheckOrder(root,point)) return false;
             if (root!=lastRoot || now>=checkVisibility)
             {
                 if (Cloaked(Handle)) return false;
                 checkVisibility=now+100;
             }
             lastRoot=root;
-            // Only hide the system cursor over a menu when our own layer is confirmed above it.
-            return !menu || root!=classRoot || AboveMenu(root);
+            return true;
         }
         internal void Hide()
         {

@@ -46,6 +46,11 @@ namespace Hypr
             int id;
             return ids.TryGetValue(cursor,out id) && MenuPointer.Supported(id) ? id : 0;
         }
+        internal int CoveredRole(Info info,Settings s,IntPtr blocker)
+        {
+            // Only borrow a visible stock arrow. A private pointer can have the same pixels.
+            return s.enabled && s.coveredDot && blocker!=IntPtr.Zero && info.flags==1 && MenuRole(info.cursor)==32512 ? 32512 : 0;
+        }
         IntPtr shellCopy;
         string shellKind;
         internal string ShellCopy(IntPtr cursor)
@@ -116,7 +121,7 @@ namespace Hypr
         XY point;
         IntPtr root, foreground;
         double lastKey=double.NegativeInfinity;
-        double graceEnd;
+        double graceEnd,neutralEnd;
         bool hiddenByTyping, picked, penDrag;
         string aeTool;
         IntPtr aePanel;
@@ -245,7 +250,7 @@ namespace Hypr
 
         internal void Clear()
         {
-            visible=aeTool=null; graceEnd=0;
+            visible=aeTool=null; graceEnd=neutralEnd=0;
             canRest=cepValue=toolDown=panHand=false;
             cameraUntil=playbackUntil=0;
             numberPressed=false;
@@ -272,13 +277,20 @@ namespace Hypr
                 // A stale task indicator would outlive the operation.
                 visible=kind=="busy" || kind=="working" ? null : kind;
                 // AE can hide the pointer for ~155 ms while swapping a numeric editor.
-                graceEnd=now+(kind=="text" && numberPanel!=IntPtr.Zero ? 220 : 90);
+                neutralEnd=now+90;
+                graceEnd=kind=="text" && numberPanel!=IntPtr.Zero ? now+220 : neutralEnd;
                 return kind;
             }
             // Shell menus sometimes report no cursor between two valid samples.
             // A real custom pointer or touch suppression must always take over immediately.
             if (info.flags!=0 && !(info.flags==1 && info.cursor==IntPtr.Zero)) return null;
             if (retain) return previous ?? "dot";
+            if (visible!=null && (root!=window || foreground!=focus))
+            {
+                // Bridge a short gap without carrying an editor tool or its extended timeout into another app.
+                visible="dot";
+                graceEnd=neutralEnd;
+            }
             return now<graceEnd ? visible : previous;
         }
 
@@ -292,9 +304,10 @@ namespace Hypr
             else if(!cepValue && Motion.Slider(input.kind) && (input.taps&1)!=0)numberPressed=true;
             if(input.escape && Pen(aeTool)) { aeTool=null;penDrag=false; }
             if(Picker(input.kind) && (input.taps&1)!=0)picked=true;
-            bool button=input.taps!=0 || (input.wheel!=0 && !input.editing && now-lastKey>=180) || input.left || input.middle;
+            bool button=input.cancelTyping || input.taps!=0 || (input.wheel!=0 && !input.editing && now-lastKey>=180) || input.left || input.middle;
             if (button) EndTyping();
-            else if (input.chars>0 || input.shortcut!=null || input.editing || (input.activity && previous!=null)) lastKey=now;
+            // Mouse reports and media keys also count as activity. They must not pin a hidden video pointer.
+            else if (input.chars>0 || input.shortcut!=null || input.editing) lastKey=now;
             hiddenByTyping=hidden && (hiddenByTyping || now-lastKey<=160 || (typing && foreground==focus && !button));
             if (hidden && !hiddenByTyping && now>=graceEnd) return false;
             previous=input.kind=="text" || input.kind=="dot" || Motion.AdobeText(input.kind) ? input.kind : null;

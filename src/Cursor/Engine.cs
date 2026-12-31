@@ -13,8 +13,9 @@ namespace Hypr
         [DllImport("Magnification.dll")] static extern bool MagInitialize();
         [DllImport("Magnification.dll")] static extern bool MagUninitialize();
         [DllImport("Magnification.dll")] static extern bool MagShowSystemCursor(bool show);
-        readonly EventWaitHandle hidden;
+        readonly EventWaitHandle hidden,released;
         readonly Process guard;
+        internal int GuardId { get { return guard.Id; } }
         readonly MenuPointer menu;
         int menuRole;
         bool active;
@@ -24,24 +25,45 @@ namespace Hypr
             T=translate??((en,ru)=>en);
             string token=Guid.NewGuid().ToString("N");
             hidden=new EventWaitHandle(false,EventResetMode.ManualReset,token);
-            menu=new MenuPointer(token);
-            using (var ready=new EventWaitHandle(false,EventResetMode.ManualReset,token+"-ready"))
+            released=new EventWaitHandle(false,EventResetMode.ManualReset,token+"-released");
+            try
             {
-                guard=Process.Start(new ProcessStartInfo(Application.ExecutablePath,
-                    "--guard "+Process.GetCurrentProcess().Id+" "+token) { UseShellExecute=false, CreateNoWindow=true });
-                if (!ready.WaitOne(5000) || guard.HasExited || !MagInitialize())
-                    throw new InvalidOperationException(T("Could not start cursor protection.","Не удалось запустить безопасное управление курсором."));
+                menu=new MenuPointer(token);
+                using (var parent=Process.GetCurrentProcess())
+                using (var ready=new EventWaitHandle(false,EventResetMode.ManualReset,token+"-ready"))
+                {
+                    guard=Process.Start(new ProcessStartInfo(Application.ExecutablePath,
+                        "--guard "+parent.Id+" "+token) { UseShellExecute=false, CreateNoWindow=true });
+                    if (!ready.WaitOne(5000) || guard.HasExited || !MagInitialize())
+                        throw new InvalidOperationException(T("Could not start cursor protection.","Не удалось запустить безопасное управление курсором."));
+                }
+            }
+            catch
+            {
+                try { if(menu!=null)menu.Dispose(); }
+                finally { ReleaseGuard(); }
+                throw;
+            }
+        }
+        sealed class ParentExit : WaitHandle
+        {
+            internal ParentExit(Process process)
+            {
+                SafeWaitHandle=new Microsoft.Win32.SafeHandles.SafeWaitHandle(process.Handle,false);
             }
         }
         internal static void Guard(string parent,string token)
         {
             using (var p=Process.GetProcessById(int.Parse(parent)))
+            using (var exit=new ParentExit(p))
+            using (var released=EventWaitHandle.OpenExisting(token+"-released"))
             using (var flag=EventWaitHandle.OpenExisting(token))
             using (var ready=EventWaitHandle.OpenExisting(token+"-ready"))
             using (var recovery=new MenuPointer(token,true))
             {
                 ready.Set();
-                p.WaitForExit();
+                // A failed renderer can stop while the tray and its parent process stay alive.
+                WaitHandle.WaitAny(new WaitHandle[]{exit,released});
                 if (flag.WaitOne(0) && MagInitialize())
                 {
                     MagShowSystemCursor(true);
@@ -72,10 +94,18 @@ namespace Hypr
             menuRole=role;
             menu.Update(role,s,scale);
         }
+        void ReleaseGuard()
+        {
+            released.Set();
+            released.Dispose();
+            hidden.Dispose();
+            if(guard!=null)
+                using(guard)guard.WaitForExit(1000);
+        }
         public void Dispose()
         {
             try { using(menu) Cover(false); }
-            finally { MagUninitialize(); hidden.Dispose(); guard.Dispose(); }
+            finally { MagUninitialize(); ReleaseGuard(); }
         }
     }
 
@@ -436,7 +466,7 @@ namespace Hypr
                             if (now>=checkGuard) { visibility.CheckGuard(); checkGuard=now+1000; }
                             Input f=new Input {screenshot=mouse.ScreenshotPressed(s)};
                             int menuRole=0;
-                            bool video=false,paused=true,localPointer=false;
+                            bool video=false,paused=true,localPointer=false,desktop=false;
                             IntPtr target=IntPtr.Zero, root=IntPtr.Zero, focus=IntPtr.Zero;
                             Pointers.Info info=new Pointers.Info();
                             bool positionChanged=false;
@@ -452,12 +482,17 @@ namespace Hypr
                                 IntPtr window=Interlocked.CompareExchange(ref studio,IntPtr.Zero,IntPtr.Zero);
                                 target=WindowFromPoint(f.p);
                                 root=GetAncestor(target,2);
+                                positionChanged=f.p.x!=previous.x || f.p.y!=previous.y;
+                                if (blocked!=IntPtr.Zero && (root!=blocked || positionChanged &&
+                                    scene.pointer.Blocker!=IntPtr.Zero && !Layer.Covers(scene.pointer.Blocker,f.p)))
+                                    blocked=IntPtr.Zero;
                                 focus=GetForegroundWindow();
                                 var panel=info.flags==1 && info.cursor!=IntPtr.Zero ?
                                     shell.NativePanel(root,focus,f.p) : ShellCursors.Panel.Desktop;
                                 paused=policy.Pause(s,root,focus,now);
                                 if(!paused)s=policy.Active;
                                 localPointer=!(EyeSampler.Supported && (s.hideScreenshots || s.hideVideo)) && InsideStudio(window,root,f.p);
+                                desktop=!paused && !localPointer && panel==ShellCursors.Panel.Desktop;
                                 if(!paused && (panel==ShellCursors.Panel.Shell || panel==ShellCursors.Panel.Overlay))
                                     menuRole=shapes.MenuRole(info.cursor);
                                 if(!paused && panel==ShellCursors.Panel.Overlay && kind==null && !f.left)
@@ -523,7 +558,6 @@ namespace Hypr
                                     scene.pointer.visible && panel==ShellCursors.Panel.Desktop && (info.flags&~1)==0 &&
                                     mouse.browser.Video(root,focus,f.p))
                                     video=info.flags==0 || info.cursor==IntPtr.Zero || kind==null && !adobe.Visible(info.cursor);
-                                positionChanged=f.p.x!=previous.x || f.p.y!=previous.y;
                                 if(positionChanged || f.activity)fastUntil=now+180;
                                 previous=f.p;
                             }
@@ -545,15 +579,19 @@ namespace Hypr
                             f.volume=volume.Read(s.enabled && s.context && s.volumeOn && !s.reduced,now);
                             double hz=display.refresh>0?Math.Round(display.refresh):120;
                             bool presented=false;
+                            // Frame shows the layer. Check hidden retries first so the native arrow never gets a flashing dot.
+                            bool ready=f.kind!=null && (scene.pointer.visible || shell.MissingPointer || scene.pointer.CheckOrder(root,f.p));
                             if (f.kind==null)
                             {
                                 scene.Capture(s,now,f.screenshot);
+                                if (desktop && blocked!=IntPtr.Zero && root==blocked && now<retry)
+                                    menuRole=shapes.CoveredRole(info,s,scene.pointer.Blocker);
                                 visibility.Menu(menuRole,s,display.scale);
                                 visibility.Cover(false);
-                                if(!video || !scene.ShrinkVideo(f.p,now,hz,out presented) || !scene.pointer.EnsureAbove(root,f.p,now))
+                                if(!video || !scene.ShrinkVideo(f.p,now,hz,out presented) || !scene.pointer.EnsureAbove(root,now))
                                 { scene.Hide(); mouse.Clear(mouse.browser.CanResume(root,now)); history.Clear(); }
                             }
-                            else
+                            else if (ready)
                             {
                                 if (s.context && !shell.MissingPointer && !f.snipping)
                                     mouse.Refine(ref f,target,f.kind=="move" && AdobeEnabled(s,mouse.AdobeApp(root)));
@@ -572,8 +610,11 @@ namespace Hypr
                                         Display.At(latest.point)==display.monitor)
                                         scene.Relocate(latest.point,s.followRipple);
                                 }
-                                // SysDragImage is transparent to WindowFromPoint but can still cover the pointer.
-                                if (scene.pointer.EnsureAbove(root,f.p,now))
+                            }
+                            if (f.kind!=null)
+                            {
+                                // Verify again after presenting before hiding the system pointer.
+                                if (ready && scene.pointer.EnsureAbove(root,now))
                                 {
                                     if(f.language!=null)mouse.LanguageShown();
                                     blocked=IntPtr.Zero;
@@ -583,7 +624,8 @@ namespace Hypr
                                 else
                                 {
                                     // Keep the native dot until the overlay is confirmed above the panel again.
-                                    visibility.Menu(menuRole,s,display.scale);
+                                    int fallback=desktop ? shapes.CoveredRole(info,s,scene.pointer.Blocker) : menuRole;
+                                    visibility.Menu(fallback,s,display.scale);
                                     visibility.Cover(false);
                                     if (!shell.MissingPointer)
                                     {
@@ -599,7 +641,8 @@ namespace Hypr
                             bool saving=s.enabled && policy.Saving(s,now);
                             var meter=diagnostics;
                             if(meter!=null)meter.Tick(presented,scene.pointer.visible,quiet,display.refresh,
-                                !saving && (positionChanged || animating));
+                                !saving && (positionChanged || animating),
+                                !paused && !localPointer && blocked!=IntPtr.Zero && root==blocked && now<retry ? scene.pointer.Blocker : IntPtr.Zero);
                             clock.Wait(!s.enabled?20:SystemPolicy.Rate(rate,saving,quiet),quiet,s.enabled && !quiet && !saving);
                         }
                     }

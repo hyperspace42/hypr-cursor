@@ -17,6 +17,8 @@ namespace Hypr
         {
             var pointers = new Pointers();
             var info = new Pointers.Info { size = Marshal.SizeOf(typeof(Pointers.Info)), flags = 1 };
+            var fallback=new Settings{coveredDot=true};
+            IntPtr panel=(IntPtr)1;
             double angle;
             Action<int, string, double> verify = (id, kind, expected) =>
             {
@@ -25,6 +27,7 @@ namespace Hypr
                 Check(pointers.Identify(info, out angle) == kind && Math.Abs(angle - expected) < 1e-8, "cursor " + id);
                 Check(pointers.IsCross(info)==(id==32515),"stock selection cursor "+id);
                 Check(pointers.MenuRole(info.cursor)==(kind=="dot" || kind=="link" || kind=="text" ? id : 0),"shell role "+id);
+                Check(pointers.CoveredRole(info,fallback,panel)==(id==32512?id:0),"only a covered stock arrow "+id);
             };
             Check(SystemPolicy.SnippingHost("snippingtool.exe") && SystemPolicy.SnippingHost("ScreenClippingHost.exe") &&
                 !SystemPolicy.SnippingHost("Editor.exe"),"limit selection to Windows capture hosts");
@@ -38,12 +41,16 @@ namespace Hypr
             {
                 info.cursor = unknown;
                 Check(pointers.Identify(info, out angle) == null, "custom or missing handle");
+                Check(pointers.CoveredRole(info,fallback,panel)==0,"keep private cursors when covered");
             }
             info.cursor = LoadCursor(IntPtr.Zero, (IntPtr)32512);
+            Check(pointers.CoveredRole(info,new Settings(),panel)==0 && pointers.CoveredRole(info,fallback,IntPtr.Zero)==0 &&
+                pointers.CoveredRole(info,fallback.Toggle(),panel)==0,"fallback requires opt-in, an enabled pointer and a covering window");
             foreach (int flags in new[] { 0, 2, 3 })
             {
                 info.flags = flags;
                 Check(pointers.Identify(info, out angle) == null, "hidden/suppressed flags " + flags);
+                Check(pointers.CoveredRole(info,fallback,panel)==0,"leave hidden and touch-suppressed cursors alone");
             }
         }
 
@@ -865,6 +872,7 @@ namespace Hypr
             {
                 info.point.x++;
                 kind=history.Candidate(null,info,tray,tray,ms);
+                if(ms<90)Check(kind=="dot","neutral cursor across a hidden window handoff");
                 bool show=kind!=null && history.Accept(new Input{kind=kind,p=info.point,activity=true},true,tray,tray,ms);
                 Check(show==(ms<90),"bounded shell gap "+ms);
             }
@@ -875,6 +883,17 @@ namespace Hypr
             info.flags=1; info.cursor=(IntPtr)123;
             Check(Engine.ShellFallback(info,true)==null,"custom on taskbar");
             Check(history.Candidate(null,info,tray,tray,112)==null,"custom during shell gap");
+            history.Clear();
+            info.cursor=IntPtr.Zero;
+            history.Candidate("aePen",info,desktop,desktop,0);
+            history.Accept(new Input{kind="aePen",p=info.point},false,desktop,desktop,0);
+            Check(history.Candidate(null,info,tray,desktop,4)=="dot","don't carry a pen into a different window");
+            history.Candidate("dot",info,tray,tray,0);
+            history.Accept(new Input{kind="dot",p=info.point},false,tray,tray,0);
+            Check(history.Accept(new Input{kind="dot",p=info.point,activity=true},true,tray,tray,8),"short hidden gap");
+            Check(!history.Accept(new Input{kind="dot",p=info.point},true,tray,tray,91),"media key must not keep video pointer visible");
+            Check(history.Accept(new Input{kind="text",p=info.point,editing=true},true,tray,tray,100),"hidden typing");
+            Check(!history.Accept(new Input{kind="text",p=info.point,cancelTyping=true},true,tray,tray,115,true),"cancel hidden typing");
             foreach(string transient in new[]{"busy","working"})
             {
                 history.Candidate(transient,info,desktop,desktop,120);

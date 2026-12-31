@@ -12,6 +12,8 @@ A small animated pointer for Windows 10 and 11. The dot stretches as you scroll,
 
 ## What's new in 3.6
 
+**3.6.2** fixes cursor flicker under overlapping windows. It also keeps the pointer visible during file drags and clears stale tool icons when you switch apps. [Troubleshoot a covered cursor](docs/guide.md#diagnostics).
+
 - **Press Enter.** The dot, link and caret compress and spring back. While typing, the two outer beads hop toward the center and return. Preview all four under **Windows → Reactions → Keys → Confirm**.
 - **Try the new mouse gestures.** Middle-click opens the dot into a ring. Turn on **Live halo** in **Shape & halo** to let the halo stretch and follow your movement. In Telegram Desktop, FAgram and AyuGram, **Ctrl + wheel** shows fast scrolling.
 - **See Windows shortcuts and media controls.** **Win+Shift+S** shows a crosshair during area selection. **Win+V** opens a row of dots. Hold a volume key and the arcs stay open while Windows waits to repeat it.
@@ -64,6 +66,8 @@ Save a style in **Presets → My presets**. Open **App profiles**, choose an EXE
 ## Compatibility and privacy
 
 Browser reactions use Windows signals without an extension. Adobe tool recognition varies by version and panel. If a tool looks wrong, [map its pointer](docs/guide.md#if-the-wrong-tool-appears). Windows may show a static dot over Start and taskbar menus.
+
+If you see the Windows arrow instead of the animated cursor, open **System → Diagnostics** and move the pointer over the affected area. The panel can identify an app covering the cursor. Turn on **System → Static dot when covered** to use your dot in place of the arrow while that window stays on top. See [how the fallback works](docs/guide.md#diagnostics).
 
 The typing indicator counts keystrokes. Letter shortcuts can trigger it in some apps. hypr Cursor does not store typed text or read clipboard contents.
 

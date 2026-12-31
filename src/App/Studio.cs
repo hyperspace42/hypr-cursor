@@ -100,6 +100,8 @@ namespace Hypr
             var sample=diagnostics.Read();
             if(basicReadout==null)
                 Send(app.prefs.json.Serialize(new {type="diagnostics",sample=sample}));
+            else if(!String.IsNullOrEmpty(sample.blocker))
+                basicReadout.Text=app.settings.T("Window above the cursor","Окно поверх курсора")+"\n"+sample.blocker;
             else basicReadout.Text=String.Format("{0:0} FPS  ·  {1} ms  ·  CPU {2:0.0}%  ·  {3:0.0} MiB\nP99 {4} ms  ·  Max {5} ms  ·  {6} {7}",
                 sample.fps,sample.frameMs.HasValue?sample.frameMs.Value.ToString("0.00"):"—",sample.cpu,sample.memory,
                 sample.p99Ms.HasValue?sample.p99Ms.Value.ToString("0.00"):"—",sample.maxMs.HasValue?sample.maxMs.Value.ToString("0.00"):"—",
@@ -262,8 +264,9 @@ namespace Hypr
             var github=new LinkLabel {AutoSize=true,Text="GitHub Releases"};
             panel.Controls.AddRange(new Control[]{updates,status,action,github});
             var stats=new CheckBox {AutoSize=true,Name="diagnostics"};
+            var covered=new CheckBox {AutoSize=true,Name="coveredDot"};
             basicReadout=new Label {AutoSize=true};
-            panel.Controls.AddRange(new Control[]{stats,basicReadout});
+            panel.Controls.AddRange(new Control[]{covered,stats,basicReadout});
             stats.CheckedChanged+=(a,b)=>Watch(stats.Checked);
             bool updating=false;
             refreshBasic=()=>{
@@ -301,6 +304,8 @@ namespace Hypr
                 find.Text=s.T("Find","Поиск")+" · Ctrl+F"; find.Checked=s.findOn;
                 updates.Text=s.T("Check for updates automatically","Проверять обновления автоматически");
                 updates.Checked=s.checkUpdates;
+                covered.Text=s.T("Use a static dot when the arrow is covered","Статичная точка при перекрытии стрелки");
+                covered.Checked=s.coveredDot;
                 stats.Text=s.T("Show cursor performance","Показать нагрузку курсора");
                 var info=app.UpdateView();
                 status.Text=info.version+" · "+info.status;
@@ -326,6 +331,7 @@ namespace Hypr
                 s.releaseOn=release.Checked; s.pickOn=pick.Checked;
                 s.penOn=pen.Checked;
                 s.checkUpdates=updates.Checked;
+                s.coveredDot=covered.Checked;
                 s.saveOn=save.Checked; s.weightOn=weight.Checked;
                 s.ctrlDragOn=ctrlDrag.Checked; s.volumeOn=volume.Checked;
                 s.linkDragOn=linkDrag.Checked; s.systemZoomOn=systemZoom.Checked; s.shortcutsOn=windowsKeys.Checked; s.mediaOn=media.Checked;
@@ -337,7 +343,7 @@ namespace Hypr
             delay.ValueChanged+=change;
             language.SelectedIndexChanged+=change;
             foreach (var effect in effects) effect.Click+=change;
-            updates.Click+=change;
+            updates.Click+=change; covered.Click+=change;
             action.Click+=(a,b)=>app.UpdateAction((bool)action.Tag);
             github.LinkClicked+=(a,b)=>app.ReleasePage();
             startup.Click+=(a,b)=>app.SetStartup(startup.Checked);

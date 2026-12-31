@@ -13,6 +13,8 @@ namespace Hypr
             public double? frameMs,p99Ms,maxMs;
             public int slowFrames;
             public bool visible,idle=true;
+            internal IntPtr coveringWindow;
+            public string blocker;
             readonly List<double> gaps=new List<double>(1024);
             internal double last=double.NaN;
             double total;
@@ -62,9 +64,13 @@ namespace Hypr
         readonly Stopwatch clock=Stopwatch.StartNew();
         Sample current=new Sample();
 
-        internal void Tick(bool presented,bool shown,bool quiet,double hz,bool active=true)
+        internal void Tick(bool presented,bool shown,bool quiet,double hz,bool active=true,IntPtr coveringWindow=default(IntPtr))
         {
-            lock(gate)current.Tick(clock.Elapsed.TotalMilliseconds,presented,shown,quiet,hz,active);
+            lock(gate)
+            {
+                current.Tick(clock.Elapsed.TotalMilliseconds,presented,shown,quiet,hz,active);
+                current.coveringWindow=shown ? IntPtr.Zero : coveringWindow;
+            }
         }
 
         // The UI polls process counters outside the lock so it never stalls the render thread.
@@ -83,6 +89,7 @@ namespace Hypr
                 current=next;
             }
             result.Finish(now-since,cpu-lastCpu,Environment.ProcessorCount);
+            if(result.coveringWindow!=IntPtr.Zero)result.blocker=SystemPolicy.ProgramName(result.coveringWindow);
             result.memory=Environment.WorkingSet/1048576.0;
             lastCpu=cpu;
             since=now;

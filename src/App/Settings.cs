@@ -15,7 +15,7 @@ namespace Hypr
         public string language="ru";
         public double dotDeform=100,otherDeform=150;
         public int followDelay=65;
-        public bool adaptiveOn,gamePause=true,batterySaver,hideScreenshots=true,hideVideo,checkUpdates=true;
+        public bool adaptiveOn,gamePause=true,batterySaver,coveredDot,hideScreenshots=true,hideVideo,checkUpdates=true;
         public string[] excluded=new string[0];
         internal Dictionary<string,Presets.Item> profiles;
         internal Dictionary<string,string[]> muted;

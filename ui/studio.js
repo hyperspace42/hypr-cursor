@@ -150,7 +150,7 @@
   const setLanguage=installLanguages();
   // Capture the shipped controls before restoring the user's preferences.
   const defaults=snapshot();
-  const keep=new Set(['language','hotkeyOn','hotkeyKey','hotkeyMods','excluded','batterySaver','gamePause','hideScreenshots','hideVideo','checkUpdates','enabled']);
+  const keep=new Set(['language','hotkeyOn','hotkeyKey','hotkeyMods','excluded','batterySaver','gamePause','coveredDot','hideScreenshots','hideVideo','checkUpdates','enabled']);
   let last=null,queued=0,gesture=null,comparing=false;
   if(!host){setLanguage(defaults.language);last=snapshot()}
   $('language').onchange=e=>{
@@ -263,7 +263,7 @@
     const name=section.dataset.title||section.getAttribute('aria-label')||section.textContent.trim();
     $('resetTitle').textContent=tr('Сбросить «{name}»?').replace('{name}',name);
     $('resetNote').textContent=tr(panel.id==='systemPage'?
-      'Сбросятся горячая клавиша, пауза в играх, экономия заряда, проверка обновлений и настройки захвата. Автозапуск и исключения сохранятся.':
+      'Системные настройки вернутся к исходным значениям. Автозапуск и исключения сохранятся.':
       'Только настройки этой вкладки вернутся к исходным значениям.');
     $('confirmReset').onclick=()=>{
       prompt.close();

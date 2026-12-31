@@ -21,7 +21,7 @@ namespace Hypr
         internal Settings Active {get;private set;}
         bool excluded,game,onBattery;
 
-        static string ProgramName(IntPtr window)
+        internal static string ProgramName(IntPtr window)
         {
             int pid;
             if(window!=IntPtr.Zero && GetWindowThreadProcessId(window,out pid)!=0)

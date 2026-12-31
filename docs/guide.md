@@ -237,6 +237,10 @@ Open **System → Settings** to adjust how the cursor behaves across apps. Expan
 
 Open **System → Diagnostics** and move the pointer outside the settings window. The chart shows the last 30 seconds. **Pause** freezes the readings and stops sampling. **Resume** starts a fresh chart. Leaving the tab or minimizing the window stops sampling too.
 
+If **Overlay covered** appears, check the app name below the chart while hovering over the affected area. If that app has an overlay, temporarily disable it to check whether the animated cursor returns. Diagnostics resolves the executable name locally and does not record window titles or screen content.
+
+**System → Settings → Static dot when covered** is off by default. When enabled, it temporarily replaces the standard Windows arrow for the current session while a window covers the animated pointer. The saved scheme stays intact. The original arrow returns when the obstruction clears, you pause the cursor or you enter an excluded app. The option leaves private tool cursors, text, links and hidden pointers alone. The Windows arrow stays visible if a safe backup is unavailable. Shell menus have their own fallback.
+
 - **Cursor frame rate** counts frames submitted by the app, including ripples. Multiple layers drawn together count once. Sampling the pointer or moving a previously drawn frame adds no frames. A stationary cursor can reach zero FPS.
 - **Average interval** and **P99 interval** use the latest active sample in the chart. At least 99% of its intervals were at or below P99. Idle time, hidden cursors, battery rate limits and gaps across monitor refresh changes are excluded. A dash means there are no eligible intervals.
 - **Peak over 30 s** retains the longest interval in the chart. **Slow frames over 30 s** counts intervals longer than 1.5 refresh periods on the current display at the time of each frame. At 240 Hz that threshold is 6.25 ms. These measurements describe the app's output cadence. They do not measure display latency.

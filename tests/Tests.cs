@@ -108,7 +108,30 @@ namespace Hypr
                     }
                     finally { Check(app.SetHotkey(false),"release shortcut"); }
                 }
-                else log.WriteLine("SKIP global shortcut already in use");
+                else
+                {
+                    // A running copy can already own the default. Exercise the conflict without taking it away.
+                    app.settings.hotkeyKey=(int)Keys.F10;
+                    try
+                    {
+                        if(app.SetHotkey(true))
+                        {
+                            app.settings.hotkeyKey=(int)Keys.F;
+                            if(!app.SetHotkey(true))
+                            {
+                                app.settings.hotkeyKey=(int)Keys.F10;
+                                Check(app.SetHotkey(true),"keep the previous shortcut after a conflict");
+                            }
+                            log.WriteLine("OK alternate shortcut while the default is in use");
+                        }
+                        else log.WriteLine("SKIP both global test shortcuts are already in use");
+                    }
+                    finally
+                    {
+                        Check(app.SetHotkey(false),"release alternate shortcut");
+                        app.settings.hotkeyKey=(int)Keys.F;
+                    }
+                }
                 app.Hotkey();
                 Check(!app.settings.enabled,"hotkey from tray");
                 app.Hotkey();
@@ -208,7 +231,7 @@ namespace Hypr
                     const rest=sampleCaret(0);
                     return sampleCaret(1)<rest-3 && sampleCaret(0)===rest;")=="true","caret press preview and release");
                 Check(Js(w,@"const switches=document.querySelectorAll('input[role=switch]');
-                    return document.querySelectorAll('input[id][role=switch]').length===45 && !document.getElementById('sparks') && [...switches].every(el=>{
+                    return document.querySelectorAll('input[id][role=switch]').length===46 && !document.getElementById('sparks') && [...switches].every(el=>{
                         const knob=getComputedStyle(el,'::after');
                         return knob.position==='absolute' && 2*parseFloat(knob.top)+parseFloat(knob.height)===parseFloat(getComputedStyle(el).height);
                     })")=="true","centered switch knobs");
@@ -292,6 +315,8 @@ namespace Hypr
                     q('diagnosticsTab').click();");
                 Wait(()=>w.diagnostics!=null,"start diagnostics");
                 Wait(()=>Js(w,"return $('memoryUsage').textContent!=='—' && $('fps').textContent==='0' && $('p99Ms').textContent==='—' && $('slowFrames').textContent==='—'")=="true","diagnostics sample without an overlay");
+                w.diagnostics.Tick(false,false,true,60,false,w.Handle);
+                Wait(()=>Js(w,"return $('metricsStatus').textContent==='Окно поверх курсора' && $('metricsHint').textContent.includes('.exe')")=="true","show the covering program in diagnostics");
                 Js(w,"$('diagnosticsPause').click()");
                 Wait(()=>w.diagnostics==null,"pause diagnostics");
                 Js(w,"$('diagnosticsPause').click()");
@@ -316,9 +341,9 @@ namespace Hypr
                     q('openLibrary').click();q('closeLibrary').click();
                     q('exceptions').open=true;q('updates').open=true;q('captureOptions').open=true;
                     q('exeName').value='Example';q('addExe').click();
-                    q('batterySaver').click();q('checkUpdates').click();");
+                    q('batterySaver').click();q('coveredDot').click();q('checkUpdates').click();");
                 Check(Js(w,"return !$('updates').hidden && !$('updateAction').disabled && $('currentBuild').textContent==='v"+Release.Current+"' && $('updateAction').textContent==='Проверить обновления'")=="true","localized release controls");
-                Wait(()=>app.settings.hotkeyMods==6 && app.settings.hotkeyKey==75 && app.settings.batterySaver && !app.settings.checkUpdates &&
+                Wait(()=>app.settings.hotkeyMods==6 && app.settings.hotkeyKey==75 && app.settings.batterySaver && app.settings.coveredDot && !app.settings.checkUpdates &&
                     app.settings.excluded.SequenceEqual(new[]{"Example.exe"}),"record shortcut and set exclusions");
                 if(EyeSampler.Supported)
                 {
@@ -746,15 +771,15 @@ namespace Hypr
                     if(!$('saveOn').checked||$('penOn').checked)return false;
                     reset('appEffects');
                     reset('timingPanel');reset('stylePanel');
-                    if(!$('browserOpenOn').checked||$('hotkeyOn').checked||!$('batterySaver').checked)return false;
+                    if(!$('browserOpenOn').checked||$('hotkeyOn').checked||!$('batterySaver').checked||!$('coveredDot').checked)return false;
                     reset('systemPage');
-                    return !$('batterySaver').checked && $('hotkeyOn').checked && hotkeyMods===7 && hotkeyKey===70 &&
+                    return !$('batterySaver').checked && !$('coveredDot').checked && $('hotkeyOn').checked && hotkeyMods===7 && hotkeyKey===70 &&
                         excluded[0]==='Example.exe' && !$('startup').checked;")=="true","separate effect groups, colors, timing and system");
                 Wait(()=>app.settings.hotkeyOn && app.settings.hotkeyKey==70 && !app.settings.batterySaver,"system reset");
                 app.Flush();
                 var reset=storage.Load();
                 Check(reset.ripple && !reset.followRipple,"restore stationary ripples by default");
-                Check(reset.hideScreenshots && !reset.hideVideo && !startup.Active,"system defaults preserve startup");
+                Check(reset.hideScreenshots && !reset.hideVideo && !reset.coveredDot && !startup.Active,"system defaults preserve startup");
                 Check(reset.outline=="auto" && Js(w,"return borderColor==='#ffffff'")=="true","reset outline");
                 CheckDefaults(reset);
                 Check(!reset.longPressOn && !reset.busyOn && !reset.workingOn && reset.typingChoice==2,
@@ -876,6 +901,7 @@ namespace Hypr
         }
         static void NativeTest()
         {
+            Process helper;
             using (var safe=new Visibility())
             using (var input=new InputWindow())
             using (var bar=new TrackBar())
@@ -966,7 +992,11 @@ namespace Hypr
                 for (int frame=0;frame<120;frame++)
                     Check(Pointers.Read(out info),"Windows cursor query at frame "+frame);
                 safe.Cover(false);
+                helper=Process.GetProcessById(safe.GuardId);
+                Check(helper.Handle!=IntPtr.Zero,"hold the recovery process handle through renderer shutdown");
             }
+            using(helper)
+                Check(helper.WaitForExit(3000) && helper.ExitCode==0,"release recovery while the tray is still running");
         }
         internal static unsafe byte[] Raster(Renderer renderer,Motion motion,Settings s,double now=100)
         {
@@ -1539,8 +1569,69 @@ namespace Hypr
             }
         }
 
+        [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr window,int key,byte alpha,int flags);
+        [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr window,IntPtr region,bool redraw);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateEllipticRgn(int left,int top,int right,int bottom);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+        static void OverlayRetry()
+        {
+            using (var pointer=new Layer())
+            {
+                var p=new XY(-27000,-27000);
+                // An owned popup stays above its owner even when SetWindowPos reports success.
+                var panel=CreateWindowEx(0x80800A8,"STATIC",null,0x90000000,p.x-10,p.y-10,40,40,
+                    pointer.Handle,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
+                Check(panel!=IntPtr.Zero,"create offscreen overlay");
+                try
+                {
+                    Check(SetLayeredWindowAttributes(panel,0,255,2) && Layer.Covers(panel,p),"opaque click-through overlay");
+                    for(int i=0;i<20;i++)
+                        Check(!pointer.CheckOrder(IntPtr.Zero,p) && pointer.Blocker==panel && !IsWindowVisible(pointer.Handle),
+                            "blocked retry must never show a cursor frame");
+                    var meter=new CursorDiagnostics();
+                    meter.Tick(false,false,true,60,false,pointer.Blocker);
+                    using(var app=Process.GetCurrentProcess())
+                        Check(meter.Read().blocker==app.ProcessName+".exe","diagnostics identify the covering process");
+                    Check(SetLayeredWindowAttributes(panel,0,0,2) && !Layer.Covers(panel,p) &&
+                        pointer.CheckOrder(IntPtr.Zero,p) && pointer.Blocker==IntPtr.Zero && !IsWindowVisible(pointer.Handle),
+                        "zero opacity allows hidden recovery");
+                    Check(SetLayeredWindowAttributes(panel,0,128,2) && !pointer.CheckOrder(IntPtr.Zero,p),"partial opacity blocks again");
+                    var region=CreateEllipticRgn(8,8,40,40);
+                    Check(region!=IntPtr.Zero,"create overlay clip");
+                    if(SetWindowRgn(panel,region,false)==0) { DeleteObject(region); throw new Exception("set overlay clip"); }
+                    var inside=new XY(p.x+15,p.y+15);
+                    Check(pointer.CheckOrder(IntPtr.Zero,p) && !pointer.CheckOrder(IntPtr.Zero,inside),
+                        "check the actual overlay region");
+                    pointer.Begin(1,80); pointer.Present(p);
+                    Check(pointer.EnsureAbove(IntPtr.Zero,0),"clear at the first mouse sample");
+                    pointer.MoveTo(inside);
+                    Check(!pointer.EnsureAbove(IntPtr.Zero,2) && pointer.Blocker==panel,"cover at the late mouse sample");
+                    pointer.MoveTo(p);
+                    Check(pointer.EnsureAbove(IntPtr.Zero,4),"leave a partial overlay within the same window");
+                    pointer.Hide();
+                }
+                finally { DestroyWindow(panel); }
+                var hidden=new IntPtr[270];
+                try
+                {
+                    for(int i=0;i<hidden.Length;i++)
+                    {
+                        hidden[i]=CreateWindowEx(0x8000088,"STATIC",null,0x80000000,p.x,p.y,25,25,
+                            pointer.Handle,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
+                        Check(hidden[i]!=IntPtr.Zero,"create hidden test window");
+                    }
+                    Check(pointer.CheckOrder(IntPtr.Zero,p),"hidden windows above the cursor are not an obstruction");
+                }
+                finally { foreach(var h in hidden)if(h!=IntPtr.Zero)DestroyWindow(h); }
+                Check(pointer.CheckOrder(IntPtr.Zero,p) && !IsWindowVisible(pointer.Handle),"hidden after obstruction clears");
+                pointer.Begin(1,80); pointer.Present(p);
+                Check(pointer.EnsureAbove(IntPtr.Zero,100) && IsWindowVisible(pointer.Handle),"visible on recovery");
+            }
+        }
+
         static void SceneTest()
         {
+            OverlayRetry();
             SceneCadence();
             foreach(int tap in new[]{1,2})
             foreach(bool follow in new[]{false,true})
@@ -1642,7 +1733,7 @@ namespace Hypr
                     for (int i=0;i<4;i++)
                     {
                         popup.Present(f.p);
-                        Check(scene.pointer.EnsureAbove(popup.Handle,f.p,10+i),"raise pointer over topmost popup");
+                        Check(scene.pointer.EnsureAbove(popup.Handle,10+i),"raise pointer over topmost popup");
                         wave.Present(f.p,handle);
                         Check(GetWindow(handle,2)==wave.Handle,"wave behind cursor");
                         IntPtr h=handle;
@@ -1652,14 +1743,14 @@ namespace Hypr
                     }
                     // Windows may report the window behind a separate shell popup.
                     popup.Present(f.p);
-                    Check(scene.pointer.EnsureAbove(popup.Handle,f.p,14),"above menu host");
+                    Check(scene.pointer.EnsureAbove(popup.Handle,14),"above menu host");
                     // This panel is transparent to hit testing and has no recognised shell class.
                     wave.Present(f.p);
                     Check(!scene.pointer.AboveMenu(wave.Handle) && Layer.Covers(wave.Handle,f.p),"unrelated panel above pointer");
-                    Check(scene.pointer.EnsureAbove(popup.Handle,f.p,14) && scene.pointer.AboveMenu(wave.Handle),"raise above unknown panel");
+                    Check(scene.pointer.EnsureAbove(popup.Handle,14) && scene.pointer.AboveMenu(wave.Handle),"raise above unknown panel");
                     wave.Hide();
                     wave.Present(new XY(f.p.x+200,f.p.y));
-                    Check(scene.pointer.EnsureAbove(popup.Handle,f.p,14) && !scene.pointer.AboveMenu(wave.Handle),"leave distant panel alone");
+                    Check(scene.pointer.EnsureAbove(popup.Handle,14) && !scene.pointer.AboveMenu(wave.Handle),"leave distant panel alone");
                     wave.Hide();
                     var menu=CreateWindowEx(0x8000088,"#32768",null,0x90000000,f.p.x-10,f.p.y-10,80,80,
                         IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
@@ -1668,8 +1759,8 @@ namespace Hypr
                     {
                         Check(scene.pointer.IsShell(menu) && Layer.Covers(menu,f.p) && !Layer.Covers(menu,new XY(0,0)),"menu hit test");
                         Check(!scene.pointer.AboveMenu(menu),"native cursor needed under an unraised menu");
-                        Check(scene.pointer.EnsureAbove(popup.Handle,f.p,15),"raise above separate menu");
-                        Check(scene.pointer.AboveMenu(menu) && scene.pointer.EnsureAbove(menu,f.p,16),"cursor above separate menu");
+                        Check(scene.pointer.EnsureAbove(popup.Handle,15),"raise above separate menu");
+                        Check(scene.pointer.AboveMenu(menu) && scene.pointer.EnsureAbove(menu,16),"cursor above separate menu");
                     }
                     finally { DestroyWindow(menu); }
                 }
@@ -1854,7 +1945,7 @@ namespace Hypr
                     log.WriteLine("OK safety process, MagInitialize, mouse registration, native slider, 120 consecutive cursor queries");
                     log.WriteLine("OK repeated keys, hidden caret, 3 typing styles, threshold, timeout, independent entry and return");
                     SceneTest();
-                    log.WriteLine("OK native menus, unknown and distant panels, transparency, custom cursor, resume, 100-500% DPI");
+                    log.WriteLine("OK hidden retries, clipped and transparent overlays, native menus, custom cursor, resume, 100-500% DPI");
                     log.WriteLine("OK shell gaps, Premiere wheel axes, caret selection, Enter bounce and quiet deletion keys");
                     var fresh=new Preferences(Path.Combine(directory,"empty-profile")).Load();
                     CheckDefaults(fresh);

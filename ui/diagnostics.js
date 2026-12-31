@@ -19,7 +19,7 @@ if(host){
     const s=latest;
     const number=(value,places,unit='')=>Number.isFinite(value)?
       value.toLocaleString(root.lang,{maximumFractionDigits:places})+unit:'—';
-    const state=paused?'На паузе':!s?'Измеряю…':!s.visible?'Нет отрисовки':s.idle?'В покое':'В движении';
+    const state=paused?'На паузе':!s?'Измеряю…':s.blocker?'Окно поверх курсора':!s.visible?'Нет отрисовки':s.idle?'В покое':'В движении';
     status.textContent=tr(state);
     status.classList.toggle('live',!paused&&s?.visible);
     pause.textContent=tr(paused?'Продолжить':'Пауза');
@@ -32,7 +32,9 @@ if(host){
     $('refreshHz').textContent=number(s?.refresh||null,1,' '+tr('Гц'));
     $('cpuUsage').textContent=number(s?.cpu,2,'%');
     $('memoryUsage').textContent=number(s?.memory,1,' '+tr('МиБ'));
-    $('metricsHint').textContent=tr(s&&!s.visible?
+    $('metricsHint').textContent=s?.blocker?
+      tr('Окно {app} мешает отрисовке курсора. Анимация вернётся, когда окно перестанет его перекрывать.').replace('{app}',()=>s.blocker):
+      tr(s&&!s.visible?
       'Включите курсор и подвигайте мышью за пределами окна настроек.':
       'В движении 99% интервалов между кадрами не превышают P99. Долгим считаем интервал больше полутора периодов обновления экрана.');
   }
